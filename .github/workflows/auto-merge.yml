@@ -94,17 +94,22 @@ jobs:
               }
 
               // Verify all check runs on pr.head.sha
-              const checkRuns = await github.paginate(
-                github.rest.checks.listForRef,
-                {
-                  owner,
-                  repo,
-                  ref: expectedSha,
-                  filter: 'latest',
-                  per_page: 100,
-                },
-                (response) => response.data.check_runs
-              );
+              const checkRuns = (
+                await github.paginate(
+                  github.rest.checks.listForRef,
+                  {
+                    owner,
+                    repo,
+                    ref: expectedSha,
+                    filter: 'latest',
+                    per_page: 100,
+                  },
+                  (response) =>
+                    Array.isArray(response.data)
+                      ? response.data
+                      : (response.data?.check_runs ?? [])
+                )
+              ).filter(Boolean);
 
               for (const requiredName of requiredChecks) {
                 const matching = checkRuns.filter((run) => run.name === requiredName);
