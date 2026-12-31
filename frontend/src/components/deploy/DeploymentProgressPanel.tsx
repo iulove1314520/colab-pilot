@@ -27,9 +27,7 @@ import { cn, formatDateTime } from '@/lib/utils'
 import type { Deployment } from '@/types/api'
 
 function formatDeploymentError(err: Deployment['error']): string | null {
-  if (!err) return null
-  if (typeof err === 'string') return err
-  return `[${err.code}] ${err.message} (${err.request_id})`
+  return err ?? null
 }
 
 interface DeploymentProgressPanelProps {

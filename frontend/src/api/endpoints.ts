@@ -8,6 +8,8 @@ import type {
   AnalyticsMetric,
   AttemptRecord,
   AuthSessionStatus,
+  AutoSchedule,
+  AutoScheduleInput,
   Bucket,
   Dashboard,
   DeployRequest,
@@ -45,6 +47,7 @@ export const queryKeys = {
   dashboard: ['dashboard'] as const,
   accounts: ['accounts'] as const,
   gpus: (accountId?: string) => ['gpus', accountId ?? 'all'] as const,
+  autoSchedule: ['scheduler-schedule'] as const,
   tasks: ['scheduler-tasks'] as const,
   taskLogs: (id: string) => ['scheduler-task-logs', id] as const,
   taskAttempts: (id: string, limit = 20, offset = 0) =>
@@ -193,6 +196,20 @@ export const api = {
         limit: params?.limit,
         offset: params?.offset,
       },
+    })
+  },
+
+  getAutoSchedule(): Promise<AutoSchedule> {
+    if (IS_MOCK_MODE) return loadMockEngine().then((mock) => mock.getAutoSchedule())
+    return apiRequest<AutoSchedule>('/scheduler/schedule')
+  },
+
+  updateAutoSchedule(body: AutoScheduleInput, idempotencyKey?: string): Promise<AutoSchedule> {
+    if (IS_MOCK_MODE) return loadMockEngine().then((mock) => mock.updateAutoSchedule(body))
+    return apiRequest<AutoSchedule>('/scheduler/schedule', {
+      method: 'PUT',
+      body,
+      idempotencyKey,
     })
   },
 

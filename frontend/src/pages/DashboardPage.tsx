@@ -419,10 +419,10 @@ export function DashboardPage() {
               </thead>
               <tbody className="divide-y divide-border-subtle">
                 {(recentHistory?.items ?? []).map((item, idx) => {
-                  const id = item.session?.id ?? item.task?.id ?? `row-${idx}`
-                  const gpu = item.session?.gpu ?? item.task?.current_gpu ?? '--'
-                  const status = item.task?.status ?? item.session?.status ?? 'unknown'
-                  const createdAt = item.task?.created_at ?? item.session?.started_at
+                  const id = item.session?.id ?? item.task.id ?? `row-${idx}`
+                  const gpu = item.session?.gpu ?? item.task.current_gpu ?? '--'
+                  const status = item.task.status
+                  const createdAt = item.task.created_at
                   return (
                     <tr key={id} className="hover:bg-bg-subtle/40 transition-colors">
                       <td className="mono-num px-4 py-2.5 font-medium text-text-primary">
@@ -432,7 +432,7 @@ export function DashboardPage() {
                       <td className="px-4 py-2.5">
                         <Badge
                           tone={
-                            status === 'succeeded' || status === 'released'
+                            status === 'succeeded'
                               ? 'active'
                               : status === 'timed_out'
                                 ? 'warn'
@@ -445,9 +445,7 @@ export function DashboardPage() {
                         </Badge>
                       </td>
                       <td className="mono-num px-4 py-2.5 text-right text-text-secondary">
-                        {item.wait_seconds !== null
-                          ? formatDurationSeconds(item.wait_seconds)
-                          : '--'}
+                        {formatDurationSeconds(item.wait_seconds)}
                       </td>
                       <td className="mono-num px-4 py-2.5 text-right text-text-primary">
                         {item.measured_cu !== null ? formatCu(item.measured_cu) : '不可用'}

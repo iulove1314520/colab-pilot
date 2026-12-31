@@ -500,6 +500,7 @@ export const INITIAL_HISTORY: HistoryItem[] = [
       gpu: 'L4',
       region: 'us-central1',
       metrics: {
+        source: 'mock',
         sampled_at: hoursAgo(5),
         gpu_name: 'NVIDIA L4',
         vram_total_mib: 23034,
@@ -550,6 +551,7 @@ export const INITIAL_HISTORY: HistoryItem[] = [
       gpu: 'A100',
       region: 'us-east4',
       metrics: {
+        source: 'mock',
         sampled_at: hoursAgo(18),
         gpu_name: 'NVIDIA A100-SXM4-80GB',
         vram_total_mib: 81920,
@@ -588,11 +590,7 @@ export const INITIAL_HISTORY: HistoryItem[] = [
       attempts: 42,
       current_gpu: 'H100',
       session_id: null,
-      error: {
-        code: 'capacity_exhausted',
-        message: 'H100 capacity exhausted before deadline',
-        request_id: 'req_hist_03',
-      },
+      error: 'capacity_exhausted',
       finished_at: hoursAgo(30),
     },
     session: null,
@@ -627,6 +625,7 @@ export const INITIAL_HISTORY: HistoryItem[] = [
       gpu: 'T4',
       region: 'us-west1',
       metrics: {
+        source: 'mock',
         sampled_at: hoursAgo(43),
         gpu_name: 'Tesla T4',
         vram_total_mib: 15360,

@@ -1,271 +1,84 @@
 /**
- * Types generated strictly from contracts/openapi.json (v0.6.0) & contracts/enums.json.
- * Do not invent fields that diverge from the backend contract.
+ * Compatibility barrel re-exporting domain types generated from contracts/openapi.json.
+ * Regenerate source types with `npm run openapi:gen` (verified by `npm run openapi:check`).
  */
 
-export type ErrorCode =
-  | 'unauthorized'
-  | 'forbidden'
-  | 'invalid_request'
-  | 'not_found'
-  | 'conflict'
-  | 'idempotency_conflict'
-  | 'capacity_exhausted'
-  | 'quota_exceeded'
-  | 'permission_denied'
-  | 'network_error'
-  | 'auth_expired'
-  | 'rate_limited'
-  | 'low_balance'
-  | 'rate_unknown'
-  | 'rate_exceeded'
-  | 'hardware_mismatch'
-  | 'ownership_unknown'
-  | 'allocation_uncertain'
-  | 'plugin_untrusted'
-  | 'deployment_failed'
-  | 'unsupported'
-  | 'timeout'
-  | 'provider_unavailable'
-  | 'internal_error'
+import type { components, operations } from './openapi.generated'
 
-export type EventType =
-  | 'task.started'
-  | 'task.updated'
-  | 'task.succeeded'
-  | 'task.timed_out'
-  | 'task.failed'
-  | 'deployment.started'
-  | 'deployment.updated'
-  | 'deployment.cancelled'
-  | 'deployment.succeeded'
-  | 'deployment.failed'
-  | 'account.low_balance'
-  | 'account.auth_expired'
-  | 'session.updated'
-  | 'session.stopping'
-  | 'session.disconnected'
-  | 'session.released'
-  | 'log.created'
-  | 'settings.updated'
-  | 'auto_schedule.updated'
-  | 'template.updated'
-  | 'resync_required'
+type Schemas = components['schemas']
+type AnalyticsQuery = NonNullable<operations['get_analytics']['parameters']['query']>
 
-export type NotificationEvent =
-  | 'task.started'
-  | 'task.succeeded'
-  | 'task.timed_out'
-  | 'task.failed'
-  | 'deployment.started'
-  | 'deployment.succeeded'
-  | 'deployment.failed'
-  | 'account.low_balance'
-  | 'account.auth_expired'
-  | 'session.stopping'
-  | 'session.disconnected'
-  | 'session.released'
+// ---- Generated Enum / Union Types ----
 
-export type AutoScheduleOutcome =
-  | 'triggered'
-  | 'skipped_busy'
-  | 'skipped_readonly'
-  | 'skipped_no_account'
-  | 'skipped_blocked'
-  | 'skipped_error'
+export type ErrorCode = Schemas['ErrorCode']
+export type EventType = Schemas['EventType']
+export type NotificationEvent = Schemas['Notification']
+export type AutoScheduleOutcome = Schemas['AutoScheduleOutcome']
+export type Gpu = Schemas['Gpu']
+export type DeploymentState = Schemas['DeploymentState']
+export type StageName = Schemas['StageName']
+export type StageStatus = Schemas['Stage']['status']
+export type Kind = Schemas['Kind']
+export type SessionState = Schemas['SessionState']
+export type TaskState = Schemas['TaskState']
+export type LogLevel = Schemas['Log']['level']
+export type HealthStatus = Schemas['Health']['status']
+export type HealthProvider = Schemas['Health']['provider']
+export type AccountStatus = Schemas['Account']['status']
+export type RateSource = Schemas['Rate']['source']
+export type MetricsSource = Schemas['Metrics']['source']
+export type SessionOwnership = Schemas['Session']['ownership']
+export type SessionWatchdog = Schemas['Session']['watchdog']
+export type SessionAccess = Schemas['Session']['access']
+export type PreflightProvider = Schemas['Preflight']['provider']
+export type AuthMethod = Schemas['AuthSessionStatus']['method']
+export type AnalyticsGroupBy = NonNullable<AnalyticsQuery['group_by']>
+export type AnalyticsMetric = NonNullable<AnalyticsQuery['metric']>
 
-export type Gpu = 'T4' | 'L4' | 'G4' | 'A100' | 'H100'
+// ---- Generated Domain & API Models ----
 
-export type DeploymentState = 'pending' | 'running' | 'succeeded' | 'failed' | 'cancelled'
-
-export type StageName =
-  | 'acquire_runtime'
-  | 'check_hardware'
-  | 'install_dependencies'
-  | 'download_model'
-  | 'start_service'
-  | 'health_check'
-  | 'complete'
-
-export type StageStatus =
-  | 'pending'
-  | 'running'
-  | 'succeeded'
-  | 'failed'
-  | 'skipped'
-  | 'cancelled'
-
-export type Kind = 'clean' | 'comfyui' | 'minimax_h3' | 'llama_cpp' | 'jupyter' | 'plugin'
-
-export type SessionState =
-  | 'verifying'
-  | 'unclaimed'
-  | 'active'
-  | 'releasing'
-  | 'released'
-  | 'disconnected'
-  | 'unknown'
-
-export type TaskState =
-  | 'queued'
-  | 'requesting'
-  | 'waiting'
-  | 'paused'
-  | 'reconciling'
-  | 'succeeded'
-  | 'failed'
-  | 'timed_out'
-  | 'cancelled'
-
-export type LogLevel = 'info' | 'warning' | 'error'
-export type HealthStatus = 'ok' | 'degraded'
-export type HealthProvider = 'disabled' | 'mock' | 'colab'
-export type AccountStatus = 'connected' | 'expired' | 'unavailable'
-export type RateSource = 'estimated' | 'measured' | 'provider_reported' | 'unavailable'
-export type MetricsSource = 'unavailable' | 'mock' | 'operator_ssh'
-export type SessionOwnership = 'pilot' | 'external' | 'unknown'
-export type SessionWatchdog = 'unavailable' | 'armed' | 'failed'
-export type SessionAccess = 'unavailable' | 'private_tunnel'
-export type PreflightProvider = 'mock' | 'colab'
-export type AnalyticsGroupBy = 'gpu' | 'hour' | 'day' | 'month' | 'weekday_hour'
-export type AnalyticsMetric = 'tasks' | 'attempts'
-export type ConnectionState = 'connected' | 'reconnecting' | 'disconnected' | 'auth_failed'
-
-export interface ApiErrorBody {
-  code: ErrorCode
-  message: string
-  request_id: string
-  retry_after_seconds?: number | null
+export type ApiErrorBody = Omit<Schemas['Error'], 'retry_after_seconds'> & {
+  retry_after_seconds?: Schemas['Error']['retry_after_seconds']
 }
-
-export interface Log {
-  id: string
-  resource_id: string
-  at: string
-  level: LogLevel
-  message: string
-  gpu: Gpu | null
-  code: ErrorCode | null
-}
-
-export interface WsEventFrame {
-  sequence: number
-  type: EventType
-  at: string
-  resource_id: string | null
-  request_id: string | null
-  log: Log | null
-}
-
-export interface WsReadyFrame {
-  type: 'ready'
-  latest: number
-}
-
-export interface Health {
-  status: HealthStatus
-  version: string
-  provider: HealthProvider
-}
-
-export interface Rate {
-  source: RateSource
-  cu_per_hour: number | null
-  observed_at: string | null
-}
-
-export interface Account {
-  id: string
-  email: string | null
-  status: AccountStatus
-  balance_cu: number | null
-  rate: Rate
-  assignment_count: number | null
-  sampled_at: string | null
-}
-
-export interface Candidate {
-  gpu: Gpu
-  min_vram_mib: number
-}
-
-export interface RetryPolicy {
-  initial_seconds: number
-  cap_seconds: number
-  multiplier: number
-  jitter_fraction: number
-}
-
-export interface Policy {
-  priority: Candidate[]
-  min_vram_mib: number
-  max_cu_per_hour: number | null
-  max_wait_seconds: number
-  retry: RetryPolicy
-}
-
-export interface Hardware {
-  gpu: Gpu
-  selectable: boolean
-  vram_options_mib: number[]
-  rate: Rate
-}
-
-export interface Metrics {
-  source?: MetricsSource
-  sampled_at: string | null
-  gpu_name: string | null
-  vram_total_mib: number | null
-  vram_used_mib: number | null
-  gpu_percent: number | null
-  cpu_percent: number | null
-  memory_percent: number | null
-  disk_percent: number | null
-}
-
-export interface Session {
-  id: string
-  account_id: string
-  task_id: string | null
-  ownership: SessionOwnership
-  status: SessionState
-  gpu: Gpu | null
-  region: string | null
-  metrics: Metrics
-  rate: Rate
-  estimated_cu: number | null
-  started_at: string | null
-  uptime_seconds: number | null
-  claim_by: string | null
-  stop_at: string | null
-  ended_at: string | null
-  watchdog: SessionWatchdog
-  access: SessionAccess
-}
-
-export interface Task {
-  id: string
-  account_id: string
-  policy: Policy
-  template_id: string | null
-  status: TaskState
-  created_at: string
-  deadline: string
-  next_attempt_at: string | null
-  attempts: number
-  current_gpu: Gpu | null
-  session_id: string | null
-  error: ApiErrorBody | null
-  finished_at: string | null
-}
-
-export interface PluginSpec {
-  source: string
-  revision: string
-  permissions: string[]
-  needs: string[]
-  trusted: boolean
-}
+export type Log = Schemas['Log']
+export type WsEventFrame = Schemas['Event']
+export type Health = Schemas['Health']
+export type Rate = Schemas['Rate']
+export type Account = Schemas['Account']
+export type Candidate = Schemas['Candidate']
+export type RetryPolicy = Schemas['Retry']
+export type Policy = Schemas['Policy']
+export type Hardware = Schemas['Hardware']
+export type Metrics = Schemas['Metrics']
+export type Session = Schemas['Session']
+export type Task = Schemas['Task']
+export type PluginSpec = Schemas['Plugin']
+export type Stage = Schemas['Stage']
+export type DeploymentPlan = Schemas['DeploymentPlan']
+export type Deployment = Schemas['Deployment']
+export type Dashboard = Schemas['Dashboard']
+export type Settings = Schemas['Settings']
+export type Telegram = Schemas['Telegram']
+export type HistoryItem = Schemas['History']
+export type Bucket = Schemas['Bucket']
+export type OAuthStartResponse = Schemas['OAuth']
+export type OAuthExchangeRequest = Schemas['Exchange']
+export type Ack = Schemas['Ack']
+export type CandidateCheck = Schemas['CandidateCheck']
+export type Preflight = Schemas['Preflight']
+export type AttemptRecord = Schemas['AttemptRecord']
+export type AutoSchedule = Schemas['AutoSchedule']
+export type AutoScheduleInput = Schemas['AutoScheduleInput']
+export type DeployRequest = Schemas['Deploy']
+export type ExtendRequest = Schemas['Extend']
+export type ToggleRequest = Schemas['Toggle']
+export type AuthSessionStatus = Schemas['AuthSessionStatus']
+export type PasskeySummary = Schemas['PasskeySummary']
+export type PasskeyList = Schemas['PasskeyList']
+export type PasskeyOptions = Schemas['PasskeyOptions']
+export type TokenLogin = Schemas['TokenLogin']
+export type PasskeyLoginVerify = Schemas['PasskeyLoginVerify']
+export type PasskeyRegisterVerify = Schemas['PasskeyRegisterVerify']
 
 export type ScalarParamValue = string | number | boolean
 
@@ -290,202 +103,40 @@ export interface JsonSchemaObject {
   properties?: Record<string, JsonSchemaProperty>
 }
 
-export interface PluginSchema {
-  kind: Kind
-  source: 'pilot'
-  can_save: boolean
-  deployable: boolean
-  needs: string[]
+export type PluginSchema = Omit<Schemas['PluginSchema'], 'parameters_schema'> & {
   parameters_schema: JsonSchemaObject
 }
 
-export interface TemplateInput {
-  name: string
-  kind: Kind
+export type TemplateInput = Omit<Schemas['TemplateInput'], 'parameters'> & {
   parameters: Record<string, ScalarParamValue>
-  plugin: PluginSpec | null
 }
 
-export interface Template extends TemplateInput {
-  id: string
-  is_default: boolean
-  updated_at: string
+export type Template = Omit<Schemas['Template'], 'parameters'> & {
+  parameters: Record<string, ScalarParamValue>
 }
 
-export interface Stage {
-  name: StageName
-  status: StageStatus
-  started_at?: string | null
-  finished_at?: string | null
-  error?: ErrorCode | null
+export type ScheduleRequest = Omit<Schemas['Schedule'], 'policy' | 'template_id'> & {
+  policy?: Schemas['Schedule']['policy']
+  template_id?: Schemas['Schedule']['template_id']
 }
 
-export interface DeploymentPlan {
-  kind: Kind
-  simulation_only?: boolean
-  deployable: boolean
-  required_files: string[]
-  services: string[]
-  skipped_stages: StageName[]
-  blockers: ErrorCode[]
-}
+// ---- Frontend-only Utility Types ----
 
-export interface Deployment {
-  id: string
-  session_id: string
-  template_id: string | null
-  configuration: TemplateInput
-  status: DeploymentState
-  stages?: Stage[]
-  created_at: string
-  finished_at: string | null
-  error: ErrorCode | ApiErrorBody | null
-}
+export type ConnectionState = 'connected' | 'reconnecting' | 'disconnected' | 'auth_failed'
 
-export interface Dashboard {
-  health: Health
-  account: Account | null
-  task: Task | null
-  session: Session | null
-  last_deployment: Deployment | null
-}
-
-export interface Settings {
-  policy: Policy
-  max_concurrent_requests: number
-  max_sessions: number
-  run_minutes: number
-  max_session_cu: number
-  reserve_cu: number
-  claim_minutes: number
-  release_on_deploy_failure: boolean
+export interface WsReadyFrame {
+  type: 'ready'
+  latest: number
 }
 
 export type TelegramEventMap = Record<NotificationEvent, boolean>
-
-export interface Telegram {
-  configured: boolean
-  enabled: boolean
-  connected: boolean
-  events?: Partial<TelegramEventMap>
-}
-
-export interface HistoryItem {
-  task: Task | null
-  session: Session | null
-  wait_seconds: number | null
-  measured_cu: number | null
-}
-
-export interface Bucket {
-  key: string
-  requests: number
-  successes: number
-  success_ratio: number | null
-  average_wait_seconds: number | null
-  runtime_seconds: number | null
-  estimated_cu: number | null
-  measured_cu: number | null
-}
 
 export interface Page<T> {
   items: T[]
   total: number
 }
 
-export interface OAuthStartResponse {
-  flow_id: string
-  authorization_url: string
-  expires_at: string
-}
-
-export interface OAuthExchangeRequest {
-  flow_id: string
-  code: string
-}
-
-export interface Ack {
-  id: string
-  ok: boolean
-}
-
-export interface CandidateCheck {
-  gpu: Gpu
-  min_vram_mib: number
-  rate: Rate
-  affordable_seconds: number | null
-  projected_cu: number | null
-  blockers: ErrorCode[]
-}
-
-export interface Preflight {
-  provider: PreflightProvider
-  account_id: string
-  checked_at: string
-  allowed: boolean
-  balance_cu: number | null
-  reserve_cu: number
-  budget_cu: number | null
-  run_minutes: number
-  claim_minutes: number
-  retry_at?: string | null
-  blockers: ErrorCode[]
-  candidates: CandidateCheck[]
-}
-
-export interface AttemptRecord {
-  id: string
-  task_id: string
-  number: number
-  gpu: Gpu
-  status: TaskState
-  started_at: string
-  finished_at?: string | null
-  error?: ErrorCode | null
-  next_attempt_at?: string | null
-  observed_count?: number | null
-  allocated_gpu?: Gpu | null
-  vram_mib?: number | null
-}
-
-export interface ScheduleRequest {
-  account_id: string
-  policy?: Policy | null
-  template_id?: string | null
-}
-
-export interface DeployRequest {
-  session_id: string
-  template_id: string
-}
-
-export interface ExtendRequest {
-  minutes: number
-}
-
-export interface ToggleRequest {
-  enabled: boolean
-  events?: Partial<TelegramEventMap>
-}
-
-export type AuthMethod = 'bearer' | 'cookie' | 'none'
-
-export interface AuthSessionStatus {
-  authenticated: boolean
-  method: AuthMethod
-  passkey_registered: boolean
-  passkey_supported: boolean
-  rp_id: string | null
-}
-
-export interface PasskeySummary {
-  id: string
-  label: string
-  created_at: string
-  last_used_at: string | null
-}
-
-export type WebAuthnOptionsJson = Record<string, unknown>
+export type WebAuthnOptionsJson = PasskeyOptions
 
 export interface AppNotification {
   id: string

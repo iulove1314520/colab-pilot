@@ -209,15 +209,15 @@ export function HistoryPage() {
                 </thead>
                 <tbody className="divide-y divide-border-subtle">
                   {data.items.map((item, idx) => {
-                    const key = item.session?.id ?? item.task?.id ?? `h-${idx}`
-                    const gpuVal = item.session?.gpu ?? item.task?.current_gpu ?? '--'
-                    const stVal = item.task?.status ?? item.session?.status ?? 'unknown'
-                    const at = item.task?.created_at ?? item.session?.started_at
+                    const key = item.session?.id ?? item.task.id ?? `h-${idx}`
+                    const gpuVal = item.session?.gpu ?? item.task.current_gpu ?? '--'
+                    const stVal = item.task.status
+                    const at = item.task.created_at
                     return (
                       <tr key={key} className="hover:bg-bg-subtle/40 transition-colors">
                         <td className="mono-num px-4 py-2.5">
                           <div className="font-medium text-text-primary">
-                            {item.session?.id ?? item.task?.id ?? '--'}
+                            {item.session?.id ?? item.task.id}
                           </div>
                           {item.session?.region ? (
                             <div className="text-[11px] text-text-tertiary">
@@ -229,7 +229,7 @@ export function HistoryPage() {
                         <td className="px-4 py-2.5">
                           <Badge
                             tone={
-                              stVal === 'succeeded' || stVal === 'released'
+                              stVal === 'succeeded'
                                 ? 'active'
                                 : stVal === 'timed_out'
                                   ? 'warn'
@@ -242,9 +242,7 @@ export function HistoryPage() {
                           </Badge>
                         </td>
                         <td className="mono-num px-4 py-2.5 text-right text-text-secondary">
-                          {item.wait_seconds !== null
-                            ? formatDurationSeconds(item.wait_seconds)
-                            : '--'}
+                          {formatDurationSeconds(item.wait_seconds)}
                         </td>
                         <td className="mono-num px-4 py-2.5 text-right text-text-secondary">
                           {item.session?.uptime_seconds != null

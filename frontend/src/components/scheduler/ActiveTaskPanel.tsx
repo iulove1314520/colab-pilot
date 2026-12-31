@@ -177,8 +177,8 @@ export function ActiveTaskPanel({
             <div className="flex items-start gap-2 rounded-md border border-status-warn/30 bg-status-warn-bg px-3 py-2 text-xs text-status-warn">
               <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
               <div>
-                <span className="font-medium">最近一次错误 ({task.error.code})：</span>
-                <span className="font-mono">{task.error.message}</span>
+                <span className="font-medium">最近一次错误：</span>
+                <span className="font-mono">{task.error}</span>
               </div>
             </div>
           ) : null}
