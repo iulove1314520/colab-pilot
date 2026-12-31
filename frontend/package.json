@@ -8,6 +8,7 @@
     "dev": "vite",
     "dev:mock": "node scripts/dev-mock.mjs",
     "build": "tsc --noEmit && vite build",
+    "build:vite": "vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",

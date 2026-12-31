@@ -47,7 +47,15 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements-dev.txt
 
+      - name: Cache frontend node_modules
+        id: frontend-modules-cache
+        uses: actions/cache@v4
+        with:
+          path: frontend/node_modules
+          key: ${{ runner.os }}-node-22-frontend-modules-${{ hashFiles('frontend/package-lock.json') }}
+
       - name: Install frontend dependencies (for client smoke tests)
+        if: steps.frontend-modules-cache.outputs.cache-hit != 'true'
         working-directory: frontend
         run: npm ci
 
@@ -79,7 +87,15 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
+      - name: Cache frontend node_modules
+        id: frontend-modules-cache
+        uses: actions/cache@v4
+        with:
+          path: frontend/node_modules
+          key: ${{ runner.os }}-node-22-frontend-modules-${{ hashFiles('frontend/package-lock.json') }}
+
       - name: Install frontend dependencies
+        if: steps.frontend-modules-cache.outputs.cache-hit != 'true'
         run: npm ci
 
       - name: Check OpenAPI generated types freshness
@@ -95,7 +111,7 @@ jobs:
         run: npm test
 
       - name: Build frontend
-        run: npm run build
+        run: npm run build:vite
 
       - name: Verify production bundle hygiene
         run: node scripts/check-bundle-hygiene.mjs

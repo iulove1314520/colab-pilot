@@ -51,6 +51,6 @@ npm run openapi:check
 npm run typecheck
 npm run lint
 npm test
-npm run build
+npm run build:vite # CI build (typecheck already ran above); use `npm run build` locally to run `tsc --noEmit && vite build`
 node scripts/check-bundle-hygiene.mjs
 ```
