@@ -16,6 +16,7 @@ permissions:
   contents: write
   pull-requests: write
   checks: read
+  actions: write
 
 concurrency:
   group: auto-merge
@@ -31,13 +32,30 @@ jobs:
       (github.event_name == 'workflow_run' &&
        github.event.workflow_run.event == 'pull_request' &&
        github.event.workflow_run.conclusion == 'success')
+    env:
+      HAS_APP_SECRETS: ${{ secrets.AUTO_MERGE_APP_ID != '' && secrets.AUTO_MERGE_APP_PRIVATE_KEY != '' }}
     steps:
+      - name: Mint GitHub App token (when configured)
+        id: app-token
+        if: ${{ env.HAS_APP_SECRETS == 'true' }}
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          app-id: ${{ secrets.AUTO_MERGE_APP_ID }}
+          private-key: ${{ secrets.AUTO_MERGE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-checks: read
+
       - name: Evaluate and squash-merge eligible PRs
         uses: actions/github-script@v7
+        env:
+          HAS_APP_TOKEN: ${{ steps.app-token.outputs.token != '' }}
         with:
+          github-token: ${{ steps.app-token.outputs.token || secrets.GITHUB_TOKEN }}
           script: |
             const { owner, repo } = context.repo;
             const repoFullName = `${owner}/${repo}`;
+            const hasAppToken = process.env.HAS_APP_TOKEN === 'true';
             const requiredChecks = ['Backend', 'Frontend'];
             const allowedNonRequiredConclusions = new Set(['success', 'neutral', 'skipped']);
             const maxMergeableRetries = 3;
@@ -164,7 +182,49 @@ jobs:
                 return;
               }
 
-              if (pr.mergeable !== true || pr.mergeable_state !== 'clean') {
+              if (pr.mergeable !== true) {
+                core.info(
+                  `PR #${pr.number}: not cleanly mergeable (mergeable=${pr.mergeable}, mergeable_state=${pr.mergeable_state}); skipping.`
+                );
+                return;
+              }
+
+              // Check branch freshness against master before merging
+              const { data: comparison } = await github.rest.repos.compareCommitsWithBasehead({
+                owner,
+                repo,
+                basehead: `master...${expectedSha}`,
+              });
+              if (comparison.behind_by > 0) {
+                if (hasAppToken) {
+                  core.info(
+                    `PR #${pr.number}: branch is behind master by ${comparison.behind_by} commit(s); updating branch so PR CI re-runs before merging.`
+                  );
+                  try {
+                    await github.rest.pulls.updateBranch({
+                      owner,
+                      repo,
+                      pull_number: pr.number,
+                      expected_head_sha: expectedSha,
+                    });
+                  } catch (err) {
+                    if (err.status === 409 || err.status === 422) {
+                      core.info(
+                        `PR #${pr.number}: benign updateBranch race (${err.status}: ${err.message}); skipping.`
+                      );
+                      return;
+                    }
+                    throw err;
+                  }
+                  return;
+                } else {
+                  core.warning(
+                    `PR #${pr.number}: branch is behind master by ${comparison.behind_by} commit(s), but GitHub App token is not configured; skipping updateBranch to avoid deadlocking PR CI.`
+                  );
+                }
+              }
+
+              if (pr.mergeable_state !== 'clean') {
                 core.info(
                   `PR #${pr.number}: not cleanly mergeable (mergeable=${pr.mergeable}, mergeable_state=${pr.mergeable_state}); skipping.`
                 );
@@ -172,14 +232,16 @@ jobs:
               }
 
               // Squash-and-merge pinned to the verified head SHA
+              let mergeResult;
               try {
-                const { data: mergeResult } = await github.rest.pulls.merge({
+                const { data } = await github.rest.pulls.merge({
                   owner,
                   repo,
                   pull_number: pr.number,
                   merge_method: 'squash',
                   sha: expectedSha,
                 });
+                mergeResult = data;
                 core.info(`PR #${pr.number}: successfully squash-merged (merge commit: ${mergeResult.sha}).`);
               } catch (err) {
                 if (err.status === 405 || err.status === 409) {
@@ -189,6 +251,29 @@ jobs:
                   return;
                 }
                 throw err;
+              }
+
+              // Trigger post-merge CI on master when merging with GITHUB_TOKEN fallback
+              if (hasAppToken) {
+                core.info(
+                  `PR #${pr.number}: merged with GitHub App token; post-merge CI on master will trigger natively via push event.`
+                );
+              } else {
+                try {
+                  await github.rest.actions.createWorkflowDispatch({
+                    owner,
+                    repo,
+                    workflow_id: 'ci.yml',
+                    ref: 'master',
+                  });
+                  core.info(
+                    `PR #${pr.number}: dispatched post-merge CI workflow (ci.yml) on master via workflow_dispatch fallback.`
+                  );
+                } catch (dispatchErr) {
+                  core.warning(
+                    `PR #${pr.number}: squash-merge succeeded (${mergeResult.sha}), but failed to dispatch post-merge CI (ci.yml) on master: ${dispatchErr.message}`
+                  );
+                }
               }
             }
 
