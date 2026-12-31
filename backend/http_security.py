@@ -1,5 +1,6 @@
 """HTTP security middleware, error envelope formatting, and exception handlers."""
 
+import asyncio
 from secrets import compare_digest
 from uuid import uuid4
 
@@ -70,21 +71,25 @@ def _missing_idempotency_key(request: Request, *, is_public: bool) -> bool:
     )
 
 
-def _reject_request(request: Request, *, secret: str, auth_svc) -> JSONResponse | None:
+async def _reject_request(request: Request, *, secret: str, auth_svc) -> JSONResponse | None:
     is_public = request.url.path in PUBLIC_AUTH_PATHS
     bearer_ok = compare_digest(
         request.headers.get("authorization", "").encode(),
         f"Bearer {secret}".encode(),
     )
-    cookie_ok = auth_svc.verify_cookie(request.cookies.get(COOKIE_NAME))
     if _is_cross_site_mutation(
         request, bearer_ok=bearer_ok, allowed_origin=auth_svc.origin
     ):
         return failure(request, 403, "forbidden")
-    if not is_public and not (bearer_ok or cookie_ok):
-        response = failure(request, 401, "unauthorized")
-        response.headers["WWW-Authenticate"] = "Bearer"
-        return response
+    if not is_public and not bearer_ok:
+        raw_cookie = request.cookies.get(COOKIE_NAME)
+        cookie_ok = bool(raw_cookie) and await asyncio.to_thread(
+            auth_svc.verify_cookie, raw_cookie
+        )
+        if not cookie_ok:
+            response = failure(request, 401, "unauthorized")
+            response.headers["WWW-Authenticate"] = "Bearer"
+            return response
     if _missing_idempotency_key(request, is_public=is_public):
         return failure(request, 400, "invalid_request")
     return None
@@ -110,7 +115,7 @@ def register(app: FastAPI, *, secret: str, auth_svc) -> None:
     @app.middleware("http")
     async def secure(request: Request, call_next):
         request.state.request_id = uuid4().hex
-        response = _reject_request(request, secret=secret, auth_svc=auth_svc)
+        response = await _reject_request(request, secret=secret, auth_svc=auth_svc)
         if response is None:
             try:
                 response = await call_next(request)

@@ -344,8 +344,8 @@ class ColabLeaseManager:
             return
         remote_item = next((i for i in inventory if i.id == session.id), None)
         if remote_item is None:
-            self._handle_missing_session(session.id, account, inventory, at)
+            await asyncio.to_thread(self._handle_missing_session, session.id, account, inventory, at)
             return
-        actions = self._reconcile_live_session(session.id, account, remote_item, at)
+        actions = await asyncio.to_thread(self._reconcile_live_session, session.id, account, remote_item, at)
         if actions is not None:
             await self._dispatch_poll_actions(session.id, *actions)

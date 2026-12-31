@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 import json
 import time
@@ -90,6 +91,13 @@ class Database:
         with self.engine.begin() as conn:
             conn.exec_driver_sql("BEGIN IMMEDIATE" if write else "BEGIN")
             yield Store(conn, request_id)
+
+    async def run_transaction(self, fn, *, write=False, request_id=None):
+        def _run():
+            with self.transaction(write, request_id) as store:
+                return fn(store)
+
+        return await asyncio.to_thread(_run)
 
     def reserve(self, ctx: CommandContext, data):
         # Bind the key before OAuth consumes a code. Never store the authorization URL.
@@ -282,11 +290,7 @@ class Store:
         return obj
 
     def record_warning(self, resource_id: str, deadline: datetime) -> bool:
-        """Record a stopping warning for ``resource_id`` at ``deadline``.
-
-        Returns True when the warning is newly recorded or its deadline changed.
-        Backward-compatible with pre-existing bare ISO timestamp payloads.
-        """
+        """Record a stopping warning for ``resource_id``; returns True if new or updated."""
         limit = deadline.isoformat()
         raw = self._sql(
             "SELECT payload FROM records WHERE kind='Warning' AND id=:id",
@@ -395,30 +399,20 @@ class Store:
         ]
 
     def analytics_tasks(
-        self,
-        *,
-        start: datetime | None = None,
-        end: datetime | None = None,
-        gpu: str | None = None,
+        self, *, start: datetime | None = None, end: datetime | None = None, gpu: str | None = None
     ) -> list[AnalyticsRequest]:
         return self._analytics_request_rows(
             kind="Task",
             time_path="$.created_at",
             gpu_path="$.policy.priority[0].gpu",
-            predicate=(
-                "json_extract(payload,'$.status') IN ('succeeded','failed','timed_out')"
-            ),
+            predicate="json_extract(payload,'$.status') IN ('succeeded','failed','timed_out')",
             start=start,
             end=end,
             gpu=gpu,
         )
 
     def analytics_attempts(
-        self,
-        *,
-        start: datetime | None = None,
-        end: datetime | None = None,
-        gpu: str | None = None,
+        self, *, start: datetime | None = None, end: datetime | None = None, gpu: str | None = None
     ) -> list[AnalyticsRequest]:
         predicate = (
             "(json_extract(payload,'$.status')='succeeded'"
