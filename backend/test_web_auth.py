@@ -1,9 +1,14 @@
+from datetime import timedelta
 from types import SimpleNamespace
 
+import pytest
 from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
 import web_auth
+from auth_store import WebSession
 from main import create_app
+from storage import now
 from test_runtime import TOKEN
 
 
@@ -306,3 +311,111 @@ def test_passkey_login_options_exhaustion_isolated_per_client(tmp_path, monkeypa
         )
         assert verified.status_code == 200
         assert verified.json()["authenticated"] is True
+
+
+def _trigger_settings_event(client: TestClient, key: str) -> None:
+    headers = {"Authorization": f"Bearer {TOKEN}"}
+    current = client.get("/api/v1/settings", headers=headers)
+    assert current.status_code == 200
+    updated = client.put(
+        "/api/v1/settings",
+        headers={**headers, "Idempotency-Key": f"{key}-0000000000000000"},
+        json=current.json(),
+    )
+    assert updated.status_code == 200
+
+
+def test_ws_cookie_session_closes_on_logout_and_blocks_subsequent_events(
+    tmp_path, monkeypatch
+):
+    origin = "https://pilot.example.invalid"
+    monkeypatch.setenv("PILOT_ORIGIN", origin)
+    app = create_app(TOKEN, mode="mock", data_dir=tmp_path, run_worker=False)
+    with TestClient(app, base_url=origin) as c:
+        res = c.post("/api/v1/auth/session/login", json={"token": TOKEN})
+        assert res.status_code == 200
+        cookie_hdr = f"pilot_session={c.cookies['pilot_session']}"
+        ws_headers = {"origin": origin, "cookie": cookie_hdr}
+
+        # A tab that already disconnected before logout must not break revocation.
+        with c.websocket_connect("/api/v1/ws", headers=ws_headers) as ws_closed:
+            ws_closed.send_json({"type": "authenticate", "use_cookie": True})
+            assert ws_closed.receive_json()["type"] == "ready"
+
+        # Multiple open tabs sharing the same pilot_session cookie must all close with 4401.
+        with (
+            c.websocket_connect("/api/v1/ws", headers=ws_headers) as ws1,
+            c.websocket_connect("/api/v1/ws", headers=ws_headers) as ws2,
+        ):
+            ws1.send_json({"type": "authenticate", "use_cookie": True})
+            ws2.send_json({"type": "authenticate", "use_cookie": True})
+            assert ws1.receive_json()["type"] == "ready"
+            assert ws2.receive_json()["type"] == "ready"
+
+            assert c.post("/api/v1/auth/session/logout").status_code == 200
+            _trigger_settings_event(c, "ws-logout-event")
+
+            with pytest.raises(WebSocketDisconnect) as exc1:
+                ws1.receive_json()
+            assert exc1.value.code == 4401
+
+            with pytest.raises(WebSocketDisconnect) as exc2:
+                ws2.receive_json()
+            assert exc2.value.code == 4401
+
+
+def test_ws_cookie_session_closes_when_session_expires(tmp_path, monkeypatch):
+    origin = "https://pilot.example.invalid"
+    monkeypatch.setenv("PILOT_ORIGIN", origin)
+    app = create_app(TOKEN, mode="mock", data_dir=tmp_path, run_worker=False)
+    with TestClient(app, base_url=origin) as c:
+        res = c.post("/api/v1/auth/session/login", json={"token": TOKEN})
+        assert res.status_code == 200
+        raw_cookie = c.cookies["pilot_session"]
+        sid = raw_cookie.split(".")[0]
+        ws_headers = {"origin": origin, "cookie": f"pilot_session={raw_cookie}"}
+
+        with c.websocket_connect("/api/v1/ws", headers=ws_headers) as ws:
+            ws.send_json({"type": "authenticate", "use_cookie": True})
+            assert ws.receive_json()["type"] == "ready"
+
+            # Mark the persisted WebSession as expired without calling logout.
+            with app.state.auth.db.transaction(True) as store:
+                store.save(WebSession(id=sid, expires_at=now() - timedelta(seconds=1)))
+
+            _trigger_settings_event(c, "ws-expired-event")
+
+            with pytest.raises(WebSocketDisconnect) as exc:
+                ws.receive_json()
+            assert exc.value.code == 4401
+
+
+def test_ws_bearer_token_unaffected_by_cookie_logout(tmp_path, monkeypatch):
+    origin = "https://pilot.example.invalid"
+    monkeypatch.setenv("PILOT_ORIGIN", origin)
+    app = create_app(TOKEN, mode="mock", data_dir=tmp_path, run_worker=False)
+    with TestClient(app, base_url=origin) as c:
+        res = c.post("/api/v1/auth/session/login", json={"token": TOKEN})
+        assert res.status_code == 200
+        cookie_hdr = f"pilot_session={c.cookies['pilot_session']}"
+
+        with (
+            c.websocket_connect("/api/v1/ws", headers={"origin": origin}) as bearer_ws,
+            c.websocket_connect(
+                "/api/v1/ws", headers={"origin": origin, "cookie": cookie_hdr}
+            ) as cookie_ws,
+        ):
+            bearer_ws.send_json({"type": "authenticate", "token": TOKEN})
+            cookie_ws.send_json({"type": "authenticate", "use_cookie": True})
+            assert bearer_ws.receive_json()["type"] == "ready"
+            assert cookie_ws.receive_json()["type"] == "ready"
+
+            assert c.post("/api/v1/auth/session/logout").status_code == 200
+
+            with pytest.raises(WebSocketDisconnect) as exc:
+                cookie_ws.receive_json()
+            assert exc.value.code == 4401
+
+            _trigger_settings_event(c, "ws-bearer-event")
+            event = bearer_ws.receive_json()
+            assert event["type"] == "settings.updated"

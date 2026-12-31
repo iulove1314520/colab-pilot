@@ -273,3 +273,51 @@ def test_client_key_trusted_proxy_and_none_client(monkeypatch):
     monkeypatch.setenv("PILOT_TRUSTED_PROXIES", "10.0.0.0/24")
     assert auth_routes._client_key(make_req("10.0.0.5", "203.0.113.20")) == "203.0.113.20"
     assert auth_routes._client_key(make_req("127.0.0.1", "203.0.113.20")) == "127.0.0.1"
+
+
+def test_web_auth_session_watcher_registry_notifies_and_handles_closed_loops():
+    auth = web_auth.WebAuth(None, SECRET, "https://pilot.example.invalid")
+    cookie1 = auth.issue_cookie()
+    cookie2 = auth.issue_cookie()
+
+    notified: list[str] = []
+
+    class FakeLoop:
+        def __init__(self, closed: bool = False):
+            self.closed = closed
+
+        def call_soon_threadsafe(self, fn):
+            if self.closed:
+                raise RuntimeError("Event loop is closed")
+            fn()
+
+    class FakeEvent:
+        def __init__(self, name: str):
+            self.name = name
+
+        def set(self):
+            notified.append(self.name)
+
+    live_loop = FakeLoop()
+    closed_loop = FakeLoop(closed=True)
+    ev_tab1 = FakeEvent("tab1")
+    ev_tab2 = FakeEvent("tab2")
+    ev_unreg = FakeEvent("unreg")
+    ev_other = FakeEvent("other")
+
+    sid1 = auth.register_session_watcher(cookie1.value, live_loop, ev_tab1)
+    assert sid1 is not None
+    auth.register_session_watcher(cookie1.value, closed_loop, ev_tab2)
+    auth.register_session_watcher(cookie1.value, live_loop, ev_unreg)
+    sid2 = auth.register_session_watcher(cookie2.value, live_loop, ev_other)
+    assert sid2 is not None and sid2 != sid1
+
+    auth.unregister_session_watcher(sid1, live_loop, ev_unreg)
+    auth.revoke_cookie(cookie1.value)
+
+    assert notified == ["tab1"]
+    assert auth.verify_cookie(cookie1.value) is False
+    assert auth.verify_cookie(cookie2.value) is True
+    # Unregistering after revocation is a safe no-op.
+    auth.unregister_session_watcher(sid1, live_loop, ev_tab1)
+    auth.unregister_session_watcher(sid2, live_loop, ev_other)

@@ -44,7 +44,7 @@ from auth_schemas import (
     PasskeySummary,
     TokenLogin,
 )
-from auth_store import AuthStore, PasskeyRecord, WebSession
+from auth_store import AuthStore, PasskeyRecord, SessionRevocationRegistry, WebSession
 from models import Ack
 from storage import Problem, now
 
@@ -97,6 +97,7 @@ class WebAuth:
         self._reg_challenge = {}
         self._auth_challenge = {}
         self._attempts: OrderedDict[str, deque[float]] = OrderedDict()
+        self._ws_sessions = SessionRevocationRegistry()
 
     def limit_login(self, client_key: str = "default") -> None:
         key = client_key or "default"
@@ -188,10 +189,21 @@ class WebAuth:
             httponly=True, secure=self.secure_cookie, samesite="strict",
         )
 
+    def register_session_watcher(self, raw: str | None, loop: Any, event: Any) -> str | None:
+        sid = self._parse_cookie(raw)
+        if sid:
+            self._ws_sessions.register(sid, loop, event)
+        return sid
+
+    def unregister_session_watcher(self, sid: str | None, loop: Any, event: Any) -> None:
+        if sid:
+            self._ws_sessions.unregister(sid, loop, event)
+
     def revoke_cookie(self, raw: str | None) -> None:
         sid = self._parse_cookie(raw)
         if sid:
             self.store.delete_session(sid)
+            self._ws_sessions.notify(sid)
 
     def passkeys(self) -> list[PasskeyRecord]:
         return self.store.list_passkeys()
@@ -242,10 +254,7 @@ class WebAuth:
         )
         self.store.save_passkey(record)
         return PasskeySummary(
-            id=record.id,
-            label=record.label,
-            created_at=record.created_at,
-            last_used_at=record.last_used_at,
+            id=record.id, label=record.label, created_at=record.created_at, last_used_at=record.last_used_at,
         )
 
     def login_options(self, client_key: str = "default") -> dict[str, Any]:
@@ -253,20 +262,14 @@ class WebAuth:
         keys = self.passkeys()
         if not keys:
             raise Problem("not_found", 404)
-        allow = [
-            PublicKeyCredentialDescriptor(id=base64url_to_bytes(p.id)) for p in keys
-        ]
+        allow = [PublicKeyCredentialDescriptor(id=base64url_to_bytes(p.id)) for p in keys]
         opts = generate_authentication_options(
-            rp_id=self.rp_id,
-            allow_credentials=allow,
-            user_verification=UserVerificationRequirement.REQUIRED,
+            rp_id=self.rp_id, allow_credentials=allow, user_verification=UserVerificationRequirement.REQUIRED,
         )
         self._remember(self._auth_challenge, opts.challenge, client_key=client_key)
         return json.loads(options_to_json(opts))
 
-    def login_verify(
-        self, data: PasskeyLoginVerify
-    ) -> tuple[AuthSessionStatus, SessionCookie]:
+    def login_verify(self, data: PasskeyLoginVerify) -> tuple[AuthSessionStatus, SessionCookie]:
         self._require_rp()
         pending = self._consume(self._auth_challenge, data.credential)
         if not pending:
@@ -297,11 +300,7 @@ class WebAuth:
         )
         cookie = self.issue_cookie()
         status = AuthSessionStatus(
-            authenticated=True,
-            method="cookie",
-            passkey_registered=True,
-            passkey_supported=True,
-            rp_id=self.rp_id,
+            authenticated=True, method="cookie", passkey_registered=True, passkey_supported=True, rp_id=self.rp_id,
         )
         return status, cookie
 
