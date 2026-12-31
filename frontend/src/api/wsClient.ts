@@ -14,6 +14,45 @@ import { useUiStore } from '@/stores/uiStore'
 import type { Log, Page, WsEventFrame, WsReadyFrame } from '@/types/api'
 import { queryKeys } from './endpoints'
 
+export const MAX_BUFFERED_LOGS = 500
+
+const seenLogIdsByPage = new WeakMap<Page<Log>, Set<string>>()
+
+export function appendUniqueLog(
+  prev: Page<Log> | undefined,
+  log: Log,
+  maxBufferedLogs = MAX_BUFFERED_LOGS,
+): Page<Log> | undefined {
+  if (!prev) return prev
+
+  let seenIds = seenLogIdsByPage.get(prev)
+  if (!seenIds) {
+    seenIds = new Set(prev.items.map((item) => item.id))
+    seenLogIdsByPage.set(prev, seenIds)
+  }
+
+  if (seenIds.has(log.id)) return prev
+
+  const overflow = prev.items.length + 1 - maxBufferedLogs
+  let nextItems: Log[]
+  if (overflow > 0) {
+    const evictCount = Math.min(overflow, prev.items.length)
+    for (let i = 0; i < evictCount; i += 1) {
+      seenIds.delete(prev.items[i].id)
+    }
+    nextItems = prev.items.slice(evictCount)
+    nextItems.push(log)
+  } else {
+    nextItems = [...prev.items, log]
+  }
+
+  seenIds.add(log.id)
+  const nextPage: Page<Log> = { items: nextItems, total: prev.total + 1 }
+  seenLogIdsByPage.delete(prev)
+  seenLogIdsByPage.set(nextPage, seenIds)
+  return nextPage
+}
+
 /**
  * Conforms strictly to contracts/websocket.md (Event stream v0.1.0):
  * - First client frame: {"type":"authenticate","token":"<operator token>","after"?: number}
@@ -168,11 +207,7 @@ class RealtimeClient {
     }
 
     if (type === 'log.created' && resource_id && log) {
-      const appendUnique = (prev?: Page<Log>) => {
-        if (!prev) return prev
-        if (prev.items.some((item) => item.id === log.id)) return prev
-        return { items: [...prev.items, log], total: prev.total + 1 }
-      }
+      const appendUnique = (prev?: Page<Log>) => appendUniqueLog(prev, log)
       qc.setQueryData<Page<Log>>(queryKeys.taskLogs(resource_id), appendUnique)
       qc.setQueryData<Page<Log>>(queryKeys.sessionLogs(resource_id), appendUnique)
       qc.setQueryData<Page<Log>>(queryKeys.deploymentLogs(resource_id), appendUnique)

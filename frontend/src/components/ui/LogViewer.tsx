@@ -15,13 +15,20 @@ interface LogViewerProps {
 
 const AUTO_FOLLOW_THRESHOLD_PX = 24
 
+const LOG_TIME_FORMATTER = new Intl.DateTimeFormat('zh-CN', {
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hour12: false,
+})
+
 const LEVEL_STYLES: Record<Log['level'], string> = {
   info: 'text-status-info',
   warning: 'text-status-warn',
   error: 'text-status-danger',
 }
 
-export function LogViewer({
+export const LogViewer = React.memo(function LogViewer({
   logs,
   title = '实时日志',
   maxHeightClass = 'max-h-64',
@@ -40,17 +47,19 @@ export function LogViewer({
     shouldAutoFollowRef.current = distanceFromBottom <= AUTO_FOLLOW_THRESHOLD_PX
   }, [])
 
+  const lastLogId = logs.length > 0 ? logs[logs.length - 1].id : null
+
   React.useEffect(() => {
     const container = scrollContainerRef.current
     if (!container || logs.length === 0 || !shouldAutoFollowRef.current) return
     container.scrollTop = container.scrollHeight
-  }, [logs.length])
+  }, [logs.length, lastLogId])
 
   const handleCopy = async () => {
     const text = logs
       .map(
         (l) =>
-          `${new Date(l.at).toLocaleTimeString('zh-CN', { hour12: false })} [${l.level.toUpperCase()}]${l.gpu ? ` [${l.gpu}]` : ''}${l.code ? ` (${l.code})` : ''} ${l.message}`,
+          `${LOG_TIME_FORMATTER.format(new Date(l.at))} [${l.level.toUpperCase()}]${l.gpu ? ` [${l.gpu}]` : ''}${l.code ? ` (${l.code})` : ''} ${l.message}`,
       )
       .join('\n')
     try {
@@ -97,7 +106,7 @@ export function LogViewer({
             {logs.map((entry) => (
               <div key={entry.id} className="flex items-start gap-2 break-all">
                 <span className="mono-num shrink-0 text-text-tertiary">
-                  {new Date(entry.at).toLocaleTimeString('zh-CN', { hour12: false })}
+                  {LOG_TIME_FORMATTER.format(new Date(entry.at))}
                 </span>
                 <span
                   className={cn(
@@ -121,4 +130,4 @@ export function LogViewer({
       </div>
     </div>
   )
-}
+})

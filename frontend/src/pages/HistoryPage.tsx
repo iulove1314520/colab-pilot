@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/Button'
 import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
 import { Dialog, DialogContent } from '@/components/ui/Dialog'
 import { Input, SelectField } from '@/components/ui/Input'
+import { EMPTY_LOGS } from '@/components/ui/logConstants'
 import { LogViewer } from '@/components/ui/LogViewer'
 import { EmptyState, ErrorState, PageLoadingSkeleton } from '@/components/ui/StateViews'
 import { useHistory, useSessionLogs, useTaskLogs } from '@/hooks'
@@ -307,7 +308,7 @@ export function HistoryPage() {
           className="max-w-2xl"
           title={`历史日志 · ${inspectSessionId ?? inspectTaskId ?? ''}`}
         >
-          <LogViewer logs={logsPage?.items ?? []} maxHeightClass="max-h-80" />
+          <LogViewer logs={logsPage?.items ?? EMPTY_LOGS} maxHeightClass="max-h-80" />
         </DialogContent>
       </Dialog>
     </div>
