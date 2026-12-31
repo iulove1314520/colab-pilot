@@ -146,9 +146,64 @@ def mount_mutations(api, *, schedule, control, manage):
         return manage(command_context(request), id, "extend", data)
 
 
-def mount_readonly(api, db, *, session_exists=None):
-    """Mount canonical read-only DB query routes shared across providers."""
+def _resolve_log_model(path: str):
+    if "/scheduler/" in path:
+        return Task
+    if "/sessions/" in path:
+        return Session
+    return Deployment
 
+
+def _query_resource_logs(store, model, id: str, page: Page, period: Period, session_exists):
+    if model is Session:
+        if not store.get(Session, id, False):
+            if session_exists and session_exists(id):
+                return {"total": 0, "items": []}
+            raise Problem("not_found", 404)
+    else:
+        store.get(model, id)
+    total, items = store.logs_for_resource(
+        id,
+        limit=page.limit,
+        offset=page.offset,
+        start=period.start,
+        end=period.end,
+    )
+    return {"total": total, "items": items}
+
+
+def _build_history_items(
+    store, period: Period, gpu: Gpu | None, status: TaskState | None
+) -> list[History]:
+    items = []
+    at = now()
+    for t in store.all(Task):
+        if (
+            not period(t.created_at)
+            or (gpu and t.policy.priority[0].gpu != gpu)
+            or (status and t.status != status)
+        ):
+            continue
+        s = (
+            rt.snapshot(store.get(Session, t.session_id), at)
+            if t.session_id
+            else None
+        )
+        items.append(
+            History(
+                task=t,
+                session=s,
+                measured_cu=None,
+                wait_seconds=max(
+                    0,
+                    int(((t.finished_at or at) - t.created_at).total_seconds()),
+                ),
+            )
+        )
+    return items
+
+
+def _mount_task_readonly(api, db):
     @api.get("/scheduler/tasks/{id}/attempts")
     def attempts(id: str, page: Pagination):
         with db.transaction() as store:
@@ -170,33 +225,15 @@ def mount_readonly(api, db, *, session_exists=None):
         with db.transaction() as store:
             return store.get(Task, id)
 
+
+def _mount_logs_and_reports(api, db, *, session_exists=None):
     @api.get("/sessions/{id}/logs")
     @api.get("/scheduler/tasks/{id}/logs")
     @api.get("/deployments/{id}/logs")
     def record_logs(request: Request, id: str, page: Pagination, period: Window):
+        model = _resolve_log_model(request.url.path)
         with db.transaction() as store:
-            model = (
-                Task
-                if "/scheduler/" in request.url.path
-                else Session
-                if "/sessions/" in request.url.path
-                else Deployment
-            )
-            if model is Session:
-                if not store.get(Session, id, False):
-                    if session_exists and session_exists(id):
-                        return {"total": 0, "items": []}
-                    raise Problem("not_found", 404)
-            else:
-                store.get(model, id)
-            total, items = store.logs_for_resource(
-                id,
-                limit=page.limit,
-                offset=page.offset,
-                start=period.start,
-                end=period.end,
-            )
-            return {"total": total, "items": items}
+            return _query_resource_logs(store, model, id, page, period, session_exists)
 
     @api.get("/history")
     def history(
@@ -206,32 +243,7 @@ def mount_readonly(api, db, *, session_exists=None):
         status: TaskState | None = None,
     ):
         with db.transaction() as store:
-            items = []
-            at = now()
-            for t in store.all(Task):
-                if (
-                    not period(t.created_at)
-                    or (gpu and t.policy.priority[0].gpu != gpu)
-                    or (status and t.status != status)
-                ):
-                    continue
-                s = (
-                    rt.snapshot(store.get(Session, t.session_id), at)
-                    if t.session_id
-                    else None
-                )
-                items.append(
-                    History(
-                        task=t,
-                        session=s,
-                        measured_cu=None,
-                        wait_seconds=max(
-                            0,
-                            int(((t.finished_at or at) - t.created_at).total_seconds()),
-                        ),
-                    )
-                )
-            return page(items)
+            return page(_build_history_items(store, period, gpu, status))
 
     @api.get("/analytics")
     def analytics(
@@ -248,3 +260,9 @@ def mount_readonly(api, db, *, session_exists=None):
             raise Problem("invalid_request", 422) from None
         with db.transaction() as store:
             return page(aggregate(store, period, group_by, metric, timezone, gpu))
+
+
+def mount_readonly(api, db, *, session_exists=None):
+    """Mount canonical read-only DB query routes shared across providers."""
+    _mount_task_readonly(api, db)
+    _mount_logs_and_reports(api, db, session_exists=session_exists)

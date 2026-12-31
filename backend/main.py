@@ -16,52 +16,47 @@ from contract import paths
 from storage import Database
 
 
-def create_app(token: str | None = None, *, mode=None, data_dir=None, run_worker=True):
+def _validate_config(token: str | None, mode: str | None) -> tuple[str, str]:
     secret = token if token is not None else os.environ.get("PILOT_TOKEN", "")
     if len(secret) < 32 or not secret.isascii() or not secret.isalnum():
         raise ValueError("PILOT_TOKEN must contain at least 32 ASCII letters or digits")
-    mode = mode or os.getenv("PILOT_PROVIDER", "disabled")
-    if mode not in ("disabled", "mock", "colab"):
+    resolved_mode = mode or os.getenv("PILOT_PROVIDER", "disabled")
+    if resolved_mode not in ("disabled", "mock", "colab"):
         raise ValueError("Unsupported provider")
-    db = (
-        Database(
-            Path(data_dir or os.getenv("PILOT_DATA_DIR", "data")) / f"{mode}.sqlite"
+    return secret, resolved_mode
+
+
+def _init_colab_access(db):
+    import google_access
+
+    allow_allocate = os.getenv("PILOT_COLAB_ALLOW_ALLOCATE", "").lower() in {
+        "1",
+        "true",
+        "yes",
+    }
+    try:
+        return google_access.GoogleAccess(
+            db, os.getenv("PILOT_KEY_FILE"), allow_allocate=allow_allocate
         )
-        if mode != "disabled"
-        else None
-    )
+    except (ValueError, OSError):
+        db.engine.dispose()
+        raise
 
-    access = None
-    bot = None
-    if mode == "colab":
-        import google_access
 
-        allow_allocate = os.getenv("PILOT_COLAB_ALLOW_ALLOCATE", "").lower() in {
-            "1",
-            "true",
-            "yes",
-        }
-        try:
-            access = google_access.GoogleAccess(
-                db, os.getenv("PILOT_KEY_FILE"), allow_allocate=allow_allocate
-            )
-        except (ValueError, OSError):
-            db.engine.dispose()
-            raise
-    if db:
-        from telegram_bot import TelegramService
+def _start_worker(*, mode: str, db, access, run_worker: bool):
+    if not run_worker:
+        return None
+    if mode == "mock":
+        return asyncio.create_task(runtime.worker(db, None))
+    if access and access.allow_allocate:
+        return asyncio.create_task(access.runtime.worker())
+    return None
 
-        bot = TelegramService(db, access)
 
+def _build_lifespan(*, mode: str, db, access, bot, run_worker: bool):
     @asynccontextmanager
     async def lifespan(app):
-        job = (
-            asyncio.create_task(runtime.worker(db, None))
-            if mode == "mock" and run_worker
-            else asyncio.create_task(access.runtime.worker())
-            if access and access.allow_allocate and run_worker
-            else None
-        )
+        job = _start_worker(mode=mode, db=db, access=access, run_worker=run_worker)
         app.state.job = job
         polling = (
             asyncio.create_task(bot.run())
@@ -80,22 +75,19 @@ def create_app(token: str | None = None, *, mode=None, data_dir=None, run_worker
             if db:
                 db.engine.dispose()
 
-    app = FastAPI(lifespan=lifespan, openapi_url=None, docs_url=None, redoc_url=None)
-    app.state.db = db
-    app.state.bot = bot
-    app.state.polling = None
-    app.state.job = None
+    return lifespan
 
-    origin = os.getenv("PILOT_ORIGIN")
-    auth_svc = web_auth.WebAuth(db, secret, origin)
-    app.state.auth = auth_svc
 
-    http_security.register(app, secret=secret, auth_svc=auth_svc)
+def _mount_routers(
+    app: FastAPI, *, mode: str, db, access, bot, secret: str, origin, auth_svc
+) -> None:
     routers = [
         app_routes.router(mode=mode, db=db, access=access, bot=bot),
         auth_routes.router(auth_svc),
     ]
     if db:
+        import google_access
+
         routers.append(google_access.router(access) if access else mock_api.router(db))
     implemented = {
         (route.path, method)
@@ -107,11 +99,52 @@ def create_app(token: str | None = None, *, mode=None, data_dir=None, run_worker
         app.include_router(router)
     if db:
         stream.mount(app, db, secret, origin, auth_svc)
-
     for path, operations in paths.items():
         for method in operations:
             if (path, method.upper()) not in implemented:
                 app.add_api_route(
                     path, http_security.unsupported, methods=[method.upper()]
                 )
+
+
+def create_app(token: str | None = None, *, mode=None, data_dir=None, run_worker=True):
+    secret, mode = _validate_config(token, mode)
+    db = (
+        Database(
+            Path(data_dir or os.getenv("PILOT_DATA_DIR", "data")) / f"{mode}.sqlite"
+        )
+        if mode != "disabled"
+        else None
+    )
+    access = _init_colab_access(db) if mode == "colab" else None
+    bot = None
+    if db:
+        from telegram_bot import TelegramService
+
+        bot = TelegramService(db, access)
+
+    lifespan = _build_lifespan(
+        mode=mode, db=db, access=access, bot=bot, run_worker=run_worker
+    )
+    app = FastAPI(lifespan=lifespan, openapi_url=None, docs_url=None, redoc_url=None)
+    app.state.db = db
+    app.state.bot = bot
+    app.state.polling = None
+    app.state.job = None
+
+    origin = os.getenv("PILOT_ORIGIN")
+    auth_svc = web_auth.WebAuth(db, secret, origin)
+    app.state.auth = auth_svc
+
+    http_security.register(app, secret=secret, auth_svc=auth_svc)
+    _mount_routers(
+        app,
+        mode=mode,
+        db=db,
+        access=access,
+        bot=bot,
+        secret=secret,
+        origin=origin,
+        auth_svc=auth_svc,
+    )
     return app

@@ -40,27 +40,29 @@ def _clear_cookie(response: Response, *, secure: bool) -> None:
     )
 
 
-def router(auth: WebAuth) -> APIRouter:
-    api = APIRouter(prefix="/api/v1")
+def _session_status(auth: WebAuth, request: Request) -> AuthSessionStatus:
+    bearer = compare_digest(
+        request.headers.get("authorization", "").encode(),
+        f"Bearer {auth.secret}".encode(),
+    )
+    cookie_ok = auth.verify_cookie(request.cookies.get(COOKIE_NAME))
+    method: Literal["bearer", "cookie", "none"] = (
+        "bearer" if bearer else "cookie" if cookie_ok else "none"
+    )
+    keys = auth.passkeys()
+    return AuthSessionStatus(
+        authenticated=bearer or cookie_ok,
+        method=method,
+        passkey_registered=bool(keys),
+        passkey_supported=bool(auth.db and auth.rp_id and auth.origin),
+        rp_id=auth.rp_id,
+    )
 
+
+def _mount_session_routes(api: APIRouter, auth: WebAuth) -> None:
     @api.get("/auth/session")
     def session_status(request: Request) -> AuthSessionStatus:
-        bearer = compare_digest(
-            request.headers.get("authorization", "").encode(),
-            f"Bearer {auth.secret}".encode(),
-        )
-        cookie_ok = auth.verify_cookie(request.cookies.get(COOKIE_NAME))
-        method: Literal["bearer", "cookie", "none"] = (
-            "bearer" if bearer else "cookie" if cookie_ok else "none"
-        )
-        keys = auth.passkeys()
-        return AuthSessionStatus(
-            authenticated=bearer or cookie_ok,
-            method=method,
-            passkey_registered=bool(keys),
-            passkey_supported=bool(auth.db and auth.rp_id and auth.origin),
-            rp_id=auth.rp_id,
-        )
+        return _session_status(auth, request)
 
     @api.post("/auth/session/login")
     def token_login(data: TokenLogin, response: Response) -> AuthSessionStatus:
@@ -82,6 +84,8 @@ def router(auth: WebAuth) -> APIRouter:
         _clear_cookie(response, secure=auth.secure_cookie)
         return Ack(id="session", ok=True)
 
+
+def _mount_passkey_routes(api: APIRouter, auth: WebAuth) -> None:
     @api.post("/auth/passkey/login/options")
     def passkey_login_options():
         auth.limit_login()
@@ -119,4 +123,9 @@ def router(auth: WebAuth) -> APIRouter:
     def delete_passkey(id: str) -> Ack:
         return auth.delete_passkey(id)
 
+
+def router(auth: WebAuth) -> APIRouter:
+    api = APIRouter(prefix="/api/v1")
+    _mount_session_routes(api, auth)
+    _mount_passkey_routes(api, auth)
     return api

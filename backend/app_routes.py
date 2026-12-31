@@ -96,9 +96,62 @@ def validate_settings_update(
     add_seconds(at or now(), max(updated.claim_minutes, updated.run_minutes) * 60)
 
 
-def router(*, mode: str, db, access, bot) -> APIRouter:
-    api = APIRouter()
+def _read_local_dashboard_state(db):
+    with db.transaction() as store:
+        return (
+            store.active(Task),
+            store.active(Session),
+            deployments.latest(store),
+        )
 
+
+def _read_mock_dashboard(db, info: Health) -> Dashboard:
+    with db.transaction() as store:
+        return assemble_dashboard(
+            health=info,
+            account=runtime.account(store),
+            task=store.active(Task),
+            session=store.active(Session),
+            last_deployment=deployments.latest(store),
+        )
+
+
+async def _read_dashboard(mode: str, db, access, request: Request) -> Dashboard:
+    info = build_health(
+        mode,
+        job=request.app.state.job,
+        polling=request.app.state.polling,
+    )
+    if not db:
+        return assemble_dashboard(health=info)
+    if access:
+        account, _ = await asyncio.to_thread(access.read)
+        active_task, active_session, last_dep = await asyncio.to_thread(
+            _read_local_dashboard_state, db
+        )
+        return assemble_dashboard(
+            health=info,
+            account=account,
+            task=active_task,
+            session=active_session,
+            last_deployment=last_dep,
+            enrich_telemetry=True,
+        )
+    return await asyncio.to_thread(_read_mock_dashboard, db, info)
+
+
+def _save_settings(store, data: Settings) -> Settings:
+    validate_settings_update(
+        store.settings(),
+        data,
+        active_task=store.active(Task),
+        active_session=store.active(Session),
+    )
+    store.emit("settings.updated")
+    return store.save(data)
+
+
+def _mount_read_routes(api: APIRouter, *, mode: str, db, access, bot) -> None:
     @api.get("/api/v1/system/health")
     async def health(request: Request) -> Health:
         return build_health(
@@ -109,47 +162,7 @@ def router(*, mode: str, db, access, bot) -> APIRouter:
 
     @api.get("/api/v1/dashboard")
     async def dashboard(request: Request) -> Dashboard:
-        info = build_health(
-            mode,
-            job=request.app.state.job,
-            polling=request.app.state.polling,
-        )
-        if db:
-            if access:
-                account, _ = await asyncio.to_thread(access.read)
-
-                def read_local():
-                    with db.transaction() as store:
-                        return (
-                            store.active(Task),
-                            store.active(Session),
-                            deployments.latest(store),
-                        )
-
-                active_task, active_session, last_dep = await asyncio.to_thread(
-                    read_local
-                )
-                return assemble_dashboard(
-                    health=info,
-                    account=account,
-                    task=active_task,
-                    session=active_session,
-                    last_deployment=last_dep,
-                    enrich_telemetry=True,
-                )
-
-            def read():
-                with db.transaction() as store:
-                    return assemble_dashboard(
-                        health=info,
-                        account=runtime.account(store),
-                        task=store.active(Task),
-                        session=store.active(Session),
-                        last_deployment=deployments.latest(store),
-                    )
-
-            return await asyncio.to_thread(read)
-        return assemble_dashboard(health=info)
+        return await _read_dashboard(mode, db, access, request)
 
     @api.get("/api/v1/settings")
     def settings() -> Settings:
@@ -177,41 +190,41 @@ def router(*, mode: str, db, access, bot) -> APIRouter:
             return bot.status()
         return Telegram(configured=False, enabled=False, connected=False)
 
+
+def _mount_db_mutations(api: APIRouter, *, db, access) -> None:
+    @api.put("/api/v1/settings")
+    def update_settings(request: Request, data: Settings):
+        return db.mutate(
+            command_context(request), data, lambda store: _save_settings(store, data)
+        )
+
+    @api.put("/api/v1/scheduler/schedule")
+    def update_scheduler_schedule(request: Request, data: AutoScheduleInput):
+        allow_enable = not access or access.allow_allocate
+        return db.mutate(
+            command_context(request),
+            data,
+            lambda store: auto_schedule.save_input(
+                store, data, allow_enable=allow_enable
+            ),
+        )
+
+
+def _mount_bot_mutations(api: APIRouter, *, bot) -> None:
+    @api.post("/api/v1/telegram/test")
+    async def test_push(request: Request):
+        return await bot.test_push(command_context(request))
+
+    @api.put("/api/v1/telegram")
+    def toggle(request: Request, data: Toggle):
+        return bot.toggle(command_context(request), data)
+
+
+def router(*, mode: str, db, access, bot) -> APIRouter:
+    api = APIRouter()
+    _mount_read_routes(api, mode=mode, db=db, access=access, bot=bot)
     if db:
-
-        @api.put("/api/v1/settings")
-        def update_settings(request: Request, data: Settings):
-            def update(store):
-                validate_settings_update(
-                    store.settings(),
-                    data,
-                    active_task=store.active(Task),
-                    active_session=store.active(Session),
-                )
-                store.emit("settings.updated")
-                return store.save(data)
-
-            return db.mutate(command_context(request), data, update)
-
-        @api.put("/api/v1/scheduler/schedule")
-        def update_scheduler_schedule(request: Request, data: AutoScheduleInput):
-            allow_enable = not access or access.allow_allocate
-            return db.mutate(
-                command_context(request),
-                data,
-                lambda store: auto_schedule.save_input(
-                    store, data, allow_enable=allow_enable
-                ),
-            )
-
+        _mount_db_mutations(api, db=db, access=access)
     if bot:
-
-        @api.post("/api/v1/telegram/test")
-        async def test_push(request: Request):
-            return await bot.test_push(command_context(request))
-
-        @api.put("/api/v1/telegram")
-        def toggle(request: Request, data: Toggle):
-            return bot.toggle(command_context(request), data)
-
+        _mount_bot_mutations(api, bot=bot)
     return api
