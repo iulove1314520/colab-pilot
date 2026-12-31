@@ -1,89 +1,52 @@
-"""Pilot-owned Colab session lease, watchdog, keepalive probing, and deployments."""
+"""Pilot-owned live session watchdog, keepalive probing, release, and polling."""
 
 import asyncio
-import threading
 from datetime import timedelta
-from uuid import uuid4
 
 from colab_cli import client
 from google.auth.exceptions import RefreshError, TransportError
 
-import billing
 import colab_exec
 import deployments
 import storage
 from colab_attempt import retry_seconds
-from colab_transport import (
+from colab_gateway import (
     KEEPALIVE_INTERVAL_SECONDS,
     KEEPALIVE_RETRY_SECONDS,
     OwnedEndpoint,
+    mark_sync_needed,
+    remaining_seconds,
 )
-from models import Deployment, Session, Stage, StageName, Template
+from models import Session
 from runtime_common import add_seconds, unavailable_rate
 from storage import Problem
 
 
-def mark_sync_needed(session, owned):
-    owned.watchdog_started |= session.watchdog == "armed"
-    owned.watchdog_retry_at = None
-    session.watchdog = "failed"
-
-
-def remaining_seconds(session, owned, account, config):
-    if (
-        owned.sampled_at
-        and account.sampled_at
-        and account.sampled_at < owned.sampled_at
+class SessionLifecycle:
+    def __init__(
+        self,
+        db,
+        access,
+        *,
+        lease_lock,
+        release_lock,
+        probe_lock,
+        deploy_tasks,
+        probe_tasks,
+        get_executor,
+        unassign_remote,
+        execute_deployment,
     ):
-        return None
-    balance = account.balance_cu
-    previous = (
-        owned.last_balance_cu
-        if owned.last_balance_cu is not None
-        else owned.start_balance_cu
-    )
-    if owned.balance_spent_cu is None:
-        owned.balance_spent_cu = session.estimated_cu or 0.0
-    if balance is not None:
-        if previous is not None:
-            owned.balance_spent_cu = round(
-                owned.balance_spent_cu + max(0, previous - balance), 6
-            )
-        owned.last_balance_cu = balance
-    sampled = account.sampled_at
-    since = owned.sampled_at or session.started_at
-    if sampled and since and sampled > since:
-        if account.assignment_count == 1 and account.rate.cu_per_hour:
-            owned.rate_spent_cu += (
-                (sampled - since).total_seconds() * account.rate.cu_per_hour / 3600
-            )
-        owned.sampled_at = sampled
-    spent = max(owned.balance_spent_cu, owned.rate_spent_cu)
-    session.estimated_cu = spent
-    budget = billing.available_budget(balance, config)
-    if spent >= config.max_session_cu or budget == 0:
-        return 0
-    if budget is None or account.assignment_count != 1:
-        return None
-    return billing.affordable_seconds(
-        min(config.max_session_cu - spent, budget), account.rate.cu_per_hour
-    )
-
-
-class ColabLeaseManager:
-    """Owns Pilot-owned session lifecycle: watchdog, keepalive, release, and deployments."""
-
-    def __init__(self, access, transport, executor_factory=None, unassign_fn=None):
+        self.db = db
         self.access = access
-        self.db = access.db
-        self.transport = transport
-        self._executor_factory = executor_factory or transport.executor
-        self._unassign_fn = unassign_fn or transport.unassign_remote
-        self._lease_lock = threading.Lock()
-        self._release_lock = threading.Lock()
-        self._probe_lock = threading.Lock()
-        self._deploy_tasks: set[str] = set()
-        self._probe_tasks: set[str] = set()
+        self._lease_lock = lease_lock
+        self._release_lock = release_lock
+        self._probe_lock = probe_lock
+        self._deploy_tasks = deploy_tasks
+        self._probe_tasks = probe_tasks
+        self._get_executor = get_executor
+        self._unassign_remote = unassign_remote
+        self._execute_deployment = execute_deployment
 
     def sync_watchdog(self, session_id):
         with self._lease_lock:
@@ -94,7 +57,7 @@ class ColabLeaseManager:
                 owned = store.get(OwnedEndpoint, session_id)
                 expires = min(session.stop_at, session.claim_by or session.stop_at)
             try:
-                executor = self._executor_factory(session_id)
+                executor = self._get_executor(session_id)
                 if owned.watchdog_started or session.watchdog == "armed":
                     ok, _ = colab_exec.renew_watchdog(
                         executor,
@@ -166,7 +129,7 @@ class ColabLeaseManager:
                     ):
                         return
                 try:
-                    executor = self._executor_factory(session_id)
+                    executor = self._get_executor(session_id)
                 except Exception:  # noqa: BLE001 - transient proxy failure must never release session
                     ok, metrics = False, None
                 else:
@@ -203,133 +166,6 @@ class ColabLeaseManager:
         finally:
             self._probe_lock.release()
 
-    def create_deployment(
-        self, store, session_id, template_id, config=None, automatic=False
-    ):
-        session = store.get(Session, session_id, False)
-        owned = store.get(OwnedEndpoint, session_id, False)
-        if not session or not owned or session.ownership != "pilot":
-            raise Problem("ownership_unknown", 403)
-        if session.status != ("unclaimed" if automatic else "active"):
-            raise Problem()
-        if deployments.running(store, session_id):
-            raise Problem()
-        if config is None:
-            if not template_id:
-                raise Problem("invalid_request", 422)
-            config = deployments.configuration(store.get(Template, template_id))
-        deployments.validate(config)
-        at = storage.now()
-        stages = [Stage(name=name, status="pending") for name in StageName]
-        item = Deployment(
-            id=uuid4().hex,
-            session_id=session_id,
-            template_id=template_id,
-            status="running",
-            configuration=config,
-            stages=stages,
-            created_at=at,
-            finished_at=None,
-            error=None,
-        )
-        return store.transition(item, "deployment.started", False, "running")
-
-    def start_deployment(self, request, data):
-        if not self.access.allow_allocate:
-            raise Problem("unsupported", 501)
-        return self.db.mutate(
-            request,
-            data,
-            lambda s: self.create_deployment(s, data.session_id, data.template_id),
-        )
-
-    def cancel_deployment(self, request, id):
-        if not self.access.allow_allocate:
-            raise Problem("unsupported", 501)
-        return self.db.mutate(
-            request,
-            None,
-            lambda store: deployments.cancel(store, store.get(Deployment, id)),
-        )
-
-    def redeploy(self, request, id):
-        if not self.access.allow_allocate:
-            raise Problem("unsupported", 501)
-
-        def repeat(store):
-            item = store.get(Deployment, id)
-            return self.create_deployment(
-                store, item.session_id, item.template_id, item.configuration
-            )
-
-        return self.db.mutate(request, None, repeat)
-
-    def execute_deployment_sync(self, dep_id):
-        with self.db.transaction() as store:
-            dep = store.get(Deployment, dep_id, False)
-            if not dep or dep.status != "running":
-                return
-            session_id = dep.session_id
-            config = dep.configuration
-
-        def on_stage(stage_name, status, detail):
-            with self.db.transaction(True) as store:
-                current = store.get(Deployment, dep_id, False)
-                if not current or current.status != "running":
-                    return False
-                at = storage.now()
-                for stage in current.stages:
-                    if stage.name == stage_name:
-                        stage.status = status
-                        if status == "running" and not stage.started_at:
-                            stage.started_at = at
-                        if status in ("succeeded", "failed", "cancelled"):
-                            stage.finished_at = at
-                        if status == "failed":
-                            stage.error = "deployment_failed"
-                        break
-                store.transition(
-                    current,
-                    "deployment.updated",
-                    False,
-                    f"{stage_name.value}: {status}",
-                )
-            return True
-
-        failed_reason = None
-        try:
-            with self._probe_lock:
-                executor = self._executor_factory(session_id)
-                ok = colab_exec.run_deployment_stages(executor, config, on_stage)
-            if not ok:
-                failed_reason = "deployment_failed"
-        except Exception:  # noqa: BLE001
-            failed_reason = "deployment_failed"
-
-        should_release = False
-        with self.db.transaction(True) as store:
-            current = store.get(Deployment, dep_id, False)
-            if not current or current.status != "running":
-                return
-            current.finished_at = storage.now()
-            if failed_reason:
-                current.status = "failed"
-                current.error = "deployment_failed"
-                store.transition(current, "deployment.failed", False, failed_reason)
-                should_release = store.settings().release_on_deploy_failure
-                if should_release:
-                    session = store.get(Session, session_id)
-                    session.status = "releasing"
-                    store.transition(session, "session.stopping", True)
-            else:
-                current.status = "succeeded"
-                store.transition(current, "deployment.succeeded", False, "succeeded")
-        if should_release:
-            try:
-                self.release_owned(session_id)
-            except Problem:
-                pass
-
     def release_owned(self, session_id, *, only_if_expired=False):
         with self._release_lock:
             return self._release_once(session_id, only_if_expired)
@@ -364,7 +200,7 @@ class ColabLeaseManager:
             endpoint = owned.endpoint
 
         try:
-            self._unassign_fn(endpoint, owned.account_id)
+            self._unassign_remote(endpoint, owned.account_id)
         except (
             client.ColabRequestError,
             OSError,
@@ -616,7 +452,7 @@ class ColabLeaseManager:
 
             async def _run(did):
                 try:
-                    await asyncio.to_thread(self.execute_deployment_sync, did)
+                    await asyncio.to_thread(self._execute_deployment, did)
                 finally:
                     self._deploy_tasks.discard(did)
 
