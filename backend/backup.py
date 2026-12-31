@@ -5,14 +5,15 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
+KNOWN_REVISIONS = {"001", "002"}
+
 
 def snapshot(source: Path, destination: Path):
     source = source.resolve(strict=True)
     destination.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     with closing(sqlite3.connect(source.as_uri() + "?mode=ro", uri=True)) as src:
-        if src.execute("SELECT version_num FROM alembic_version").fetchone() != (
-            "001",
-        ):
+        row = src.execute("SELECT version_num FROM alembic_version").fetchone()
+        if not row or row[0] not in KNOWN_REVISIONS:
             raise ValueError("Unknown migration revision")
         with destination.open("xb"):
             pass
