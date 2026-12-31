@@ -20,7 +20,7 @@ export const Input = React.forwardRef<
   <input
     ref={ref}
     className={cn(
-      'flex h-8 w-full min-h-[38px] sm:min-h-0 rounded-md border border-border-default bg-bg-inset px-2.5 py-1.5 text-xs text-text-primary placeholder:text-text-tertiary transition-colors focus:border-accent focus:outline-none disabled:cursor-not-allowed disabled:opacity-50',
+      'flex h-8 w-full min-h-[38px] sm:min-h-0 rounded-md border border-border-default bg-bg-inset px-2.5 py-1.5 text-xs text-text-primary placeholder:text-text-tertiary transition-colors focus:border-accent disabled:cursor-not-allowed disabled:opacity-50',
       className,
     )}
     {...props}
@@ -35,7 +35,7 @@ export const Textarea = React.forwardRef<
   <textarea
     ref={ref}
     className={cn(
-      'flex min-h-[76px] w-full rounded-md border border-border-default bg-bg-inset px-2.5 py-2 text-xs text-text-primary placeholder:text-text-tertiary transition-colors focus:border-accent focus:outline-none disabled:cursor-not-allowed disabled:opacity-50',
+      'flex min-h-[76px] w-full rounded-md border border-border-default bg-bg-inset px-2.5 py-2 text-xs text-text-primary placeholder:text-text-tertiary transition-colors focus:border-accent disabled:cursor-not-allowed disabled:opacity-50',
       className,
     )}
     {...props}
@@ -50,7 +50,7 @@ export const SelectField = React.forwardRef<
   <select
     ref={ref}
     className={cn(
-      'flex h-8 w-full min-h-[38px] sm:min-h-0 rounded-md border border-border-default bg-bg-inset px-2.5 py-1 text-xs text-text-primary transition-colors focus:border-accent focus:outline-none disabled:cursor-not-allowed disabled:opacity-50',
+      'flex h-8 w-full min-h-[38px] sm:min-h-0 rounded-md border border-border-default bg-bg-inset px-2.5 py-1 text-xs text-text-primary transition-colors focus:border-accent disabled:cursor-not-allowed disabled:opacity-50',
       className,
     )}
     {...props}

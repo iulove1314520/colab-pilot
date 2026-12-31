@@ -218,6 +218,7 @@ export function SessionsPage() {
                 return (
                   <tr
                     key={session.id}
+                    aria-selected={isSelected}
                     onClick={() => setSelectedId(session.id)}
                     className={cn(
                       'cursor-pointer transition-colors',
@@ -225,7 +226,16 @@ export function SessionsPage() {
                     )}
                   >
                     <td className="mono-num px-4 py-2.5 font-medium text-text-primary">
-                      {session.id}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          setSelectedId(session.id)
+                        }}
+                        className="w-full cursor-pointer text-left font-medium text-text-primary hover:underline"
+                      >
+                        {session.id}
+                      </button>
                     </td>
                     <td className="px-4 py-2.5">
                       <Badge
