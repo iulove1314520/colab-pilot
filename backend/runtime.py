@@ -3,7 +3,7 @@
 import asyncio
 from datetime import timedelta
 from math import ceil
-from uuid import UUID, uuid4, uuid5
+from uuid import uuid4
 
 import auto_schedule
 import billing
@@ -19,6 +19,13 @@ from models import (
     Session,
     Task,
     Template,
+)
+from runtime_common import (
+    add_seconds,
+    attempt_id,
+    finish_task,
+    record_result,
+    validate_policy,
 )
 from scheduler import Allocation, attempt
 from storage import Problem, now
@@ -71,22 +78,6 @@ def account(store):
     )
 
 
-def add(at, seconds):
-    try:
-        return at + timedelta(seconds=seconds)
-    except OverflowError:
-        raise Problem("invalid_request", 422) from None
-
-
-def validate(policy):
-    if policy.retry.cap_seconds < policy.retry.initial_seconds or len(
-        {item.gpu for item in policy.priority}
-    ) != len(policy.priority):
-        raise Problem("invalid_request", 422)
-    add(now(), policy.max_wait_seconds)
-    add(now(), policy.retry.cap_seconds)
-
-
 def preflight(store, data):
     if data.account_id != "mock":
         raise Problem("not_found", 404)
@@ -94,7 +85,7 @@ def preflight(store, data):
         deployments.validate(store.get(Template, data.template_id))
     config = store.settings()
     policy = data.policy or config.policy
-    validate(policy)
+    validate_policy(policy)
     report = billing.evaluate(
         "mock",
         account(store),
@@ -129,7 +120,7 @@ def schedule(store, data, *, deadline=None):
         template_id=data.template_id,
         status="queued",
         created_at=at,
-        deadline=deadline or add(at, policy.max_wait_seconds),
+        deadline=deadline or add_seconds(at, policy.max_wait_seconds),
         next_attempt_at=at,
         attempts=0,
         current_gpu=None,
@@ -140,27 +131,17 @@ def schedule(store, data, *, deadline=None):
     return store.transition(task, "task.started", True)
 
 
-def finish(store, task, status, error=None):
-    task.status = status
-    task.error = error
-    task.finished_at = now()
-    task.next_attempt_at = None
-    return store.transition(
-        task, "task.updated" if status == "cancelled" else "task." + status, False
-    )
-
-
 def control(store, id, action):
     task = store.get(Task, id)
     if task.status == "reconciling" and action == "cancel":
         # The local simulator has no external resources to orphan.
-        return finish(store, task, "cancelled")
+        return finish_task(store, task, "cancelled")
     if task.status not in ("queued", "waiting", "paused"):
         raise Problem()
     if now() >= task.deadline:
-        return finish(store, task, "timed_out", "timeout")
+        return finish_task(store, task, "timed_out", "timeout")
     if action == "cancel":
-        return finish(store, task, "cancelled")
+        return finish_task(store, task, "cancelled")
     if action == "pause" and task.status != "paused":
         task.status = "paused"
     elif action == "resume" and task.status == "paused":
@@ -179,7 +160,7 @@ def budget_stop(store, session):
     prior = sum(s.estimated_cu for s in store.all(Session) if s.id != session.id)
     budget = billing.available_budget(1000 - prior, config)
     seconds = billing.affordable_seconds(budget, session.rate.cu_per_hour)
-    return add(session.started_at, seconds or 0)
+    return add_seconds(session.started_at, seconds or 0)
 
 
 def release(store, session):
@@ -209,33 +190,13 @@ def manage(store, id, action, body=None):
         session.status = "active"
         session.claim_by = None
     elif action == "extend" and session.status == "active":
-        proposed = add(session.stop_at, body.minutes * 60)
+        proposed = add_seconds(session.stop_at, body.minutes * 60)
         if proposed > budget_stop(store, session):
             raise Problem("rate_exceeded")
         session.stop_at = proposed
     else:
         raise Problem()
     return store.transition(session, "session.updated", True)
-
-
-def attempt_id(task):
-    return uuid5(UUID(task.id), str(task.attempts)).hex
-
-
-def record_result(store, task, result=None):
-    record = store.get(AttemptRecord, attempt_id(task), False)
-    if not record:
-        return
-    record.status = task.status
-    record.finished_at = now()
-    record.error = task.error
-    record.next_attempt_at = task.next_attempt_at
-    if result and result.observed is not None:
-        record.observed_count = len(result.observed)
-    if result and result.allocation:
-        record.allocated_gpu = result.allocation.gpu
-        record.vram_mib = result.allocation.vram_mib
-    store.save(record)
 
 
 def reserve(db):
@@ -303,7 +264,8 @@ def reserve(db):
                 )
                 if retry_until:
                     retry_until = max(
-                        retry_until, add(at, auto_schedule.TRANSIENT_BACKOFF_SECONDS)
+                        retry_until,
+                        add_seconds(at, auto_schedule.TRANSIENT_BACKOFF_SECONDS),
                     )
                 outcome = (
                     "skipped_busy"
@@ -344,7 +306,7 @@ def reserve(db):
             store.transition(task, "task.updated", True)
             return
         if task.deadline <= at:
-            finish(store, task, "timed_out", "timeout")
+            finish_task(store, task, "timed_out", "timeout")
             return
         auto_schedule.mark_busy_if_pending(store, at)
         if task.status == "paused" or (
@@ -367,7 +329,7 @@ def reserve(db):
         if not report.allowed:
             if "low_balance" in report.blockers:
                 store.emit("account.low_balance", "mock")
-            finish(store, task, "failed", report.blockers[0])
+            finish_task(store, task, "failed", report.blockers[0])
             return
         choices = task.policy.priority
         task.current_gpu = choices[task.attempts % len(choices)].gpu
@@ -404,7 +366,7 @@ def apply_result(store, task, result):
     if result.retry_after is not None:
         store.defer("mock", result.retry_after)
     if result.error == "hardware_mismatch":
-        return finish(store, task, "failed", result.error)
+        return finish_task(store, task, "failed", result.error)
     if result.state == "reconciling":
         task.status = result.state
         task.error = result.error
@@ -414,19 +376,19 @@ def apply_result(store, task, result):
         task.error = "allocation_uncertain"
         return store.transition(task, "task.updated", True)
     if at >= task.deadline or result.state == "timed_out":
-        return finish(store, task, "timed_out", "timeout")
+        return finish_task(store, task, "timed_out", "timeout")
     if result.state == "failed":
-        return finish(store, task, "failed", result.error)
+        return finish_task(store, task, "failed", result.error)
     if result.state != "succeeded":
         task.status = result.state
         task.error = result.error
         task.next_attempt_at = (
-            min(task.deadline, add(at, result.delay)) if result.delay else None
+            min(task.deadline, add_seconds(at, result.delay)) if result.delay else None
         )
         return store.transition(task, "task.updated", True)
     config = store.settings()
     task.session_id = result.allocation.endpoint
-    finish(store, task, "succeeded")
+    finish_task(store, task, "succeeded")
     metrics = Metrics(
         source="mock",
         sampled_at=at,
@@ -451,8 +413,8 @@ def apply_result(store, task, result):
         estimated_cu=0,
         started_at=at,
         uptime_seconds=0,
-        claim_by=add(at, config.claim_minutes * 60),
-        stop_at=add(at, config.run_minutes * 60),
+        claim_by=add_seconds(at, config.claim_minutes * 60),
+        stop_at=add_seconds(at, config.run_minutes * 60),
         ended_at=None,
         watchdog="unavailable",
         access="unavailable",

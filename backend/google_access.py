@@ -41,6 +41,7 @@ from models import (
     SessionState,
     Task,
 )
+from runtime_common import SILENT_LOGGER, session_id_for, unavailable_rate
 from storage import Problem, now
 from telemetry import enrich
 
@@ -49,8 +50,6 @@ SCOPES = [
     for s in auth.PUBLIC_SCOPES
     if s == "openid" or s.endswith(("/userinfo.email", "/colaboratory"))
 ]
-SILENT = logging.Logger("pilot.colab.silent")
-SILENT.disabled = True
 
 
 class Vault(BaseModel):
@@ -58,14 +57,8 @@ class Vault(BaseModel):
     ciphertext: str
 
 
-def unavailable():
-    return Rate(source="unavailable", cu_per_hour=None, observed_at=None)
-
-
 def remote_session(account_id, item):
-    identifier = hashlib.sha256(f"{account_id}/{item.endpoint}".encode()).hexdigest()[
-        :32
-    ]
+    identifier = session_id_for(account_id, item.endpoint)
     gpu = item.accelerator.value
     return Session(
         id=identifier,
@@ -76,7 +69,7 @@ def remote_session(account_id, item):
         gpu=gpu if gpu in Gpu else None,
         region=parse_region(getattr(item.runtime_proxy_info, "url", None)),
         metrics=Metrics(**dict.fromkeys(Metrics.model_fields.keys() - {"source"})),
-        rate=unavailable(),
+        rate=unavailable_rate(),
         estimated_cu=None,
         started_at=None,
         uptime_seconds=None,
@@ -239,7 +232,7 @@ class GoogleAccess:
                     email=None,
                     status="connected",
                     balance_cu=None,
-                    rate=unavailable(),
+                    rate=unavailable_rate(),
                     assignment_count=None,
                     sampled_at=None,
                 )
@@ -287,7 +280,7 @@ class GoogleAccess:
                 raw, email = json.loads(self.cipher.decrypt(vault.ciphertext.encode()))
                 creds = Credentials.from_authorized_user_info(json.loads(raw))
                 with ReadSession(creds) as session:
-                    api = client.Client(client.Prod(), session, logger=SILENT)
+                    api = client.Client(client.Prod(), session, logger=SILENT_LOGGER)
                     usage = api.get_consumption_user_info()
                     raw_assignments = api.list_assignments()
                     sessions = [remote_session(vault.id, a) for a in raw_assignments]
@@ -381,7 +374,7 @@ def router(access):
                     gpu=g,
                     selectable=access.allow_allocate,
                     vram_options_mib=[],
-                    rate=unavailable(),
+                    rate=unavailable_rate(),
                 )
                 for g in Gpu
             ]

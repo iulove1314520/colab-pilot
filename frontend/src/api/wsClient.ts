@@ -20,22 +20,27 @@ class RealtimeClient {
   private mockUnsub: (() => void) | null = null
   private queryClient: QueryClient | null = null
   private active = false
-  private connectionEpoch = 0
+  private connectEpoch = 0
   private lastSequence: number | null = null
 
   connect(queryClient: QueryClient) {
     this.queryClient = queryClient
     if (this.active) return
     this.active = true
-    const epoch = ++this.connectionEpoch
+    const epoch = ++this.connectEpoch
 
     if (IS_MOCK_MODE) {
       useUiStore.getState().setWsState('connected')
       useUiStore.getState().markSynced()
-      void loadMockEngine().then((mockEngine) => {
-        if (!this.active || this.connectionEpoch !== epoch) return
-        this.mockUnsub = mockEngine.subscribeWs((event) => this.handleEvent(event))
-      })
+      void loadMockEngine()
+        .then((mockEngine) => {
+          if (!this.active || this.connectEpoch !== epoch) return
+          this.mockUnsub = mockEngine.subscribeWs((event) => this.handleEvent(event))
+        })
+        .catch(() => {
+          if (!this.active || this.connectEpoch !== epoch) return
+          useUiStore.getState().setWsState('disconnected')
+        })
       return
     }
 
@@ -58,7 +63,7 @@ class RealtimeClient {
 
   disconnect() {
     this.active = false
-    this.connectionEpoch += 1
+    this.connectEpoch += 1
     if (this.mockUnsub) {
       this.mockUnsub()
       this.mockUnsub = null
@@ -312,6 +317,12 @@ class RealtimeClient {
 
     if (type === 'settings.updated') {
       void qc.invalidateQueries({ queryKey: queryKeys.settings })
+      return
+    }
+
+    if (type === 'auto_schedule.updated') {
+      void qc.invalidateQueries({ queryKey: queryKeys.tasks })
+      void qc.invalidateQueries({ queryKey: queryKeys.dashboard })
     }
   }
 }

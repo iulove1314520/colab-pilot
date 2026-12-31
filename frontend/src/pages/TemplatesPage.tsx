@@ -26,18 +26,10 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { Dialog, DialogContent } from '@/components/ui/Dialog'
 import { Input, Label, SelectField, Textarea } from '@/components/ui/Input'
 import { EmptyState, ErrorState, PageLoadingSkeleton } from '@/components/ui/StateViews'
+import { KIND_LABELS } from '@/lib/domainLabels'
 import { downloadFile, formatDateTime } from '@/lib/utils'
 import { sanitizeNonSensitiveParams, useDraftStore } from '@/stores/draftStore'
 import type { Kind, ScalarParamValue, Template, TemplateInput } from '@/types/api'
-
-const KIND_LABELS: Record<Kind, string> = {
-  clean: '纯净 GPU (clean)',
-  comfyui: 'ComfyUI (comfyui)',
-  minimax_h3: 'MiniMax H3 (minimax_h3)',
-  llama_cpp: 'llama.cpp (llama_cpp)',
-  jupyter: 'Jupyter (jupyter)',
-  plugin: '自定义插件 (plugin)',
-}
 
 interface EditorState {
   id?: string

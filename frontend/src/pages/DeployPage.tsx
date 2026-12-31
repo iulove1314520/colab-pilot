@@ -32,55 +32,15 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { Input, Label, SelectField } from '@/components/ui/Input'
 import { LogViewer } from '@/components/ui/LogViewer'
 import { EmptyState, ErrorState, PageLoadingSkeleton } from '@/components/ui/StateViews'
+import {
+  DEPLOY_STATUS_BADGE,
+  KIND_LABELS,
+  STAGE_LABELS,
+  STAGE_STATUS_TEXT,
+} from '@/lib/domainLabels'
 import { cn, formatDateTime } from '@/lib/utils'
 import { useDraftStore } from '@/stores/draftStore'
-import type {
-  Deployment,
-  DeploymentState,
-  Kind,
-  ScalarParamValue,
-  StageName,
-  StageStatus,
-} from '@/types/api'
-
-const KIND_LABELS: Record<Kind, string> = {
-  clean: '纯净 GPU',
-  comfyui: 'ComfyUI',
-  minimax_h3: 'MiniMax H3 Video Studio',
-  llama_cpp: 'llama.cpp',
-  jupyter: 'Jupyter Notebook',
-  plugin: '自定义插件',
-}
-
-const STAGE_LABELS: Record<StageName, string> = {
-  acquire_runtime: '获取运行时',
-  check_hardware: '检查硬件',
-  install_dependencies: '安装依赖',
-  download_model: '下载模型',
-  start_service: '启动服务',
-  health_check: '健康检查',
-  complete: '部署完成',
-}
-
-const STAGE_STATUS_TEXT: Record<StageStatus, string> = {
-  pending: '等待中',
-  running: '执行中',
-  succeeded: '已完成',
-  failed: '失败',
-  skipped: '已跳过',
-  cancelled: '已取消',
-}
-
-const DEPLOY_STATUS_BADGE: Record<
-  DeploymentState,
-  { label: string; tone: 'active' | 'info' | 'warn' | 'danger' | 'neutral' }
-> = {
-  pending: { label: '等待执行', tone: 'info' },
-  running: { label: '部署中', tone: 'active' },
-  succeeded: { label: '部署完成', tone: 'active' },
-  failed: { label: '部署失败', tone: 'danger' },
-  cancelled: { label: '已取消', tone: 'warn' },
-}
+import type { Deployment, Kind, ScalarParamValue } from '@/types/api'
 
 function formatDeploymentError(err: Deployment['error']): string | null {
   if (!err) return null

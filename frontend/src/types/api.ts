@@ -48,6 +48,7 @@ export type EventType =
   | 'session.released'
   | 'log.created'
   | 'settings.updated'
+  | 'auto_schedule.updated'
   | 'template.updated'
   | 'resync_required'
 
@@ -57,8 +58,6 @@ export type NotificationEvent =
   | 'task.timed_out'
   | 'task.failed'
   | 'deployment.started'
-  | 'deployment.updated'
-  | 'deployment.cancelled'
   | 'deployment.succeeded'
   | 'deployment.failed'
   | 'account.low_balance'
@@ -66,6 +65,14 @@ export type NotificationEvent =
   | 'session.stopping'
   | 'session.disconnected'
   | 'session.released'
+
+export type AutoScheduleOutcome =
+  | 'triggered'
+  | 'skipped_busy'
+  | 'skipped_readonly'
+  | 'skipped_no_account'
+  | 'skipped_blocked'
+  | 'skipped_error'
 
 export type Gpu = 'T4' | 'L4' | 'G4' | 'A100' | 'H100'
 
@@ -119,7 +126,9 @@ export type MetricsSource = 'unavailable' | 'mock' | 'operator_ssh'
 export type SessionOwnership = 'pilot' | 'external' | 'unknown'
 export type SessionWatchdog = 'unavailable' | 'armed' | 'failed'
 export type SessionAccess = 'unavailable' | 'private_tunnel'
+export type PreflightProvider = 'mock' | 'colab'
 export type AnalyticsGroupBy = 'gpu' | 'hour' | 'day' | 'month' | 'weekday_hour'
+export type AnalyticsMetric = 'tasks' | 'attempts'
 export type ConnectionState = 'connected' | 'reconnecting' | 'disconnected' | 'auth_failed'
 
 export interface ApiErrorBody {
@@ -410,7 +419,7 @@ export interface CandidateCheck {
 }
 
 export interface Preflight {
-  provider: 'mock' | 'colab'
+  provider: PreflightProvider
   account_id: string
   checked_at: string
   allowed: boolean

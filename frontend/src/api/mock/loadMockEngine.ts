@@ -1,8 +1,14 @@
-import type { mockEngine as MockEngineInstance } from './mockEngine'
+import type { mockEngine as mockEngineInstance } from './mockEngine'
 
-let mockEnginePromise: Promise<typeof MockEngineInstance> | null = null
+type MockEngine = typeof mockEngineInstance
 
-export function loadMockEngine(): Promise<typeof MockEngineInstance> {
+let mockEnginePromise: Promise<MockEngine> | null = null
+
+/**
+ * Lazily loads the mock engine module on demand so mockEngine/mockData stay
+ * isolated in an async chunk and are never eagerly loaded in live mode.
+ */
+export function loadMockEngine(): Promise<MockEngine> {
   if (!mockEnginePromise) {
     mockEnginePromise = import('./mockEngine')
       .then((mod) => mod.mockEngine)

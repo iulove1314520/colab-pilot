@@ -189,8 +189,8 @@ describe('Colab Pilot Frontend (Contract v0.2.0)', () => {
 
     // Clean initial snapshot shows skipped distinctly from succeeded
     expect(await screen.findByText('部署分阶段进度与实时日志')).toBeInTheDocument()
-    expect(screen.getAllByText('已跳过').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('已完成').length).toBeGreaterThan(0)
+    expect((await screen.findAllByText('已跳过')).length).toBeGreaterThan(0)
+    expect((await screen.findAllByText('已完成')).length).toBeGreaterThan(0)
 
     // MiniMax H3 remains draft-only (deployable=false, blocked by plugin_untrusted)
     const h3Btn = screen.getByRole('button', { name: /MiniMax H3 Video Studio/ })
