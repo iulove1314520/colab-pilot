@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest'
 import contractEnumsRaw from '../../../contracts/enums.json?raw'
 import {
   ACCOUNT_STATUS_BADGE,
+  API_ERROR_CODE_LABELS,
   AUTO_SCHEDULE_OUTCOME_BADGE,
   DEPLOY_STATUS_BADGE,
+  formatApiError,
   getHistoryStatusBadge,
   getMetricsSourceBadge,
   getPluginSourceLabel,
@@ -25,7 +27,8 @@ import {
   TASK_STATE_BADGE,
   WS_STATE_BADGE,
 } from '@/lib/domainLabels'
-import type { ConnectionState } from '@/types/api'
+import { ApiError } from '@/api/client'
+import type { ConnectionState, ErrorCode } from '@/types/api'
 
 const contractEnums = JSON.parse(contractEnumsRaw) as Record<string, string[]>
 
@@ -189,5 +192,32 @@ describe('domainLabels completeness against contracts/enums.json', () => {
     expect(TASK_STATE_BADGE.failed.tone).toBe('danger')
     expect(TASK_STATE_BADGE.timed_out.tone).toBe('warn')
     expect(TASK_STATE_BADGE.cancelled.tone).toBe('neutral')
+  })
+
+  it('formats ApiError codes into localized Simplified Chinese messages', () => {
+    const requiredCodes: ErrorCode[] = [
+      'conflict',
+      'ownership_unknown',
+      'unsupported',
+      'not_found',
+      'invalid_request',
+    ]
+    for (const code of requiredCodes) {
+      expect(API_ERROR_CODE_LABELS[code]).toBeTruthy()
+      const formatted = formatApiError(new ApiError(code, 409, code), '操作失败')
+      expect(formatted).toBe(API_ERROR_CODE_LABELS[code])
+      expect(formatted).not.toBe(code)
+    }
+
+    expect(
+      formatApiError(new ApiError('conflict', 409, 'conflict'), '接管失败', {
+        conflict: '实例接管窗口已过期，请重新申请实例',
+      }),
+    ).toBe('实例接管窗口已过期，请重新申请实例')
+
+    expect(formatApiError(new Error('请先修正表单参数校验错误'), '发起部署失败')).toBe(
+      '请先修正表单参数校验错误',
+    )
+    expect(formatApiError('unexpected', '发起部署失败')).toBe('发起部署失败')
   })
 })

@@ -1,3 +1,4 @@
+import * as React from 'react'
 import { AlertTriangle, FileCode2, Rocket, RotateCcw, Save } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { SchemaForm } from '@/components/deploy/SchemaForm'
@@ -18,6 +19,7 @@ interface DeployConfigPanelProps {
   activeSchema: PluginSchema
   activePilotSessions: Session[]
   selectedSessionId: string
+  selectedSession: Session | null
   matchingTemplates: Template[]
   selectedTemplateId: string
   selectedTemplate: Template | null
@@ -31,6 +33,7 @@ interface DeployConfigPanelProps {
   isMockProvider: boolean
   isSavingTemplate: boolean
   isUpdatingTemplate: boolean
+  isClaimingSession: boolean
   isDeploying: boolean
   onSelectSession: (sessionId: string) => void
   onSelectTemplate: (templateId: string) => void
@@ -39,15 +42,77 @@ interface DeployConfigPanelProps {
   onFormValuesChange: (values: Record<string, ScalarParamValue>) => void
   onSaveAsNewTemplate: () => void
   onUpdateTemplate: () => void
+  onClaimSession: () => void
   onDeploy: () => void
+}
+
+function formatClaimDeadlineSuffix(claimBy: string | null | undefined, nowMs: number): string {
+  if (!claimBy) return ''
+  const targetMs = new Date(claimBy).getTime()
+  if (Number.isNaN(targetMs)) return ''
+  const remainingMs = targetMs - nowMs
+  if (remainingMs <= 0) {
+    return '（接管窗口已过期，如接管失败请重新申请实例）'
+  }
+  if (remainingMs < 60_000) {
+    return '（剩余接管时间不足 1 分钟）'
+  }
+  const minutes = Math.ceil(remainingMs / 60_000)
+  return `（剩余接管时间 ${minutes} 分钟）`
+}
+
+function UnclaimedSessionBanner({
+  claimBy,
+  isClaiming,
+  isDeploying,
+  onClaim,
+}: {
+  claimBy: string | null | undefined
+  isClaiming: boolean
+  isDeploying: boolean
+  onClaim: () => void
+}) {
+  const [nowMs, setNowMs] = React.useState(() => Date.now())
+
+  React.useEffect(() => {
+    if (!claimBy) return
+    const id = setInterval(() => setNowMs(Date.now()), 15_000)
+    return () => clearInterval(id)
+  }, [claimBy])
+
+  const deadlineSuffix = formatClaimDeadlineSuffix(claimBy, nowMs)
+
+  return (
+    <div
+      role="status"
+      className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-status-warn/30 bg-status-warn-bg px-3 py-2 text-xs text-status-warn"
+    >
+      <div className="flex items-center gap-2">
+        <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        <span>当前实例处于待接管状态，需先接管后才能部署{deadlineSuffix}</span>
+      </div>
+      <Button
+        variant="outline"
+        size="sm"
+        loading={isClaiming}
+        disabled={isDeploying}
+        onClick={onClaim}
+        className="shrink-0 border-status-warn/40 text-status-warn hover:bg-status-warn/15"
+      >
+        立即接管
+      </Button>
+    </div>
+  )
 }
 
 function DeployPlanPreview({
   plan,
   isDirty,
+  isSessionUnclaimed,
 }: {
   plan: DeploymentPlan
   isDirty: boolean
+  isSessionUnclaimed: boolean
 }) {
   return (
     <div className="rounded-md border border-border-default bg-bg-inset p-3.5 text-xs space-y-2.5">
@@ -60,9 +125,13 @@ function DeployPlanPreview({
           {plan.simulation_only ? (
             <Badge tone="warn">仅模拟预览</Badge>
           ) : null}
-          <Badge tone={plan.deployable ? 'active' : 'danger'}>
-            {plan.deployable ? '可执行' : '已阻断'}
-          </Badge>
+          {!plan.deployable ? (
+            <Badge tone="danger">已阻断</Badge>
+          ) : isSessionUnclaimed ? (
+            <Badge tone="warn">需先接管实例</Badge>
+          ) : (
+            <Badge tone="active">可执行</Badge>
+          )}
           {isDirty ? <Badge tone="warn">预览基于上次已保存版本</Badge> : null}
         </div>
       </div>
@@ -106,8 +175,15 @@ function getDeployButtonLabel(
   deployable: boolean,
   needsSaveBeforeDeploy: boolean,
   isMockProvider: boolean,
+  isSessionUnclaimed: boolean,
 ): string {
   if (!deployable) return '当前不可部署'
+  if (isSessionUnclaimed) {
+    if (needsSaveBeforeDeploy) {
+      return isMockProvider ? '接管、保存并开始模拟部署' : '接管、保存并开始部署'
+    }
+    return isMockProvider ? '接管并开始模拟部署' : '接管并开始部署'
+  }
   if (needsSaveBeforeDeploy) {
     return isMockProvider ? '保存并开始模拟部署' : '保存并开始部署'
   }
@@ -153,8 +229,10 @@ function DeployActionBar({
   isCustomMode,
   isDirty,
   isMockProvider,
+  isSessionUnclaimed,
   isSavingTemplate,
   isUpdatingTemplate,
+  isClaimingSession,
   isDeploying,
   onSaveAsNewTemplate,
   onUpdateTemplate,
@@ -169,29 +247,32 @@ function DeployActionBar({
   | 'isMockProvider'
   | 'isSavingTemplate'
   | 'isUpdatingTemplate'
+  | 'isClaimingSession'
   | 'isDeploying'
   | 'onSaveAsNewTemplate'
   | 'onUpdateTemplate'
   | 'onDeploy'
->) {
+> & { isSessionUnclaimed: boolean }) {
   const deployLabel = getDeployButtonLabel(
     activeSchema.deployable,
     isCustomMode || isDirty,
     isMockProvider,
+    isSessionUnclaimed,
   )
   const canSave = activeSchema.can_save
   const deployDisabled =
     !activeSchema.deployable ||
     !selectedSessionId ||
     isSavingTemplate ||
-    isUpdatingTemplate
+    isUpdatingTemplate ||
+    isClaimingSession
 
   return (
     <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border-subtle pt-3">
       <Button
         variant="secondary"
         size="md"
-        disabled={!canSave || isUpdatingTemplate || isDeploying}
+        disabled={!canSave || isUpdatingTemplate || isClaimingSession || isDeploying}
         loading={isSavingTemplate}
         onClick={onSaveAsNewTemplate}
       >
@@ -202,7 +283,7 @@ function DeployActionBar({
         <Button
           variant="secondary"
           size="md"
-          disabled={!canSave || isSavingTemplate || isDeploying}
+          disabled={!canSave || isSavingTemplate || isClaimingSession || isDeploying}
           loading={isUpdatingTemplate}
           onClick={onUpdateTemplate}
         >
@@ -227,6 +308,7 @@ export function DeployConfigPanel({
   activeSchema,
   activePilotSessions,
   selectedSessionId,
+  selectedSession,
   matchingTemplates,
   selectedTemplateId,
   selectedTemplate,
@@ -240,6 +322,7 @@ export function DeployConfigPanel({
   isMockProvider,
   isSavingTemplate,
   isUpdatingTemplate,
+  isClaimingSession,
   isDeploying,
   onSelectSession,
   onSelectTemplate,
@@ -248,8 +331,10 @@ export function DeployConfigPanel({
   onFormValuesChange,
   onSaveAsNewTemplate,
   onUpdateTemplate,
+  onClaimSession,
   onDeploy,
 }: DeployConfigPanelProps) {
+  const isSessionUnclaimed = selectedSession?.status === 'unclaimed'
   const showDraftNameInput = isCustomMode || isDirty
   const draftNamePlaceholder = selectedTemplate
     ? `例如：${selectedTemplate.name} (副本)`
@@ -313,6 +398,15 @@ export function DeployConfigPanel({
           </div>
         </div>
 
+        {isSessionUnclaimed ? (
+          <UnclaimedSessionBanner
+            claimBy={selectedSession?.claim_by}
+            isClaiming={isClaimingSession}
+            isDeploying={isDeploying}
+            onClaim={onClaimSession}
+          />
+        ) : null}
+
         {selectedTemplate && isDirty ? (
           <DirtyTemplateBanner
             templateName={selectedTemplate.name}
@@ -344,7 +438,13 @@ export function DeployConfigPanel({
         />
 
         {/* Template Plan Preview (GET /api/v1/templates/{id}/plan) */}
-        {templatePlan ? <DeployPlanPreview plan={templatePlan} isDirty={isDirty} /> : null}
+        {templatePlan ? (
+          <DeployPlanPreview
+            plan={templatePlan}
+            isDirty={isDirty}
+            isSessionUnclaimed={isSessionUnclaimed}
+          />
+        ) : null}
 
         <DeployActionBar
           activeSchema={activeSchema}
@@ -353,8 +453,10 @@ export function DeployConfigPanel({
           isCustomMode={isCustomMode}
           isDirty={isDirty}
           isMockProvider={isMockProvider}
+          isSessionUnclaimed={isSessionUnclaimed}
           isSavingTemplate={isSavingTemplate}
           isUpdatingTemplate={isUpdatingTemplate}
+          isClaimingSession={isClaimingSession}
           isDeploying={isDeploying}
           onSaveAsNewTemplate={onSaveAsNewTemplate}
           onUpdateTemplate={onUpdateTemplate}
