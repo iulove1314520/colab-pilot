@@ -339,10 +339,10 @@ export function SessionsPage() {
                 )}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="mono-num font-semibold text-text-primary">
+                  <span className="mono-num min-w-0 truncate font-semibold text-text-primary">
                     {session.id}
                   </span>
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex shrink-0 items-center gap-1.5">
                     <Badge tone={SESSION_OWNERSHIP_BADGE[session.ownership].tone}>
                       {SESSION_OWNERSHIP_BADGE[session.ownership].label}
                     </Badge>
@@ -380,7 +380,7 @@ export function SessionsPage() {
               <PanelHeader
                 title={
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="mono-num">{activeSession.id}</span>
+                    <span className="mono-num break-all">{activeSession.id}</span>
                     <Badge tone="neutral">
                       {liveMetrics?.gpu_name ?? activeSession.gpu ?? '未知 GPU'}
                     </Badge>
@@ -395,10 +395,11 @@ export function SessionsPage() {
                 }
                 description={`守护进程：${SESSION_WATCHDOG_LABEL[activeSession.watchdog]} · 费率来源：${RATE_SOURCE_LABEL[activeSession.rate.source]}${liveMetrics?.sampled_at ? ` · 采样时间：${formatDateTime(liveMetrics.sampled_at)} (${formatRelativeTime(liveMetrics.sampled_at)})` : ' · 采样时间：不可用'}`}
                 action={
-                  <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:w-auto sm:gap-1.5">
                     <Button
                       variant="ghost"
                       size="sm"
+                      className="min-h-[36px] sm:min-h-0"
                       loading={metricsQuery.isFetching}
                       onClick={() => void metricsQuery.refetch()}
                     >
@@ -411,6 +412,7 @@ export function SessionsPage() {
                           <Button
                             variant="primary"
                             size="sm"
+                            className="min-h-[36px] sm:min-h-0"
                             loading={claimMutation.isPending}
                             onClick={() => claimMutation.mutate(activeSession.id)}
                           >
@@ -421,6 +423,7 @@ export function SessionsPage() {
                         <Button
                           variant="secondary"
                           size="sm"
+                          className="min-h-[36px] sm:min-h-0"
                           disabled={!canMutate}
                           loading={extendMutation.isPending}
                           onClick={() =>
@@ -433,6 +436,7 @@ export function SessionsPage() {
                         <Button
                           variant="danger"
                           size="sm"
+                          className="min-h-[36px] sm:min-h-0"
                           disabled={!canMutate}
                           onClick={() => setStopTarget(activeSession)}
                         >
