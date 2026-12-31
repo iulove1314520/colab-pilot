@@ -3,6 +3,7 @@ import type {
   AutoScheduleOutcome,
   ConnectionState,
   DeploymentState,
+  ErrorCode,
   HealthProvider,
   HealthStatus,
   Kind,
@@ -244,4 +245,50 @@ export function getHistoryStatusBadge(
     return SESSION_STATE_BADGE[status as SessionState]
   }
   return { label: status, tone: 'neutral' }
+}
+
+export const API_ERROR_CODE_LABELS: Partial<Record<ErrorCode, string>> = {
+  conflict: '当前实例状态冲突（可能尚未接管或接管窗口已过期），请刷新状态或重新申请实例',
+  ownership_unknown: '当前实例归属未知，仅支持操作托管实例',
+  unsupported: '当前运行模式或配置暂不支持此操作',
+  not_found: '目标实例或部署模板不存在，请刷新后重试',
+  invalid_request: '请求参数无效，请检查表单配置后重试',
+  unauthorized: '登录状态已失效，请重新登录',
+  forbidden: '当前无权执行此操作',
+  plugin_untrusted: '该插件未受信任，当前仅支持保存草稿',
+  deployment_failed: '部署执行失败，请查看部署日志排查原因',
+  rate_limited: '请求过于频繁，请稍后再试',
+  timeout: '操作超时，请稍后重试',
+  provider_unavailable: '后端计算服务当前不可用，请稍后重试',
+  network_error: '网络连接异常，请检查网络后重试',
+  internal_error: '服务端发生内部错误，请稍后重试',
+}
+
+function getApiErrorCode(error: unknown): ErrorCode | null {
+  if (
+    error instanceof Error &&
+    'code' in error &&
+    typeof (error as { code?: unknown }).code === 'string'
+  ) {
+    return (error as { code: ErrorCode }).code
+  }
+  return null
+}
+
+export function formatApiError(
+  error: unknown,
+  fallback: string,
+  overrides?: Partial<Record<ErrorCode, string>>,
+): string {
+  const code = getApiErrorCode(error)
+  if (code) {
+    const localized = overrides?.[code] ?? API_ERROR_CODE_LABELS[code]
+    if (localized) {
+      return localized
+    }
+  }
+  if (error instanceof Error && error.message && error.message !== code) {
+    return error.message
+  }
+  return fallback
 }

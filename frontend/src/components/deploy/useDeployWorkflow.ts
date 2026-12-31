@@ -8,6 +8,7 @@ import {
 } from '@/components/deploy/schemaUtils'
 import {
   useCancelDeployment,
+  useClaimSession,
   useCreateDeployment,
   useDeployments,
   useHealth,
@@ -19,12 +20,136 @@ import {
   useTemplatePlan,
   useTemplates,
 } from '@/hooks'
-import { KIND_LABELS } from '@/lib/domainLabels'
+import { formatApiError, KIND_LABELS } from '@/lib/domainLabels'
 import { useDraftStore } from '@/stores/draftStore'
-import type { Deployment, Kind, ScalarParamValue } from '@/types/api'
+import type {
+  Deployment,
+  ErrorCode,
+  Kind,
+  PluginSchema,
+  ScalarParamValue,
+  Session,
+  Template,
+  TemplateInput,
+} from '@/types/api'
+
+const CLAIM_ERROR_OVERRIDES: Partial<Record<ErrorCode, string>> = {
+  conflict: '实例接管窗口已过期或状态已变更，请重新申请实例',
+}
 
 function isDeploymentStatusActive(deployment: Deployment | null | undefined): boolean {
   return deployment != null && (deployment.status === 'pending' || deployment.status === 'running')
+}
+
+function resolveSelectedSession(
+  activePilotSessions: Session[],
+  savedSessionId: string,
+): Session | null {
+  if (savedSessionId) {
+    const matched = activePilotSessions.find((s) => s.id === savedSessionId)
+    if (matched) return matched
+  }
+  return activePilotSessions[0] ?? null
+}
+
+function resolveCurrentDeployment(
+  hasDeployments: boolean,
+  lastDeployment: Deployment | null | undefined,
+  firstDeployment: Deployment | undefined,
+): Deployment | null {
+  if (!hasDeployments) return null
+  return lastDeployment ?? firstDeployment ?? null
+}
+
+interface DeployFlowParams {
+  activeSchema: PluginSchema | null
+  selectedSessionId: string
+  isSelectedSessionUnclaimed: boolean
+  selectedTemplate: Template | null
+  isDirty: boolean
+  draftName: string
+  formValues: Record<string, ScalarParamValue>
+  setFormErrors: (errors: Record<string, string>) => void
+  onTemplateCreated: (created: Template) => void
+  onTemplateUpdated: () => void
+  claimSession: (sessionId: string) => Promise<unknown>
+  saveTemplate: (vars: { id?: string; input: TemplateInput }) => Promise<Template>
+  createDeployment: (body: { session_id: string; template_id: string }) => void
+}
+
+async function executeDeployFlow(params: DeployFlowParams): Promise<void> {
+  const {
+    activeSchema,
+    selectedSessionId,
+    isSelectedSessionUnclaimed,
+    selectedTemplate,
+    isDirty,
+    draftName,
+    formValues,
+    setFormErrors,
+  } = params
+
+  if (!activeSchema) throw new Error('请选择应用')
+  if (!activeSchema.deployable) {
+    throw new Error('该应用类型当前仅支持保存草稿，尚不可部署')
+  }
+  if (!selectedSessionId) throw new Error('请先选择运行中的托管实例')
+
+  const errs = validateSchemaParams(activeSchema.parameters_schema, formValues)
+  if (Object.keys(errs).length > 0) {
+    setFormErrors(errs)
+    throw new Error('请先修正表单参数校验错误')
+  }
+  setFormErrors({})
+  const cleanParams = pickAllowedSchemaParams(activeSchema.parameters_schema, formValues)
+
+  const needsSave = !selectedTemplate || isDirty
+  if (needsSave && !activeSchema.can_save) {
+    throw new Error(
+      selectedTemplate ? '该应用类型当前不支持保存修改后的配置' : '该应用类型当前不支持保存自定义配置',
+    )
+  }
+
+  if (isSelectedSessionUnclaimed) {
+    try {
+      await params.claimSession(selectedSessionId)
+    } catch (claimErr) {
+      throw new Error(formatApiError(claimErr, '接管实例失败', CLAIM_ERROR_OVERRIDES), {
+        cause: claimErr,
+      })
+    }
+  }
+
+  let tplId = selectedTemplate?.id ?? ''
+  if (!selectedTemplate) {
+    const created = await params.saveTemplate({
+      input: {
+        name: draftName.trim() || `${KIND_LABELS[activeSchema.kind]} 自定义部署`,
+        kind: activeSchema.kind,
+        parameters: cleanParams,
+        plugin: null,
+      },
+    })
+    tplId = created.id
+    params.onTemplateCreated(created)
+  } else if (isDirty) {
+    const updated = await params.saveTemplate({
+      id: selectedTemplate.id,
+      input: {
+        name: selectedTemplate.name,
+        kind: activeSchema.kind,
+        parameters: cleanParams,
+        plugin: selectedTemplate.plugin,
+      },
+    })
+    tplId = updated.id
+    params.onTemplateUpdated()
+  }
+
+  params.createDeployment({
+    session_id: selectedSessionId,
+    template_id: tplId,
+  })
 }
 
 export function useDeployWorkflow() {
@@ -51,13 +176,13 @@ export function useDeployWorkflow() {
 
   const { data: templatesPage } = useTemplates()
   const { data: sessionsPage } = useSessions()
-  const { data: lastDeployment } = useLastDeployment({
-    refetchWhen: isDeploymentStatusActive,
-  })
-  const isLastDeploymentActive = isDeploymentStatusActive(lastDeployment)
   const { data: deploymentsPage } = useDeployments({
-    refetchWhen: (page) =>
-      isLastDeploymentActive || isDeploymentStatusActive(page?.items[0]),
+    refetchWhen: (page) => isDeploymentStatusActive(page?.items[0]),
+  })
+  const hasDeployments = (deploymentsPage?.items.length ?? 0) > 0
+  const { data: lastDeployment } = useLastDeployment({
+    enabled: hasDeployments,
+    refetchWhen: isDeploymentStatusActive,
   })
 
   const schemas = React.useMemo(() => schemasPage?.items ?? [], [schemasPage])
@@ -83,10 +208,12 @@ export function useDeployWorkflow() {
     [sessionsPage],
   )
 
-  const selectedSessionId =
-    savedSessionId && activePilotSessions.some((s) => s.id === savedSessionId)
-      ? savedSessionId
-      : (activePilotSessions[0]?.id ?? '')
+  const selectedSession = React.useMemo(
+    () => resolveSelectedSession(activePilotSessions, savedSessionId),
+    [activePilotSessions, savedSessionId],
+  )
+  const selectedSessionId = selectedSession?.id ?? ''
+  const isSelectedSessionUnclaimed = selectedSession?.status === 'unclaimed'
 
   const matchingTemplates = React.useMemo(
     () => templates.filter((t) => t.kind === activeSchema?.kind),
@@ -132,7 +259,11 @@ export function useDeployWorkflow() {
 
   const isDirty = dirtyKeys.size > 0
 
-  const currentDeployment = lastDeployment ?? deploymentsPage?.items[0] ?? null
+  const currentDeployment = resolveCurrentDeployment(
+    hasDeployments,
+    lastDeployment,
+    deploymentsPage?.items[0],
+  )
   const isDeploymentActive = isDeploymentStatusActive(currentDeployment)
 
   const saveAsNewBase = useSaveTemplate({
@@ -144,7 +275,7 @@ export function useDeployWorkflow() {
       setDeploySelection({ templateId: created.id, kind: created.kind })
       toast.success(`已保存为模板「${created.name}」`)
     },
-    onError: (err) => toast.error(err instanceof Error ? err.message : '保存模板失败'),
+    onError: (err) => toast.error(formatApiError(err, '保存模板失败')),
   })
 
   const updateTemplateBase = useSaveTemplate({
@@ -153,8 +284,23 @@ export function useDeployWorkflow() {
       setFormErrors({})
       toast.success(`已更新模板「${updated.name}」`)
     },
-    onError: (err) => toast.error(err instanceof Error ? err.message : '更新模板失败'),
+    onError: (err) => toast.error(formatApiError(err, '更新模板失败')),
   })
+
+  const claimSessionBase = useClaimSession({
+    onSuccess: () => {
+      toast.success('已接管实例，可开始部署')
+    },
+    onError: (err) => toast.error(formatApiError(err, '接管实例失败', CLAIM_ERROR_OVERRIDES)),
+  })
+
+  const claimSessionMutation = {
+    isPending: claimSessionBase.isPending,
+    mutate: () => {
+      if (!selectedSessionId) return
+      claimSessionBase.mutate(selectedSessionId)
+    },
+  }
 
   const validateCurrentForm = React.useCallback(() => {
     if (!activeSchema) {
@@ -223,79 +369,45 @@ export function useDeployWorkflow() {
     },
   }
 
+  const claimForDeployBase = useClaimSession()
   const autoSaveTemplateForDeploy = useSaveTemplate()
   const createDeploymentBase = useCreateDeployment({
     onSuccess: (dep) => {
       toast.success(`已发起部署：${dep.configuration.name}`)
     },
-    onError: (err) => toast.error(err instanceof Error ? err.message : '发起部署失败'),
+    onError: (err) => toast.error(formatApiError(err, '发起部署失败')),
   })
 
   const deployMutation = {
-    isPending: autoSaveTemplateForDeploy.isPending || createDeploymentBase.isPending,
+    isPending:
+      claimForDeployBase.isPending ||
+      autoSaveTemplateForDeploy.isPending ||
+      createDeploymentBase.isPending,
     mutate: () => {
-      void (async () => {
-        try {
-          if (!activeSchema) throw new Error('请选择应用')
-          if (!activeSchema.deployable) {
-            throw new Error('该应用类型当前仅支持保存草稿，尚不可部署')
-          }
-          if (!selectedSessionId) throw new Error('请先选择运行中的托管实例')
-
-          const errs = validateSchemaParams(activeSchema.parameters_schema, formValues)
-          if (Object.keys(errs).length > 0) {
-            setFormErrors(errs)
-            throw new Error('请先修正表单参数校验错误')
-          }
-          setFormErrors({})
-          const cleanParams = pickAllowedSchemaParams(
-            activeSchema.parameters_schema,
-            formValues,
-          )
-
-          let tplId = selectedTemplate?.id ?? ''
-          if (!selectedTemplate) {
-            if (!activeSchema.can_save) {
-              throw new Error('该应用类型当前不支持保存自定义配置')
-            }
-            const created = await autoSaveTemplateForDeploy.mutateAsync({
-              input: {
-                name: draftName.trim() || `${KIND_LABELS[activeSchema.kind]} 自定义部署`,
-                kind: activeSchema.kind,
-                parameters: cleanParams,
-                plugin: null,
-              },
-            })
-            tplId = created.id
-            setCustomConfigMode(false)
-            setDraftName('')
-            setEditedValues(null)
-            setDeploySelection({ templateId: created.id, kind: created.kind })
-          } else if (isDirty) {
-            if (!activeSchema.can_save) {
-              throw new Error('该应用类型当前不支持保存修改后的配置')
-            }
-            const updated = await autoSaveTemplateForDeploy.mutateAsync({
-              id: selectedTemplate.id,
-              input: {
-                name: selectedTemplate.name,
-                kind: activeSchema.kind,
-                parameters: cleanParams,
-                plugin: selectedTemplate.plugin,
-              },
-            })
-            tplId = updated.id
-            setEditedValues(null)
-          }
-
-          createDeploymentBase.mutate({
-            session_id: selectedSessionId,
-            template_id: tplId,
-          })
-        } catch (err) {
-          toast.error(err instanceof Error ? err.message : '发起部署失败')
-        }
-      })()
+      void executeDeployFlow({
+        activeSchema,
+        selectedSessionId,
+        isSelectedSessionUnclaimed,
+        selectedTemplate,
+        isDirty,
+        draftName,
+        formValues,
+        setFormErrors,
+        onTemplateCreated: (created) => {
+          setCustomConfigMode(false)
+          setDraftName('')
+          setEditedValues(null)
+          setDeploySelection({ templateId: created.id, kind: created.kind })
+        },
+        onTemplateUpdated: () => {
+          setEditedValues(null)
+        },
+        claimSession: (sessionId) => claimForDeployBase.mutateAsync(sessionId),
+        saveTemplate: (vars) => autoSaveTemplateForDeploy.mutateAsync(vars),
+        createDeployment: (body) => createDeploymentBase.mutate(body),
+      }).catch((err: unknown) => {
+        toast.error(formatApiError(err, '发起部署失败'))
+      })
     },
   }
 
@@ -303,14 +415,14 @@ export function useDeployWorkflow() {
     onSuccess: () => {
       toast.info('部署已取消；关联运行实例仍处于运行状态')
     },
-    onError: (err) => toast.error(err instanceof Error ? err.message : '取消部署失败'),
+    onError: (err) => toast.error(formatApiError(err, '取消部署失败')),
   })
 
   const redeployMutation = useRedeploy({
     onSuccess: () => {
       toast.success('已按记录配置重新发起部署')
     },
-    onError: (err) => toast.error(err instanceof Error ? err.message : '重新部署失败'),
+    onError: (err) => toast.error(formatApiError(err, '重新部署失败')),
   })
 
   const handleSelectKind = React.useCallback(
@@ -373,6 +485,8 @@ export function useDeployWorkflow() {
     activeSchema,
     activePilotSessions,
     selectedSessionId,
+    selectedSession,
+    isSelectedSessionUnclaimed,
     matchingTemplates,
     selectedTemplateId,
     selectedTemplate,
@@ -394,6 +508,7 @@ export function useDeployWorkflow() {
     handleFormValuesChange,
     saveTemplateMutation,
     updateTemplateMutation,
+    claimSessionMutation,
     deployMutation,
     cancelMutation,
     redeployMutation,

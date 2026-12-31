@@ -15,6 +15,7 @@ export function DeployPage() {
     activeSchema,
     activePilotSessions,
     selectedSessionId,
+    selectedSession,
     matchingTemplates,
     selectedTemplateId,
     selectedTemplate,
@@ -36,6 +37,7 @@ export function DeployPage() {
     handleFormValuesChange,
     saveTemplateMutation,
     updateTemplateMutation,
+    claimSessionMutation,
     deployMutation,
     cancelMutation,
     redeployMutation,
@@ -74,6 +76,7 @@ export function DeployPage() {
             activeSchema={activeSchema}
             activePilotSessions={activePilotSessions}
             selectedSessionId={selectedSessionId}
+            selectedSession={selectedSession}
             matchingTemplates={matchingTemplates}
             selectedTemplateId={selectedTemplateId}
             selectedTemplate={selectedTemplate}
@@ -87,6 +90,7 @@ export function DeployPage() {
             isMockProvider={isMockProvider}
             isSavingTemplate={saveTemplateMutation.isPending}
             isUpdatingTemplate={updateTemplateMutation.isPending}
+            isClaimingSession={claimSessionMutation.isPending}
             isDeploying={deployMutation.isPending}
             onSelectSession={(sessionId) => setDeploySelection({ sessionId })}
             onSelectTemplate={handleSelectTemplate}
@@ -95,6 +99,7 @@ export function DeployPage() {
             onFormValuesChange={handleFormValuesChange}
             onSaveAsNewTemplate={() => saveTemplateMutation.mutate()}
             onUpdateTemplate={() => updateTemplateMutation.mutate()}
+            onClaimSession={() => claimSessionMutation.mutate()}
             onDeploy={() => deployMutation.mutate()}
           />
         </div>
