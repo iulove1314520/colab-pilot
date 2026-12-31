@@ -121,3 +121,77 @@ def test_telegram_module_boundaries():
         assert not violations, (
             f"{mod}.py must not import higher-level modules; found: {violations}"
         )
+
+
+def _route_decorator_paths(path: Path) -> set[tuple[str, str]]:
+    """Return all ``(method, route_path)`` pairs registered via ``@api.<method>(path)``."""
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    routes: set[tuple[str, str]] = set()
+    http_methods = {"get", "post", "put", "delete", "patch"}
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            for dec in node.decorator_list:
+                if (
+                    isinstance(dec, ast.Call)
+                    and isinstance(dec.func, ast.Attribute)
+                    and dec.func.attr in http_methods
+                    and dec.args
+                    and isinstance(dec.args[0], ast.Constant)
+                    and isinstance(dec.args[0].value, str)
+                ):
+                    routes.add((dec.func.attr.upper(), dec.args[0].value))
+    return routes
+
+
+def test_api_common_module_boundaries():
+    forbidden = {
+        "api_common": {
+            "mock_api",
+            "google_access",
+            "colab_runtime",
+            "colab_allocation",
+            "colab_lease",
+            "colab_transport",
+            "main",
+            "telegram_bot",
+        },
+        "google_access": {"mock_api"},
+        "mock_api": {"google_access", "colab_runtime"},
+    }
+    for mod, disallowed in forbidden.items():
+        path = BACKEND_DIR / f"{mod}.py"
+        assert path.exists(), f"backend/{mod}.py must exist"
+        imported = _imported_top_level_modules(path)
+        violations = sorted(imported & disallowed)
+        assert not violations, (
+            f"{mod}.py violates API module boundaries; disallowed imports: {violations}"
+        )
+
+
+def test_shared_routes_defined_canonically_in_api_common():
+    canonical_routes = {
+        ("GET", "/accounts"),
+        ("GET", "/accounts/{id}"),
+        ("GET", "/gpus"),
+        ("POST", "/scheduler/preflight"),
+        ("GET", "/sessions"),
+        ("GET", "/sessions/{id}"),
+        ("GET", "/sessions/{id}/metrics"),
+        ("POST", "/scheduler/tasks"),
+        ("POST", "/scheduler/tasks/{id}/pause"),
+        ("POST", "/scheduler/tasks/{id}/resume"),
+        ("POST", "/scheduler/tasks/{id}/cancel"),
+        ("POST", "/sessions/{id}/claim"),
+        ("POST", "/sessions/{id}/stop"),
+        ("POST", "/sessions/{id}/extend"),
+    }
+    api_common_routes = _route_decorator_paths(BACKEND_DIR / "api_common.py")
+    missing = sorted(canonical_routes - api_common_routes)
+    assert not missing, f"api_common.py is missing canonical routes: {missing}"
+
+    for mod in ("mock_api", "google_access"):
+        mod_routes = _route_decorator_paths(BACKEND_DIR / f"{mod}.py")
+        duplicated = sorted(mod_routes & canonical_routes)
+        assert not duplicated, (
+            f"{mod}.py must delegate shared routes to api_common.py; found duplicates: {duplicated}"
+        )

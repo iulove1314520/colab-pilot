@@ -22,23 +22,26 @@ from oauthlib.oauth2 import OAuth2Error
 from pydantic import BaseModel, ValidationError
 
 import templates
+from api_common import (
+    Pagination,
+    mount_mutations,
+    mount_provider_queries,
+    mount_readonly,
+    mount_session_queries,
+)
 from colab_attempt import retry_seconds
 from colab_exec import parse_region
 from colab_runtime import ColabRuntime
-from mock_api import Pagination, mount_readonly
 from models import (
     Account,
     Ack,
     Exchange,
-    Extend,
     Gpu,
     Hardware,
     Metrics,
     OAuth,
     Rate,
-    Schedule,
     Session,
-    SessionState,
     Task,
 )
 from runtime_common import SILENT_LOGGER, session_id_for, unavailable_rate
@@ -348,37 +351,20 @@ def router(access):
     def logout(request: Request, id: str):
         return access.logout(request, id)
 
-    @api.post("/scheduler/preflight")
-    def preflight(data: Schedule):
-        return access.runtime.preflight(data)
-
-    @api.get("/accounts")
-    def accounts(page: Pagination):
+    def read_account():
         account, _ = access.read()
-        return page([account] if account else [])
-
-    @api.get("/accounts/{id}")
-    def account(id: str):
-        account, _ = access.read()
-        if not account or account.id != id:
-            raise Problem("not_found", 404)
         return account
 
-    @api.get("/gpus")
-    def gpus(page: Pagination, account_id: str | None = None):
-        if account_id:
-            account(account_id)
-        return page(
-            [
-                Hardware(
-                    gpu=g,
-                    selectable=access.allow_allocate,
-                    vram_options_mib=[],
-                    rate=unavailable_rate(),
-                )
-                for g in Gpu
-            ]
-        )
+    def list_hardware():
+        return [
+            Hardware(
+                gpu=g,
+                selectable=access.allow_allocate,
+                vram_options_mib=[],
+                rate=unavailable_rate(),
+            )
+            for g in Gpu
+        ]
 
     def merged_sessions():
         _, remote = access.read()
@@ -396,46 +382,24 @@ def router(access):
                 merged.append(item)
         return merged
 
-    @api.get("/sessions")
-    def sessions(page: Pagination, status: SessionState | None = None):
-        items = merged_sessions()
-        result = page([s for s in items if not status or s.status == status])
-        result["items"] = [enrich(s) for s in result["items"]]
-        return result
-
-    @api.get("/sessions/{id}")
-    def session(id: str):
-        for item in merged_sessions():
-            if item.id == id:
-                return enrich(item)
-        raise Problem("not_found", 404)
-
-    @api.get("/sessions/{id}/metrics")
-    def metrics(id: str):
-        return session(id).metrics
-
+    mount_provider_queries(
+        api,
+        get_account=read_account,
+        list_hardware=list_hardware,
+        preflight=access.runtime.preflight,
+    )
+    mount_session_queries(
+        api,
+        list_sessions=merged_sessions,
+        project_session=enrich,
+    )
     if access.allow_allocate:
-
-        @api.post("/scheduler/tasks")
-        def schedule(request: Request, data: Schedule):
-            return access.runtime.schedule(request, data)
-
-        @api.post("/scheduler/tasks/{id}/pause")
-        @api.post("/scheduler/tasks/{id}/resume")
-        @api.post("/scheduler/tasks/{id}/cancel")
-        def control(request: Request, id: str):
-            action = request.url.path.split("/")[-1]
-            return access.runtime.control(request, id, action)
-
-        @api.post("/sessions/{id}/claim")
-        @api.post("/sessions/{id}/stop")
-        def manage(request: Request, id: str):
-            action = request.url.path.split("/")[-1]
-            return access.runtime.manage(request, id, action)
-
-        @api.post("/sessions/{id}/extend")
-        def extend(request: Request, id: str, data: Extend):
-            return access.runtime.manage(request, id, "extend", data)
+        mount_mutations(
+            api,
+            schedule=access.runtime.schedule,
+            control=access.runtime.control,
+            manage=access.runtime.manage,
+        )
 
     mount_readonly(
         api,
