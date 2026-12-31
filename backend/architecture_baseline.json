@@ -17,7 +17,7 @@
   },
   "default_max_function_lines": 80,
   "max_function_lines": {
-    "api_common.py:mount_readonly": 108,
+    "api_common.py:mount_readonly": 102,
     "app_routes.py:router": 119,
     "colab_allocation.py:ColabAllocator.complete_attempt": 86,
     "colab_allocation.py:ColabAllocator.dispatch_task": 90,
