@@ -17,6 +17,10 @@ export function DeployPage() {
     selectedSessionId,
     matchingTemplates,
     selectedTemplateId,
+    selectedTemplate,
+    isCustomMode,
+    isDirty,
+    dirtyKeys,
     templatePlan,
     draftName,
     setDraftName,
@@ -27,8 +31,11 @@ export function DeployPage() {
     isMockProvider,
     setDeploySelection,
     handleSelectKind,
+    handleSelectTemplate,
+    handleResetToSaved,
     handleFormValuesChange,
     saveTemplateMutation,
+    updateTemplateMutation,
     deployMutation,
     cancelMutation,
     redeployMutation,
@@ -69,18 +76,25 @@ export function DeployPage() {
             selectedSessionId={selectedSessionId}
             matchingTemplates={matchingTemplates}
             selectedTemplateId={selectedTemplateId}
+            selectedTemplate={selectedTemplate}
+            isCustomMode={isCustomMode}
+            isDirty={isDirty}
+            dirtyKeys={dirtyKeys}
             templatePlan={templatePlan}
             draftName={draftName}
             formValues={formValues}
             formErrors={formErrors}
             isMockProvider={isMockProvider}
             isSavingTemplate={saveTemplateMutation.isPending}
+            isUpdatingTemplate={updateTemplateMutation.isPending}
             isDeploying={deployMutation.isPending}
             onSelectSession={(sessionId) => setDeploySelection({ sessionId })}
-            onSelectTemplate={(templateId) => setDeploySelection({ templateId })}
+            onSelectTemplate={handleSelectTemplate}
+            onResetToSaved={handleResetToSaved}
             onDraftNameChange={setDraftName}
             onFormValuesChange={handleFormValuesChange}
-            onSaveTemplate={() => saveTemplateMutation.mutate()}
+            onSaveAsNewTemplate={() => saveTemplateMutation.mutate()}
+            onUpdateTemplate={() => updateTemplateMutation.mutate()}
             onDeploy={() => deployMutation.mutate()}
           />
         </div>

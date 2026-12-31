@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import type { Policy, ScalarParamValue } from '@/types/api'
+import type { Kind, Policy, ScalarParamValue } from '@/types/api'
 
 const SENSITIVE_KEY_PATTERN = /(token|secret|password|passwd|api[_-]?key|oauth|credential|cookie|code)/i
 
@@ -55,12 +55,13 @@ interface DraftState {
   lastSubmittedScheduler: SchedulerFormDraft | null
   deploySelectedSessionId: string
   deploySelectedTemplateId: string
+  deploySelectedKind: Kind | ''
   draftUpdatedAt: string | null
   updateSchedulerDraft: (patch: Partial<SchedulerFormDraft>) => void
   updateSchedulerPolicy: (patch: Partial<Policy>) => void
   setSchedulerDraft: (draft: SchedulerFormDraft) => void
   recordLastSubmittedScheduler: (draft: SchedulerFormDraft) => void
-  setDeploySelection: (patch: { sessionId?: string; templateId?: string }) => void
+  setDeploySelection: (patch: { sessionId?: string; templateId?: string; kind?: Kind | '' }) => void
 }
 
 export const useDraftStore = create<DraftState>()(
@@ -70,6 +71,7 @@ export const useDraftStore = create<DraftState>()(
       lastSubmittedScheduler: null,
       deploySelectedSessionId: '',
       deploySelectedTemplateId: '',
+      deploySelectedKind: '',
       draftUpdatedAt: null,
       updateSchedulerDraft: (patch) =>
         set((state) => ({
@@ -101,6 +103,8 @@ export const useDraftStore = create<DraftState>()(
             patch.sessionId !== undefined ? patch.sessionId : state.deploySelectedSessionId,
           deploySelectedTemplateId:
             patch.templateId !== undefined ? patch.templateId : state.deploySelectedTemplateId,
+          deploySelectedKind:
+            patch.kind !== undefined ? patch.kind : state.deploySelectedKind,
           draftUpdatedAt: new Date().toISOString(),
         })),
     }),

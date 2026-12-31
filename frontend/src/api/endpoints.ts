@@ -56,6 +56,7 @@ export const queryKeys = {
   sessionLogs: (id: string) => ['session-logs', id] as const,
   pluginSchemas: (kind?: Kind) => ['plugin-schemas', kind ?? 'all'] as const,
   templates: ['templates'] as const,
+  templatePlanAll: ['template-plan'] as const,
   templatePlan: (id: string) => ['template-plan', id] as const,
   deployments: ['deployments'] as const,
   lastDeployment: ['deployments-last'] as const,

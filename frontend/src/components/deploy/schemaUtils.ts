@@ -103,3 +103,35 @@ export function pickAllowedSchemaParams(
   }
   return allowed
 }
+
+function isSchemaValueEqual(
+  type: string | undefined,
+  baseVal: ScalarParamValue | undefined,
+  currVal: ScalarParamValue | undefined,
+): boolean {
+  if (type === 'boolean') {
+    return Boolean(baseVal) === Boolean(currVal)
+  }
+  if (type === 'integer' || type === 'number') {
+    if (baseVal === '' || currVal === '' || baseVal === undefined || currVal === undefined) {
+      return baseVal === currVal
+    }
+    return Number(baseVal) === Number(currVal)
+  }
+  return String(baseVal ?? '') === String(currVal ?? '')
+}
+
+export function getDirtySchemaKeys(
+  schema: JsonSchemaObject,
+  baseline: Record<string, ScalarParamValue>,
+  current: Record<string, ScalarParamValue>,
+): Set<string> {
+  const dirty = new Set<string>()
+  const props = schema.properties ?? {}
+  for (const [key, prop] of Object.entries(props)) {
+    if (!isSchemaValueEqual(prop.type, baseline[key], current[key])) {
+      dirty.add(key)
+    }
+  }
+  return dirty
+}

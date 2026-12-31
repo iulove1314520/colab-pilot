@@ -145,7 +145,7 @@ export function TemplatesPage() {
 
   const handleUseTemplate = (tpl: Template) => {
     updateSchedulerDraft({ templateId: tpl.id })
-    setDeploySelection({ templateId: tpl.id })
+    setDeploySelection({ templateId: tpl.id, kind: tpl.kind })
     toast.success(`已绑定模板「${tpl.name}」`)
     navigate('/deploy')
   }

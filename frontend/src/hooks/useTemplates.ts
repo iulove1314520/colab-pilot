@@ -1,6 +1,6 @@
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, queryKeys } from '@/api/endpoints'
-import type { Ack, Kind, Template, TemplateInput } from '@/types/api'
+import type { Ack, Kind, Page, Template, TemplateInput } from '@/types/api'
 import { invalidateTemplateState } from './invalidation'
 import type { MutationOverrides, QueryOverrides } from './types'
 
@@ -67,9 +67,20 @@ export function useSaveTemplate(
       payload.id
         ? api.updateTemplate(payload.id, payload.input)
         : api.createTemplate(payload.input),
-    onSuccess: (...args) => {
+    onSuccess: (saved, ...restArgs) => {
+      queryClient.setQueryData<Page<Template>>(queryKeys.templates, (prev) => {
+        if (!prev) return prev
+        const exists = prev.items.some((item) => item.id === saved.id)
+        const items = exists
+          ? prev.items.map((item) => (item.id === saved.id ? saved : item))
+          : [...prev.items, saved]
+        return {
+          items,
+          total: exists ? prev.total : prev.total + 1,
+        }
+      })
       void invalidateTemplateState(queryClient)
-      onSuccess?.(...args)
+      onSuccess?.(saved, ...restArgs)
     },
   })
 }

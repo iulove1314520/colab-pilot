@@ -58,7 +58,10 @@ export async function invalidateAccountState(queryClient: QueryClient): Promise<
 }
 
 export async function invalidateTemplateState(queryClient: QueryClient): Promise<void> {
-  await queryClient.invalidateQueries({ queryKey: queryKeys.templates })
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: queryKeys.templates }),
+    queryClient.invalidateQueries({ queryKey: queryKeys.templatePlanAll }),
+  ])
 }
 
 export async function invalidateSettingsState(queryClient: QueryClient): Promise<void> {
