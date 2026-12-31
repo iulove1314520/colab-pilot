@@ -1,27 +1,27 @@
-"""Live Colab allocation dispatch, hardware verification, and reconciliation."""
+"""Colab task HTTP mutations, tick reservation, dispatch, and attempt completion."""
 
 import asyncio
-from random import random
-from uuid import UUID
+from math import ceil
+from uuid import uuid4
 
 from colab_cli import client
-from google.auth.exceptions import RefreshError, TransportError
 
+import auto_schedule
 import billing
-import colab_exec
 import deployments
 import storage
 from colab_attempt import SingleAttempt, retry_seconds
-from colab_gateway import (
+from colab_auto_schedule import ColabAutoScheduler
+from colab_hardware import ColabHardwareVerifier
+from colab_transport import (
     CancelIntent,
+    DeploymentCreator,
     LiveSession,
     OwnedEndpoint,
     PendingHardware,
     ReconcileHint,
-    decrypt_credentials,
+    TransportClient,
     empty_metrics,
-    lookup_attempt,
-    save_refreshed_credentials,
 )
 from models import AttemptRecord, ErrorCode, Session, Task, Template
 from runtime_common import (
@@ -32,142 +32,167 @@ from runtime_common import (
     record_result,
     session_id_for,
     unavailable_rate,
+    validate_policy,
 )
-from scheduler import Allocation, Result, attempt, retry_delay
+from scheduler import Result, attempt
 from storage import Problem
 
 
-class AllocationCoordinator:
+class ColabAllocator:
+    """Owns task scheduling, tick reservation, allocation dispatch, and attempt completion."""
+
     def __init__(
         self,
-        db,
         access,
-        *,
-        get_executor,
-        unassign_remote,
-        create_deployment,
+        transport: TransportClient,
+        deployments_creator: DeploymentCreator,
+        auto_scheduler: ColabAutoScheduler,
+        hardware: ColabHardwareVerifier,
     ):
-        self.db = db
         self.access = access
-        self._get_executor = get_executor
-        self._unassign_remote = unassign_remote
-        self._create_deployment = create_deployment
+        self.db = access.db
+        self._transport = transport
+        self._deployments = deployments_creator
+        self._auto_schedule = auto_scheduler
+        self._hardware = hardware
 
-    def _reconcile_error(self, task, code):
-        with self.db.transaction(True) as store:
-            current = store.active(Task)
-            if (
-                current
-                and current.id == task.id
-                and current.status == "reconciling"
-                and current.error != code
-            ):
-                current.error = code
-                store.transition(current, "task.updated", True)
+    def preflight(self, data):
+        with self.db.transaction() as store:
+            config = store.settings()
+            busy = bool(store.active(Task) or store.active(Session))
+            if data.template_id:
+                deployments.validate(store.get(Template, data.template_id))
+            retry_at = store.retry_at(data.account_id)
+        policy = data.policy or config.policy
+        validate_policy(policy)
+        account, inventory = self.access.read()
+        if not account or data.account_id != account.id:
+            raise Problem("not_found", 404)
+        report = billing.evaluate(
+            "colab", account, len(inventory), config, policy, {},
+            busy=busy, allow_allocate=self.access.allow_allocate,
+        )
+        report.retry_at = retry_at
+        if retry_at:
+            report.allowed = False
+            report.blockers = list(dict.fromkeys([*report.blockers, "rate_limited"]))
+        return report
 
-    async def reconcile(self, task):
-        # Match the original notebook hash, never infer ownership from a GPU name.
-        self.access.cache = None
-        try:
-            account, inventory = await asyncio.to_thread(self.access.read)
-        except Problem as exc:
-            if exc.code in ("auth_expired", "permission_denied"):
-                self._reconcile_error(task, exc.code)
-            return
-        if not account or account.id != task.account_id:
-            return
-        try:
-            lookup = await asyncio.to_thread(lookup_attempt, self.db, self.access, task)
-        except (client.ColabRequestError, RefreshError) as exc:
-            if isinstance(exc, RefreshError) or (
-                exc.response is not None and exc.response.status_code == 401
-            ):
-                self.access.alert(task.account_id, "account.auth_expired", True)
-                self._reconcile_error(task, "auth_expired")
-                return
-            if exc.response is not None and exc.response.status_code == 403:
-                self._reconcile_error(task, "permission_denied")
-                return
-            if exc.response is not None and exc.response.status_code == 429:
-                with self.db.transaction(True) as store:
-                    store.defer(
-                        task.account_id,
-                        retry_seconds(exc.response.headers.get("Retry-After")) or 60,
-                    )
-            return
-        with self.db.transaction(True) as store:
-            current = store.active(Task)
-            if not current or current.id != task.id or current.status != "reconciling":
-                return
-            record = store.get(AttemptRecord, attempt_id(task), False)
-            if not record:
-                return
-            cancelling = store.get(CancelIntent, current.id, False) is not None
-            previous_count = record.observed_count
-            record.observed_count = len(inventory)
-            store.save(record)
-            if isinstance(lookup, client.Assignment):
-                sid = session_id_for(task.account_id, lookup.endpoint)
-                remote = next((s for s in inventory if s.id == sid), None)
-                if not remote or not remote.gpu:
-                    return
-                store.sql(
-                    "DELETE FROM records WHERE kind='ReconcileHint' AND id=:id",
-                    id=record.id,
+    def schedule(self, request, data, *, deadline=None):
+        if not self.access.allow_allocate:
+            raise Problem("unsupported", 501)
+        report = self.preflight(data)
+
+        def create(store):
+            if store.active(Task) or store.active(Session):
+                raise Problem("conflict", 409)
+            if data.template_id:
+                deployments.validate(store.get(Template, data.template_id))
+            store.check_throttle(data.account_id)
+            if not report.allowed:
+                raise Problem(report.blockers[0])
+            policy = (data.policy or store.settings().policy).model_copy(deep=True)
+            at = storage.now()
+            if deadline is not None:
+                if deadline <= at:
+                    raise Problem("timeout")
+                policy.max_wait_seconds = ceil((deadline - at).total_seconds())
+            task = Task(
+                id=uuid4().hex, account_id=data.account_id, policy=policy,
+                template_id=data.template_id, status="queued", created_at=at,
+                deadline=deadline or add_seconds(at, policy.max_wait_seconds),
+                next_attempt_at=at, attempts=0, current_gpu=None,
+                session_id=None, error=None, finished_at=None,
+            )
+            return store.transition(task, "task.started", True)
+
+        return self.db.mutate(request, data, create)
+
+    def control(self, request, id, action):
+        if not self.access.allow_allocate:
+            raise Problem("unsupported", 501)
+
+        def change(store):
+            task = store.get(Task, id)
+            if task.status in ("requesting", "reconciling") and action == "cancel":
+                # Keep the slot until a delayed assignment is accounted for.
+                store.save(CancelIntent(id=task.id))
+                return task
+            if task.status not in ("queued", "waiting", "paused"):
+                raise Problem()
+            if storage.now() >= task.deadline:
+                return finish_task(store, task, "timed_out", "timeout", clear_cancel_intent=True)
+            if action == "cancel":
+                return finish_task(store, task, "cancelled", clear_cancel_intent=True)
+            if action == "pause" and task.status != "paused":
+                task.status = "paused"
+            elif action == "resume" and task.status == "paused":
+                task.status = (
+                    "queued"
+                    if not task.next_attempt_at or task.next_attempt_at <= storage.now()
+                    else "waiting"
                 )
-                pending = PendingHardware(
-                    id=record.id,
-                    endpoint=lookup.endpoint,
-                    gpu=remote.gpu,
-                    allocated_at=record.started_at,
-                    release_reason="cancelled" if cancelling else None,
-                    balance=account.balance_cu,
-                )
-                store.save(pending)
-                current.status = "requesting"
-                current.error = None
-                current.next_attempt_at = None
-                store.transition(current, "task.updated", True)
-            elif (inventory or account.assignment_count) and not (
-                cancelling or storage.now() >= current.deadline
-            ):
-                if current.error != "ownership_unknown":
-                    current.error = "ownership_unknown"
-                    store.transition(current, "task.updated", True)
-                return
-            elif (
-                (previous_count == len(inventory) == account.assignment_count)
-                and record.finished_at
-                and storage.now() >= add_seconds(record.finished_at, 60)
-                and lookup.token
-                and lookup.nbh == client.uuid_to_web_safe_base64(UUID(record.id))
-                and lookup.acc.upper() == task.current_gpu.value
-                and lookup.variant == client.Variant.GPU
-            ):
-                hint = store.get(ReconcileHint, record.id, False)
-                store.sql(
-                    "DELETE FROM records WHERE kind='ReconcileHint' AND id=:id",
-                    id=record.id,
-                )
-                if cancelling:
-                    finish_task(store, current, "cancelled", clear_cancel_intent=True)
-                elif storage.now() >= current.deadline:
-                    finish_task(
-                        store, current, "timed_out", "timeout", clear_cancel_intent=True
-                    )
-                else:
-                    delay = retry_delay(task.policy, task.attempts - 1, None, random())
-                    current.status = "waiting"
-                    current.error = hint.error if hint else "network_error"
-                    current.next_attempt_at = min(
-                        current.deadline, add_seconds(storage.now(), delay)
-                    )
-                    store.transition(current, "task.updated", True)
-                record_result(store, current)
-                return
             else:
-                return
-        await self.verify_hardware(current, pending, lookup.runtime_proxy_info)
+                raise Problem()
+            return store.transition(task, "task.updated", True)
+
+        return self.db.mutate(request, None, change)
+
+    def reserve(self):
+        with self.db.transaction(True) as store:
+            at = storage.now()
+            session = store.active(Session)
+            if session:
+                owned = store.get(OwnedEndpoint, session.id, False)
+                if not owned or session.ownership != "pilot":
+                    auto_schedule.mark_busy_if_pending(store, at)
+                    return ("none", None)
+                expiring = (
+                    session.status == "releasing"
+                    or (session.stop_at is not None and session.stop_at <= at)
+                    or (session.claim_by is not None and session.claim_by <= at)
+                )
+                if not expiring:
+                    auto_schedule.mark_busy_if_pending(store, at)
+                return ("session", (session, owned))
+            task = store.active(Task)
+            if not task:
+                return self._auto_schedule.reserve_window(store, at)
+            if task.status == "reconciling":
+                auto_schedule.mark_busy_if_pending(store, at)
+                if store.retry_at(task.account_id) or (
+                    task.next_attempt_at and task.next_attempt_at > at
+                ):
+                    return ("none", None)
+                task.next_attempt_at = add_seconds(at, 30)
+                store.save(task, True)
+                return ("reconcile", task)
+            if task.status == "requesting":
+                auto_schedule.mark_busy_if_pending(store, at)
+                pending = store.get(PendingHardware, attempt_id(task), False)
+                if pending:
+                    if pending.retry_at and pending.retry_at > at:
+                        return ("none", None)
+                    return ("hardware", (task, pending))
+                task.status = "reconciling"
+                task.error = "allocation_uncertain"
+                record_result(store, task)
+                store.transition(task, "task.updated", True)
+                return ("none", None)
+            if task.deadline <= at:
+                finish_task(store, task, "timed_out", "timeout", clear_cancel_intent=True)
+                return ("none", None)
+            auto_schedule.mark_busy_if_pending(store, at)
+            if task.status == "paused" or (
+                task.next_attempt_at and task.next_attempt_at > at
+            ):
+                return ("none", None)
+            until = store.retry_at(task.account_id)
+            if until:
+                task.next_attempt_at = min(task.deadline, until)
+                store.save(task, True)
+                return ("none", None)
+            return ("task", task)
 
     async def dispatch_task(self, task):
         try:
@@ -187,54 +212,35 @@ class AllocationCoordinator:
                     )
                     store.transition(current, "task.updated", True)
                 elif exc.code in ("auth_expired", "permission_denied"):
-                    finish_task(
-                        store, current, "failed", exc.code, clear_cancel_intent=True
-                    )
+                    finish_task(store, current, "failed", exc.code, clear_cancel_intent=True)
             return
         with self.db.transaction(True) as store:
             current = store.active(Task)
             if not current or current.id != task.id:
                 return
             if not account or account.id != current.account_id:
-                finish_task(
-                    store, current, "failed", "auth_expired", clear_cancel_intent=True
-                )
+                finish_task(store, current, "failed", "auth_expired", clear_cancel_intent=True)
                 return
             report = billing.evaluate(
-                "colab",
-                account,
-                len(inventory),
-                store.settings(),
-                current.policy,
-                {},
+                "colab", account, len(inventory), store.settings(), current.policy, {},
                 allow_allocate=self.access.allow_allocate,
             )
             if not report.allowed:
                 if "low_balance" in report.blockers:
                     store.emit("account.low_balance", account.id)
-                finish_task(
-                    store,
-                    current,
-                    "failed",
-                    report.blockers[0],
-                    clear_cancel_intent=True,
-                )
+                finish_task(store, current, "failed", report.blockers[0], clear_cancel_intent=True)
                 return
             at = storage.now()
             if current.status not in ("queued", "waiting"):
                 return
             if current.deadline <= at:
-                finish_task(
-                    store, current, "timed_out", "timeout", clear_cancel_intent=True
-                )
+                finish_task(store, current, "timed_out", "timeout", clear_cancel_intent=True)
                 return
             if current.template_id:
                 try:
                     deployments.validate(store.get(Template, current.template_id))
                 except Problem as exc:
-                    finish_task(
-                        store, current, "failed", exc.code, clear_cancel_intent=True
-                    )
+                    finish_task(store, current, "failed", exc.code, clear_cancel_intent=True)
                     return
             choices = current.policy.priority
             current.current_gpu = choices[current.attempts % len(choices)].gpu
@@ -244,220 +250,40 @@ class AllocationCoordinator:
             current.status = "requesting"
             store.save(
                 AttemptRecord(
-                    id=attempt_id(current),
-                    task_id=current.id,
-                    number=current.attempts,
-                    gpu=current.current_gpu,
-                    status=current.status,
-                    started_at=at,
+                    id=attempt_id(current), task_id=current.id, number=current.attempts,
+                    gpu=current.current_gpu, status=current.status, started_at=at,
                 )
             )
             reserved = store.transition(current, "task.updated", True)
 
-        vault_id, email, raw, creds = await asyncio.to_thread(
-            decrypt_credentials, self.access
-        )
-
+        vault_id, email, raw, creds = await asyncio.to_thread(self._transport.credentials)
         with LiveSession(creds) as http:
             api = client.Client(client.Prod(), http, logger=SILENT_LOGGER)
             provider = SingleAttempt(api, attempt_id(reserved), {})
             result = await attempt(
-                provider,
-                reserved.policy,
-                reserved.attempts - 1,
+                provider, reserved.policy, reserved.attempts - 1,
                 (reserved.deadline - storage.now()).total_seconds(),
             )
         self.access.cache = None
         if result.allocation:
             pending = PendingHardware(
-                id=attempt_id(reserved),
-                endpoint=result.allocation.endpoint,
-                gpu=result.allocation.gpu,
-                allocated_at=storage.now(),
-                balance=account.balance_cu,
-                vram_mib=result.allocation.vram_mib,
+                id=attempt_id(reserved), endpoint=result.allocation.endpoint,
+                gpu=result.allocation.gpu, allocated_at=storage.now(),
+                balance=account.balance_cu, vram_mib=result.allocation.vram_mib,
             )
             with self.db.transaction(True) as store:
                 store.save(pending)
             await asyncio.to_thread(
-                save_refreshed_credentials,
-                self.db,
-                self.access,
-                vault_id,
-                email,
-                raw,
-                creds,
+                self._transport.save_if_refreshed, vault_id, email, raw, creds
             )
-            await self.verify_hardware(reserved, pending, provider.proxy)
+            await self._hardware.verify_hardware(reserved, pending, provider.proxy)
             return
         await asyncio.to_thread(
-            save_refreshed_credentials,
-            self.db,
-            self.access,
-            vault_id,
-            email,
-            raw,
-            creds,
+            self._transport.save_if_refreshed, vault_id, email, raw, creds
         )
         self.complete_attempt(
-            reserved,
-            result,
-            account.balance_cu,
-            reconcile_error=provider.reconcile_error,
+            reserved, result, account.balance_cu, reconcile_error=provider.reconcile_error
         )
-
-    async def verify_hardware(self, task, pending, proxy=None):
-        target = task.policy.priority[(task.attempts - 1) % len(task.policy.priority)]
-        floor = max(target.min_vram_mib, task.policy.min_vram_mib)
-        sid = session_id_for(task.account_id, pending.endpoint)
-        with self.db.transaction() as store:
-            settings = store.settings()
-            cooldown = store.retry_at(task.account_id)
-            if store.get(CancelIntent, task.id, False):
-                pending.release_reason = "cancelled"
-        cutoff = min(
-            task.deadline,
-            add_seconds(
-                pending.allocated_at,
-                min(90, settings.run_minutes * 60, settings.claim_minutes * 60),
-            ),
-        )
-        # Allow a completed probe to renew the lease without racing the local watchdog.
-        lease_deadline = min(
-            task.deadline,
-            add_seconds(
-                pending.allocated_at,
-                min(120, settings.run_minutes * 60, settings.claim_minutes * 60),
-            ),
-        )
-        if not pending.release_reason and pending.gpu != target.gpu:
-            pending.release_reason = "hardware_mismatch"
-        executor = None
-        if (
-            floor
-            and not pending.release_reason
-            and pending.vram_mib is None
-            and (not cooldown or proxy)
-            and storage.now() < cutoff
-        ):
-            try:
-                executor = (
-                    colab_exec.RuntimeExecutor(proxy.url, proxy.token)
-                    if proxy
-                    else await asyncio.to_thread(self._get_executor, sid)
-                )
-                if not pending.protected:
-                    pending.protected, _ = await asyncio.to_thread(
-                        colab_exec.arm_watchdog,
-                        executor,
-                        sid,
-                        lease_deadline.timestamp(),
-                        add_seconds(
-                            pending.allocated_at, settings.run_minutes * 60
-                        ).timestamp(),
-                    )
-                    with self.db.transaction(True) as store:
-                        store.save(pending)
-                if pending.protected and storage.now() < cutoff:
-                    pending.vram_mib = await asyncio.to_thread(
-                        colab_exec.probe_vram, executor, pending.gpu.value
-                    )
-            except Exception:  # noqa: BLE001 - kernel startup errors are transient
-                pass
-        allocation = Allocation(pending.endpoint, pending.gpu, pending.vram_mib)
-        if not pending.release_reason:
-            if storage.now() >= task.deadline:
-                pending.release_reason = "timeout"
-            elif storage.now() >= lease_deadline or (
-                storage.now() >= cutoff and pending.vram_mib is None
-            ):
-                pending.release_reason = "provider_unavailable"
-            elif floor and pending.vram_mib is None:
-                pending.retry_at = min(cutoff, add_seconds(storage.now(), 10))
-                with self.db.transaction(True) as store:
-                    store.save(pending)
-                return
-            elif floor and pending.vram_mib < floor:
-                pending.release_reason = "hardware_mismatch"
-            elif pending.protected:
-                expires = add_seconds(
-                    pending.allocated_at,
-                    min(settings.claim_minutes, settings.run_minutes) * 60,
-                )
-                try:
-                    ok, _ = await asyncio.to_thread(
-                        colab_exec.renew_watchdog, executor, sid, expires.timestamp()
-                    )
-                except Exception:  # noqa: BLE001 - do not accept an expiring runtime
-                    ok = False
-                if not ok or storage.now() >= lease_deadline:
-                    pending.release_reason = "provider_unavailable"
-            if not pending.release_reason:
-                self.complete_attempt(
-                    task,
-                    Result("succeeded", allocation=allocation),
-                    pending.balance,
-                    pending,
-                )
-                return
-
-        # Persist the decision before the remote side effect. Never re-admit this endpoint.
-        with self.db.transaction(True) as store:
-            until = store.retry_at(task.account_id)
-            if until:
-                pending.retry_at = until
-                store.save(pending)
-                task.error = "rate_limited"
-                task.next_attempt_at = until
-                store.transition(task, "task.updated", True)
-                return
-        self._defer_hardware(pending, 30)
-        try:
-            if not pending.release_acknowledged:
-                try:
-                    await asyncio.to_thread(
-                        self._unassign_remote, pending.endpoint, task.account_id
-                    )
-                except client.ColabRequestError as exc:
-                    if exc.response is None or exc.response.status_code != 404:
-                        raise
-                pending.release_acknowledged = True
-                self._defer_hardware(pending, 30)
-            self.access.cache = None
-            account, inventory = await asyncio.to_thread(self.access.read)
-            if not account or account.id != task.account_id:
-                return
-            if any(s.id == sid for s in inventory):
-                pending.release_acknowledged = False
-                self._defer_hardware(pending, 30)
-                return
-        except (client.ColabRequestError, RefreshError) as exc:
-            if isinstance(exc, RefreshError) or (
-                exc.response is not None and exc.response.status_code == 401
-            ):
-                self.access.alert(task.account_id, "account.auth_expired", True)
-                return
-            if exc.response is not None and exc.response.status_code == 429:
-                delay = retry_seconds(exc.response.headers.get("Retry-After")) or 60
-                with self.db.transaction(True) as store:
-                    store.defer(task.account_id, delay)
-            return
-        except (Problem, OSError, TransportError, ValueError):
-            return
-        reason = pending.release_reason
-        if reason == "cancelled":
-            result = Result("cancelled", allocation=allocation)
-        elif reason == "hardware_mismatch":
-            delay = retry_delay(task.policy, task.attempts - 1, None, random())
-            result = Result("waiting", reason, delay=delay, allocation=allocation)
-        else:
-            result = Result("failed", reason, allocation=allocation)
-        self.complete_attempt(task, result, pending.balance, pending)
-
-    def _defer_hardware(self, pending, seconds):
-        pending.retry_at = add_seconds(storage.now(), seconds)
-        with self.db.transaction(True) as store:
-            store.save(pending)
 
     def complete_attempt(
         self, reserved, result, balance, pending=None, reconcile_error=None
@@ -475,8 +301,7 @@ class AllocationCoordinator:
             if result.error == "rate_limited" or result.retry_after is not None:
                 store.defer(current.account_id, result.retry_after or 60)
             if store.get(CancelIntent, current.id, False) and result.state not in (
-                "cancelled",
-                "reconciling",
+                "cancelled", "reconciling"
             ):
                 if pending and result.state == "succeeded":
                     pending.release_reason = "cancelled"
@@ -493,9 +318,7 @@ class AllocationCoordinator:
                 finish_task(store, current, "cancelled", clear_cancel_intent=True)
             elif result.state == "reconciling":
                 if reconcile_error and reconcile_error != ErrorCode.NETWORK_ERROR:
-                    store.save(
-                        ReconcileHint(id=attempt_id(current), error=reconcile_error)
-                    )
+                    store.save(ReconcileHint(id=attempt_id(current), error=reconcile_error))
                 current.next_attempt_at = add_seconds(at, 30)
                 current.status = "reconciling"
                 current.error = result.error
@@ -503,13 +326,9 @@ class AllocationCoordinator:
             elif (
                 at >= current.deadline and result.state != "succeeded"
             ) or result.state == "timed_out":
-                finish_task(
-                    store, current, "timed_out", "timeout", clear_cancel_intent=True
-                )
+                finish_task(store, current, "timed_out", "timeout", clear_cancel_intent=True)
             elif result.state == "failed":
-                finish_task(
-                    store, current, "failed", result.error, clear_cancel_intent=True
-                )
+                finish_task(store, current, "failed", result.error, clear_cancel_intent=True)
             elif result.state != "succeeded":
                 current.status = result.state
                 current.error = result.error
@@ -527,39 +346,26 @@ class AllocationCoordinator:
                 finish_task(store, current, "succeeded", clear_cancel_intent=True)
                 store.save(
                     OwnedEndpoint(
-                        id=sid,
-                        account_id=current.account_id,
-                        endpoint=result.allocation.endpoint,
-                        task_id=current.id,
+                        id=sid, account_id=current.account_id,
+                        endpoint=result.allocation.endpoint, task_id=current.id,
                         start_balance_cu=balance,
                     )
                 )
                 session = Session(
-                    id=sid,
-                    task_id=current.id,
-                    account_id=current.account_id,
-                    ownership="pilot",
-                    status="unclaimed",
-                    gpu=result.allocation.gpu,
-                    region=None,
-                    metrics=empty_metrics(),
-                    rate=unavailable_rate(),
-                    estimated_cu=0.0,
-                    started_at=at,
-                    uptime_seconds=0,
+                    id=sid, task_id=current.id, account_id=current.account_id,
+                    ownership="pilot", status="unclaimed", gpu=result.allocation.gpu,
+                    region=None, metrics=empty_metrics(), rate=unavailable_rate(),
+                    estimated_cu=0.0, started_at=at, uptime_seconds=0,
                     claim_by=add_seconds(at, config.claim_minutes * 60),
-                    stop_at=add_seconds(at, config.run_minutes * 60),
-                    ended_at=None,
-                    watchdog="armed"
-                    if pending and pending.protected
-                    else "unavailable",
+                    stop_at=add_seconds(at, config.run_minutes * 60), ended_at=None,
+                    watchdog="armed" if pending and pending.protected else "unavailable",
                     access="unavailable",
                 )
                 store.transition(session, "session.updated", True)
                 if current.template_id:
                     try:
                         with store.conn.begin_nested():
-                            self._create_deployment(
+                            self._deployments.create_deployment(
                                 store, sid, current.template_id, automatic=True
                             )
                     except Exception:  # noqa: BLE001 - preserve ownership on deployment failure

@@ -1,173 +1,101 @@
-"""Pilot-owned live session watchdog, keepalive probing, release, and polling."""
+"""Pilot-owned Colab session lease accounting, release, management, and polling."""
 
 import asyncio
+import threading
+from dataclasses import dataclass, field
 from datetime import timedelta
 
 from colab_cli import client
 from google.auth.exceptions import RefreshError, TransportError
 
-import colab_exec
+import billing
 import deployments
 import storage
 from colab_attempt import retry_seconds
-from colab_gateway import (
-    KEEPALIVE_INTERVAL_SECONDS,
-    KEEPALIVE_RETRY_SECONDS,
-    OwnedEndpoint,
-    mark_sync_needed,
-    remaining_seconds,
-)
+from colab_deployments import ColabDeploymentRunner
+from colab_transport import OwnedEndpoint, TransportClient
+from colab_watchdog import ColabWatchdogProbe
 from models import Session
 from runtime_common import add_seconds, unavailable_rate
 from storage import Problem
 
 
-class SessionLifecycle:
+@dataclass
+class LeaseLocks:
+    """Shared synchronization locks for lease, release, and keepalive/deploy probing."""
+
+    lease: threading.Lock = field(default_factory=threading.Lock)
+    release: threading.Lock = field(default_factory=threading.Lock)
+    probe: threading.Lock = field(default_factory=threading.Lock)
+
+
+def mark_sync_needed(session, owned):
+    owned.watchdog_started |= session.watchdog == "armed"
+    owned.watchdog_retry_at = None
+    session.watchdog = "failed"
+
+
+def remaining_seconds(session, owned, account, config):
+    if (
+        owned.sampled_at
+        and account.sampled_at
+        and account.sampled_at < owned.sampled_at
+    ):
+        return None
+    balance = account.balance_cu
+    previous = (
+        owned.last_balance_cu
+        if owned.last_balance_cu is not None
+        else owned.start_balance_cu
+    )
+    if owned.balance_spent_cu is None:
+        owned.balance_spent_cu = session.estimated_cu or 0.0
+    if balance is not None:
+        if previous is not None:
+            owned.balance_spent_cu = round(
+                owned.balance_spent_cu + max(0, previous - balance), 6
+            )
+        owned.last_balance_cu = balance
+    sampled = account.sampled_at
+    since = owned.sampled_at or session.started_at
+    if sampled and since and sampled > since:
+        if account.assignment_count == 1 and account.rate.cu_per_hour:
+            owned.rate_spent_cu += (
+                (sampled - since).total_seconds() * account.rate.cu_per_hour / 3600
+            )
+        owned.sampled_at = sampled
+    spent = max(owned.balance_spent_cu, owned.rate_spent_cu)
+    session.estimated_cu = spent
+    budget = billing.available_budget(balance, config)
+    if spent >= config.max_session_cu or budget == 0:
+        return 0
+    if budget is None or account.assignment_count != 1:
+        return None
+    return billing.affordable_seconds(
+        min(config.max_session_cu - spent, budget), account.rate.cu_per_hour
+    )
+
+
+class ColabLeaseManager:
+    """Owns Pilot-owned session lifecycle: budget accounting, release, management, and polling."""
+
     def __init__(
         self,
-        db,
         access,
-        *,
-        lease_lock,
-        release_lock,
-        probe_lock,
-        deploy_tasks,
-        probe_tasks,
-        get_executor,
-        unassign_remote,
-        execute_deployment,
+        transport: TransportClient,
+        watchdog: ColabWatchdogProbe,
+        deployments_runner: ColabDeploymentRunner,
+        locks: LeaseLocks | None = None,
     ):
-        self.db = db
         self.access = access
-        self._lease_lock = lease_lock
-        self._release_lock = release_lock
-        self._probe_lock = probe_lock
-        self._deploy_tasks = deploy_tasks
-        self._probe_tasks = probe_tasks
-        self._get_executor = get_executor
-        self._unassign_remote = unassign_remote
-        self._execute_deployment = execute_deployment
-
-    def sync_watchdog(self, session_id):
-        with self._lease_lock:
-            with self.db.transaction() as store:
-                session = store.get(Session, session_id, False)
-                if not session or session.status not in ("unclaimed", "active"):
-                    return
-                owned = store.get(OwnedEndpoint, session_id)
-                expires = min(session.stop_at, session.claim_by or session.stop_at)
-            try:
-                executor = self._get_executor(session_id)
-                if owned.watchdog_started or session.watchdog == "armed":
-                    ok, _ = colab_exec.renew_watchdog(
-                        executor,
-                        session_id,
-                        expires.timestamp(),
-                        extend=owned.watchdog_extend,
-                    )
-                else:
-                    ok, _ = colab_exec.arm_watchdog(
-                        executor,
-                        session_id,
-                        expires.timestamp(),
-                        session.stop_at.timestamp(),
-                    )
-            except Exception:  # noqa: BLE001 - never log proxy credentials
-                ok = False
-            with self.db.transaction(True) as store:
-                current = store.get(Session, session_id, False)
-                if current and current.status in ("unclaimed", "active"):
-                    fresh = store.get(OwnedEndpoint, session_id)
-                    if fresh.task_id != owned.task_id:
-                        return current
-                    fresh.watchdog_started |= ok or session.watchdog == "armed"
-                    if (current.stop_at, current.claim_by) != (
-                        session.stop_at,
-                        session.claim_by,
-                    ):
-                        store.save(fresh)
-                        return current
-                    if ok:
-                        fresh.watchdog_extend = False
-                        fresh.next_probe_at = add_seconds(
-                            storage.now(), KEEPALIVE_INTERVAL_SECONDS
-                        )
-                    fresh.watchdog_retry_at = (
-                        None if ok else add_seconds(storage.now(), 15)
-                    )
-                    store.save(fresh)
-                    current.watchdog = "armed" if ok else "failed"
-                    store.transition(current, "session.updated", True)
-                    return current
-
-    def can_probe(self, store, session_id, expected_task_id, at):
-        session = store.get(Session, session_id, False)
-        owned = store.get(OwnedEndpoint, session_id, False)
-        return (
-            session is not None
-            and owned is not None
-            and owned.task_id == expected_task_id
-            and session.status == "active"
-            and session.watchdog == "armed"
-            and session.stop_at is not None
-            and session.stop_at > at
-            and (session.claim_by is None or session.claim_by > at)
-            and not deployments.running(store, session_id)
-            and not self._release_lock.locked()
-        )
-
-    def keepalive_probe_sync(self, session_id, expected_task_id):
-        if not self._probe_lock.acquire(blocking=False):
-            return
-        try:
-            if not self._lease_lock.acquire(blocking=False):
-                return
-            try:
-                with self.db.transaction() as store:
-                    if not self.can_probe(
-                        store, session_id, expected_task_id, storage.now()
-                    ):
-                        return
-                try:
-                    executor = self._get_executor(session_id)
-                except Exception:  # noqa: BLE001 - transient proxy failure must never release session
-                    ok, metrics = False, None
-                else:
-                    with self.db.transaction() as store:
-                        if not self.can_probe(
-                            store, session_id, expected_task_id, storage.now()
-                        ):
-                            return
-                    try:
-                        ok, metrics = colab_exec.probe_metrics(executor)
-                    except Exception:  # noqa: BLE001 - transient probe failure must never release session
-                        ok, metrics = False, None
-                with self.db.transaction(True) as store:
-                    current = store.get(Session, session_id, False)
-                    fresh = store.get(OwnedEndpoint, session_id, False)
-                    at = storage.now()
-                    if (
-                        not current
-                        or not fresh
-                        or fresh.task_id != expected_task_id
-                        or current.status != "active"
-                    ):
-                        return
-                    fresh.next_probe_at = add_seconds(
-                        at,
-                        KEEPALIVE_INTERVAL_SECONDS if ok else KEEPALIVE_RETRY_SECONDS,
-                    )
-                    store.save(fresh)
-                    if metrics is not None and current.stop_at and current.stop_at > at:
-                        current.metrics = metrics
-                        store.transition(current, "session.updated", True)
-            finally:
-                self._lease_lock.release()
-        finally:
-            self._probe_lock.release()
+        self.db = access.db
+        self._transport = transport
+        self._watchdog = watchdog
+        self._deployments = deployments_runner
+        self._locks = locks or LeaseLocks()
 
     def release_owned(self, session_id, *, only_if_expired=False):
-        with self._release_lock:
+        with self._locks.release:
             return self._release_once(session_id, only_if_expired)
 
     def _release_once(self, session_id, only_if_expired):
@@ -200,7 +128,7 @@ class SessionLifecycle:
             endpoint = owned.endpoint
 
         try:
-            self._unassign_remote(endpoint, owned.account_id)
+            self._transport.unassign_remote(endpoint, owned.account_id)
         except (
             client.ColabRequestError,
             OSError,
@@ -259,7 +187,7 @@ class SessionLifecycle:
                     if not current or current.task_id != cached["task_id"]:
                         return cached
                     return (
-                        self.sync_watchdog(id) or current
+                        self._watchdog.sync_watchdog(id) or current
                         if current.watchdog == "failed" and current.stop_at
                         else current
                     )
@@ -323,7 +251,7 @@ class SessionLifecycle:
         if action == "stop" and result.status == "releasing":
             return self.release_owned(id)
         if result.watchdog == "failed" and result.stop_at:
-            return self.sync_watchdog(id) or result
+            return self._watchdog.sync_watchdog(id) or result
         return result
 
     async def poll_session(self, session, owned):
@@ -346,7 +274,7 @@ class SessionLifecycle:
             if session.watchdog != "armed" and (
                 not owned.watchdog_retry_at or owned.watchdog_retry_at <= storage.now()
             ):
-                await asyncio.to_thread(self.sync_watchdog, session.id)
+                await asyncio.to_thread(self._watchdog.sync_watchdog, session.id)
             return
         if not account or account.id != session.account_id:
             return
@@ -412,7 +340,7 @@ class SessionLifecycle:
                 and (not owned.watchdog_retry_at or owned.watchdog_retry_at <= at)
             )
             running_dep = deployments.running(store, current.id)
-            if running_dep and running_dep.id not in self._deploy_tasks:
+            if running_dep and not self._deployments.has_task(running_dep.id):
                 pending_dep_id = running_dep.id
             if (
                 not should_release
@@ -423,7 +351,7 @@ class SessionLifecycle:
                 and (current.claim_by is None or current.claim_by > at)
                 and not need_watchdog
                 and not running_dep
-                and current.id not in self._probe_tasks
+                and not self._watchdog.has_task(current.id)
                 and (owned.next_probe_at is None or owned.next_probe_at <= at)
             ):
                 probe_task_id = owned.task_id
@@ -446,24 +374,8 @@ class SessionLifecycle:
             await asyncio.to_thread(self.release_owned, session.id)
             return
         if need_watchdog:
-            await asyncio.to_thread(self.sync_watchdog, session.id)
+            await asyncio.to_thread(self._watchdog.sync_watchdog, session.id)
         if pending_dep_id:
-            self._deploy_tasks.add(pending_dep_id)
-
-            async def _run(did):
-                try:
-                    await asyncio.to_thread(self._execute_deployment, did)
-                finally:
-                    self._deploy_tasks.discard(did)
-
-            asyncio.create_task(_run(pending_dep_id))
+            self._deployments.schedule_execution(pending_dep_id)
         if probe_task_id:
-            self._probe_tasks.add(session.id)
-
-            async def _run_probe(sid, tid):
-                try:
-                    await asyncio.to_thread(self.keepalive_probe_sync, sid, tid)
-                finally:
-                    self._probe_tasks.discard(sid)
-
-            asyncio.create_task(_run_probe(session.id, probe_task_id))
+            self._watchdog.schedule_probe(session.id, probe_task_id)
