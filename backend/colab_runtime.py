@@ -1,7 +1,6 @@
 """Opt-in live Colab GPU scheduling and Pilot-owned runtime lifecycle."""
 
 import asyncio
-import hashlib
 import json
 import logging
 import threading
@@ -9,7 +8,7 @@ from datetime import datetime, timedelta
 from math import ceil
 from random import random
 from urllib.parse import urlsplit
-from uuid import UUID, uuid4, uuid5
+from uuid import UUID, uuid4
 
 from colab_cli import client
 from google.auth.exceptions import RefreshError, TransportError
@@ -28,14 +27,22 @@ from models import (
     ErrorCode,
     Gpu,
     Metrics,
-    Rate,
     Session,
     Stage,
     StageName,
     Task,
     Template,
 )
-from runtime import add, validate
+from runtime_common import (
+    SILENT_LOGGER,
+    add_seconds,
+    attempt_id,
+    finish_task,
+    record_result,
+    session_id_for,
+    unavailable_rate,
+    validate_policy,
+)
 from scheduler import Allocation, Result, attempt, retry_delay
 from storage import Problem, now
 
@@ -112,47 +119,8 @@ class LiveSession(AuthorizedSession):
         return super().request(method, url, **kwargs)
 
 
-def session_id_for(account_id, endpoint):
-    return hashlib.sha256(f"{account_id}/{endpoint}".encode()).hexdigest()[:32]
-
-
-def attempt_id(task):
-    return uuid5(UUID(task.id), str(task.attempts)).hex
-
-
-def unavailable_rate():
-    return Rate(source="unavailable", cu_per_hour=None, observed_at=None)
-
-
 def empty_metrics():
     return Metrics(**dict.fromkeys(Metrics.model_fields.keys() - {"source"}))
-
-
-def finish(store, task, status, error=None):
-    store.sql("DELETE FROM records WHERE kind='CancelIntent' AND id=:id", id=task.id)
-    task.status = status
-    task.error = error
-    task.finished_at = now()
-    task.next_attempt_at = None
-    return store.transition(
-        task, "task.updated" if status == "cancelled" else "task." + status, False
-    )
-
-
-def record_result(store, task, result=None):
-    record = store.get(AttemptRecord, attempt_id(task), False)
-    if not record:
-        return
-    record.status = task.status
-    record.finished_at = now()
-    record.error = task.error
-    record.next_attempt_at = task.next_attempt_at
-    if result and result.observed is not None:
-        record.observed_count = len(result.observed)
-    if result and result.allocation:
-        record.allocated_gpu = result.allocation.gpu
-        record.vram_mib = result.allocation.vram_mib
-    store.save(record)
 
 
 def mark_sync_needed(session, owned):
@@ -263,8 +231,10 @@ class ColabRuntime:
                         return current
                     if ok:
                         fresh.watchdog_extend = False
-                        fresh.next_probe_at = add(now(), KEEPALIVE_INTERVAL_SECONDS)
-                    fresh.watchdog_retry_at = None if ok else add(now(), 15)
+                        fresh.next_probe_at = add_seconds(
+                            now(), KEEPALIVE_INTERVAL_SECONDS
+                        )
+                    fresh.watchdog_retry_at = None if ok else add_seconds(now(), 15)
                     store.save(fresh)
                     current.watchdog = "armed" if ok else "failed"
                     store.transition(current, "session.updated", True)
@@ -321,7 +291,7 @@ class ColabRuntime:
                         or current.status != "active"
                     ):
                         return
-                    fresh.next_probe_at = add(
+                    fresh.next_probe_at = add_seconds(
                         at,
                         KEEPALIVE_INTERVAL_SECONDS if ok else KEEPALIVE_RETRY_SECONDS,
                     )
@@ -479,9 +449,7 @@ class ColabRuntime:
         if vault_id != account_id:
             raise Problem("ownership_unknown", 403)
         with LiveSession(creds) as session:
-            from google_access import SILENT
-
-            api = client.Client(client.Prod(), session, logger=SILENT)
+            api = client.Client(client.Prod(), session, logger=SILENT_LOGGER)
             api.unassign(endpoint)
         self._save_if_refreshed(vault_id, email, raw, creds)
         self.access.cache = None
@@ -494,7 +462,7 @@ class ColabRuntime:
                 deployments.validate(store.get(Template, data.template_id))
             retry_at = store.retry_at(data.account_id)
         policy = data.policy or config.policy
-        validate(policy)
+        validate_policy(policy)
         account, inventory = self.access.read()
         if not account or data.account_id != account.id:
             raise Problem("not_found", 404)
@@ -540,7 +508,7 @@ class ColabRuntime:
                 template_id=data.template_id,
                 status="queued",
                 created_at=at,
-                deadline=deadline or add(at, policy.max_wait_seconds),
+                deadline=deadline or add_seconds(at, policy.max_wait_seconds),
                 next_attempt_at=at,
                 attempts=0,
                 current_gpu=None,
@@ -565,9 +533,11 @@ class ColabRuntime:
             if task.status not in ("queued", "waiting", "paused"):
                 raise Problem()
             if now() >= task.deadline:
-                return finish(store, task, "timed_out", "timeout")
+                return finish_task(
+                    store, task, "timed_out", "timeout", clear_cancel_intent=True
+                )
             if action == "cancel":
-                return finish(store, task, "cancelled")
+                return finish_task(store, task, "cancelled", clear_cancel_intent=True)
             if action == "pause" and task.status != "paused":
                 task.status = "paused"
             elif action == "resume" and task.status == "paused":
@@ -611,7 +581,7 @@ class ColabRuntime:
                 owned.release_retry_at = until
                 store.save(owned)
                 return session
-            owned.release_retry_at = add(now(), 15)
+            owned.release_retry_at = add_seconds(now(), 15)
             store.save(owned)
             endpoint = owned.endpoint
 
@@ -721,7 +691,7 @@ class ColabRuntime:
                     or body.minutes > 525600
                 ):
                     raise Problem("low_balance")
-                session.stop_at = add(session.stop_at, body.minutes * 60)
+                session.stop_at = add_seconds(session.stop_at, body.minutes * 60)
                 owned.watchdog_extend = True
             else:
                 raise Problem()
@@ -789,7 +759,8 @@ class ColabRuntime:
                         at=at,
                         error="rate_limited",
                         retry_at=max(
-                            until, add(at, auto_schedule.TRANSIENT_BACKOFF_SECONDS)
+                            until,
+                            add_seconds(at, auto_schedule.TRANSIENT_BACKOFF_SECONDS),
                         ),
                         consume_window=False,
                     )
@@ -807,7 +778,7 @@ class ColabRuntime:
                             consume_window=True,
                         )
                         return ("none", None)
-                sched.next_check_at = add(at, 30)
+                sched.next_check_at = add_seconds(at, 30)
                 store.save(sched)
                 return ("auto_schedule", (window, vault_id))
             if task.status == "reconciling":
@@ -816,7 +787,7 @@ class ColabRuntime:
                     task.next_attempt_at and task.next_attempt_at > at
                 ):
                     return ("none", None)
-                task.next_attempt_at = add(at, 30)
+                task.next_attempt_at = add_seconds(at, 30)
                 store.save(task, True)
                 return ("reconcile", task)
             if task.status == "requesting":
@@ -832,7 +803,9 @@ class ColabRuntime:
                 store.transition(task, "task.updated", True)
                 return ("none", None)
             if task.deadline <= at:
-                finish(store, task, "timed_out", "timeout")
+                finish_task(
+                    store, task, "timed_out", "timeout", clear_cancel_intent=True
+                )
                 return ("none", None)
             auto_schedule.mark_busy_if_pending(store, at)
             if task.status == "paused" or (
@@ -847,13 +820,11 @@ class ColabRuntime:
             return ("task", task)
 
     def _lookup_attempt(self, task):
-        from google_access import SILENT
-
         vault_id, email, raw, creds = self._credentials()
         if vault_id != task.account_id:
             raise Problem("ownership_unknown", 403)
         with LiveSession(creds) as http:
-            api = client.Client(client.Prod(), http, logger=SILENT)
+            api = client.Client(client.Prod(), http, logger=SILENT_LOGGER)
             result = api._get_assignment(
                 notebook_hash=UUID(attempt_id(task)),
                 variant=client.Variant.GPU,
@@ -947,7 +918,7 @@ class ColabRuntime:
             elif (
                 (previous_count == len(inventory) == account.assignment_count)
                 and record.finished_at
-                and now() >= add(record.finished_at, 60)
+                and now() >= add_seconds(record.finished_at, 60)
                 and lookup.token
                 and lookup.nbh == client.uuid_to_web_safe_base64(UUID(record.id))
                 and lookup.acc.upper() == task.current_gpu.value
@@ -959,14 +930,18 @@ class ColabRuntime:
                     id=record.id,
                 )
                 if cancelling:
-                    finish(store, current, "cancelled")
+                    finish_task(store, current, "cancelled", clear_cancel_intent=True)
                 elif now() >= current.deadline:
-                    finish(store, current, "timed_out", "timeout")
+                    finish_task(
+                        store, current, "timed_out", "timeout", clear_cancel_intent=True
+                    )
                 else:
                     delay = retry_delay(task.policy, task.attempts - 1, None, random())
                     current.status = "waiting"
                     current.error = hint.error if hint else "network_error"
-                    current.next_attempt_at = min(current.deadline, add(now(), delay))
+                    current.next_attempt_at = min(
+                        current.deadline, add_seconds(now(), delay)
+                    )
                     store.transition(current, "task.updated", True)
                 record_result(store, current)
                 return
@@ -1008,7 +983,7 @@ class ColabRuntime:
                         owned.missing_since = at
                         store.save(owned)
                         return
-                    if at < add(
+                    if at < add_seconds(
                         owned.missing_since, 20
                     ) or account.assignment_count != len(inventory):
                         return
@@ -1051,7 +1026,7 @@ class ColabRuntime:
                 current.status = "releasing"
                 store.transition(current, "session.stopping", True)
             elif seconds and seconds < (current.stop_at - at).total_seconds():
-                current.stop_at = add(at, seconds)
+                current.stop_at = add_seconds(at, seconds)
                 mark_sync_needed(current, owned)
             store.save(owned)
             need_watchdog = (
@@ -1129,17 +1104,23 @@ class ColabRuntime:
                     store.defer(current.account_id, delay)
                     current.status = "waiting"
                     current.error = "rate_limited"
-                    current.next_attempt_at = min(current.deadline, add(now(), delay))
+                    current.next_attempt_at = min(
+                        current.deadline, add_seconds(now(), delay)
+                    )
                     store.transition(current, "task.updated", True)
                 elif exc.code in ("auth_expired", "permission_denied"):
-                    finish(store, current, "failed", exc.code)
+                    finish_task(
+                        store, current, "failed", exc.code, clear_cancel_intent=True
+                    )
             return
         with self.db.transaction(True) as store:
             current = store.active(Task)
             if not current or current.id != task.id:
                 return
             if not account or account.id != current.account_id:
-                finish(store, current, "failed", "auth_expired")
+                finish_task(
+                    store, current, "failed", "auth_expired", clear_cancel_intent=True
+                )
                 return
             report = billing.evaluate(
                 "colab",
@@ -1153,19 +1134,29 @@ class ColabRuntime:
             if not report.allowed:
                 if "low_balance" in report.blockers:
                     store.emit("account.low_balance", account.id)
-                finish(store, current, "failed", report.blockers[0])
+                finish_task(
+                    store,
+                    current,
+                    "failed",
+                    report.blockers[0],
+                    clear_cancel_intent=True,
+                )
                 return
             at = now()
             if current.status not in ("queued", "waiting"):
                 return
             if current.deadline <= at:
-                finish(store, current, "timed_out", "timeout")
+                finish_task(
+                    store, current, "timed_out", "timeout", clear_cancel_intent=True
+                )
                 return
             if current.template_id:
                 try:
                     deployments.validate(store.get(Template, current.template_id))
                 except Problem as exc:
-                    finish(store, current, "failed", exc.code)
+                    finish_task(
+                        store, current, "failed", exc.code, clear_cancel_intent=True
+                    )
                     return
             choices = current.policy.priority
             current.current_gpu = choices[current.attempts % len(choices)].gpu
@@ -1186,10 +1177,9 @@ class ColabRuntime:
             reserved = store.transition(current, "task.updated", True)
 
         vault_id, email, raw, creds = await asyncio.to_thread(self._credentials)
-        from google_access import SILENT
 
         with LiveSession(creds) as http:
-            api = client.Client(client.Prod(), http, logger=SILENT)
+            api = client.Client(client.Prod(), http, logger=SILENT_LOGGER)
             provider = SingleAttempt(api, attempt_id(reserved), {})
             result = await attempt(
                 provider,
@@ -1233,7 +1223,7 @@ class ColabRuntime:
                 pending.release_reason = "cancelled"
         cutoff = min(
             task.deadline,
-            add(
+            add_seconds(
                 pending.allocated_at,
                 min(90, settings.run_minutes * 60, settings.claim_minutes * 60),
             ),
@@ -1241,7 +1231,7 @@ class ColabRuntime:
         # Allow a completed probe to renew the lease without racing the local watchdog.
         lease_deadline = min(
             task.deadline,
-            add(
+            add_seconds(
                 pending.allocated_at,
                 min(120, settings.run_minutes * 60, settings.claim_minutes * 60),
             ),
@@ -1268,7 +1258,7 @@ class ColabRuntime:
                         executor,
                         sid,
                         lease_deadline.timestamp(),
-                        add(
+                        add_seconds(
                             pending.allocated_at, settings.run_minutes * 60
                         ).timestamp(),
                     )
@@ -1289,14 +1279,14 @@ class ColabRuntime:
             ):
                 pending.release_reason = "provider_unavailable"
             elif floor and pending.vram_mib is None:
-                pending.retry_at = min(cutoff, add(now(), 10))
+                pending.retry_at = min(cutoff, add_seconds(now(), 10))
                 with self.db.transaction(True) as store:
                     store.save(pending)
                 return
             elif floor and pending.vram_mib < floor:
                 pending.release_reason = "hardware_mismatch"
             elif pending.protected:
-                expires = add(
+                expires = add_seconds(
                     pending.allocated_at,
                     min(settings.claim_minutes, settings.run_minutes) * 60,
                 )
@@ -1371,7 +1361,7 @@ class ColabRuntime:
         self._complete_attempt(task, result, pending.balance, pending)
 
     def _defer_hardware(self, pending, seconds):
-        pending.retry_at = add(now(), seconds)
+        pending.retry_at = add_seconds(now(), seconds)
         with self.db.transaction(True) as store:
             store.save(pending)
 
@@ -1406,27 +1396,31 @@ class ColabRuntime:
                     id=pending.id,
                 )
             if result.state == "cancelled":
-                finish(store, current, "cancelled")
+                finish_task(store, current, "cancelled", clear_cancel_intent=True)
             elif result.state == "reconciling":
                 if reconcile_error and reconcile_error != ErrorCode.NETWORK_ERROR:
                     store.save(
                         ReconcileHint(id=attempt_id(current), error=reconcile_error)
                     )
-                current.next_attempt_at = add(at, 30)
+                current.next_attempt_at = add_seconds(at, 30)
                 current.status = "reconciling"
                 current.error = result.error
                 store.transition(current, "task.updated", True)
             elif (
                 at >= current.deadline and result.state != "succeeded"
             ) or result.state == "timed_out":
-                finish(store, current, "timed_out", "timeout")
+                finish_task(
+                    store, current, "timed_out", "timeout", clear_cancel_intent=True
+                )
             elif result.state == "failed":
-                finish(store, current, "failed", result.error)
+                finish_task(
+                    store, current, "failed", result.error, clear_cancel_intent=True
+                )
             elif result.state != "succeeded":
                 current.status = result.state
                 current.error = result.error
                 current.next_attempt_at = (
-                    min(current.deadline, add(at, result.delay))
+                    min(current.deadline, add_seconds(at, result.delay))
                     if result.delay
                     else None
                 )
@@ -1436,7 +1430,7 @@ class ColabRuntime:
                 at = pending.allocated_at if pending else at
                 sid = session_id_for(current.account_id, result.allocation.endpoint)
                 current.session_id = sid
-                finish(store, current, "succeeded")
+                finish_task(store, current, "succeeded", clear_cancel_intent=True)
                 store.save(
                     OwnedEndpoint(
                         id=sid,
@@ -1459,8 +1453,8 @@ class ColabRuntime:
                     estimated_cu=0.0,
                     started_at=at,
                     uptime_seconds=0,
-                    claim_by=add(at, config.claim_minutes * 60),
-                    stop_at=add(at, config.run_minutes * 60),
+                    claim_by=add_seconds(at, config.claim_minutes * 60),
+                    stop_at=add_seconds(at, config.run_minutes * 60),
                     ended_at=None,
                     watchdog="armed"
                     if pending and pending.protected
@@ -1504,7 +1498,7 @@ class ColabRuntime:
                 retry_until = None
                 if exc.code == "rate_limited":
                     stored = store.retry_at(vault_id)
-                    floor = add(at_err, auto_schedule.TRANSIENT_BACKOFF_SECONDS)
+                    floor = add_seconds(at_err, auto_schedule.TRANSIENT_BACKOFF_SECONDS)
                     retry_until = max(stored, floor) if stored else floor
                 auto_schedule.record_outcome(
                     store,
@@ -1562,7 +1556,7 @@ class ColabRuntime:
                     at=at,
                     error="rate_limited",
                     retry_at=max(
-                        until, add(at, auto_schedule.TRANSIENT_BACKOFF_SECONDS)
+                        until, add_seconds(at, auto_schedule.TRANSIENT_BACKOFF_SECONDS)
                     ),
                     consume_window=False,
                 )
@@ -1583,7 +1577,7 @@ class ColabRuntime:
             config = store.settings()
             policy = (sched.policy or config.policy).model_copy(deep=True)
             try:
-                validate(policy)
+                validate_policy(policy)
             except Problem as exc:
                 auto_schedule.record_outcome(
                     store,

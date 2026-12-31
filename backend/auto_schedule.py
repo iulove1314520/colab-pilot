@@ -16,6 +16,7 @@ from models import (
     Task,
     Template,
 )
+from runtime_common import validate_policy
 from storage import Problem, now
 
 MIN_REMAINING_SECONDS = 60
@@ -243,9 +244,7 @@ def validate_input(
     if len(set(data.weekdays)) != len(data.weekdays):
         raise Problem("invalid_request", 422)
     if data.policy is not None:
-        import runtime
-
-        runtime.validate(data.policy)
+        validate_policy(data.policy)
     if data.template_id is None:
         return None
     if not data.enabled and old is not None and data.template_id == old.template_id:

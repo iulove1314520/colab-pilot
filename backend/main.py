@@ -32,6 +32,7 @@ from models import (
     Toggle,
 )
 from plugin_schemas import catalog
+from runtime_common import add_seconds, validate_policy
 from storage import Database, Problem, now
 
 
@@ -287,8 +288,8 @@ def create_app(token: str | None = None, *, mode=None, data_dir=None, run_worker
                     )
                     if not only_raised_session_cu:
                         raise Problem()
-                runtime.validate(data.policy)
-                runtime.add(now(), max(data.claim_minutes, data.run_minutes) * 60)
+                validate_policy(data.policy)
+                add_seconds(now(), max(data.claim_minutes, data.run_minutes) * 60)
                 store.emit("settings.updated")
                 return store.save(data)
 
