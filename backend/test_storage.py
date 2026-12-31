@@ -4,6 +4,7 @@ from dataclasses import FrozenInstanceError
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from sqlalchemy import event
 
 from auth_store import WebSession
 from models import Ack, AttemptRecord, Gpu, Log, Settings
@@ -173,3 +174,44 @@ def test_typed_store_queries_and_deletions(tmp_path):
 
         store.delete_by_kind(AttemptRecord)
         assert store.all(AttemptRecord) == []
+
+
+def test_store_get_many_handles_empty_duplicates_missing_and_multiple(tmp_path):
+    db = Database(tmp_path / "get_many.sqlite")
+    t0 = datetime(2026, 12, 31, 8, 0, 0, tzinfo=UTC)
+    w1 = Warning(id="w1", deadline=t0)
+    w2 = Warning(id="w2", deadline=t0 + timedelta(minutes=5))
+    w3 = Warning(id="w3", deadline=t0 + timedelta(minutes=10))
+    ws = WebSession(id="w1", expires_at=datetime(2099, 1, 1, tzinfo=UTC))
+
+    with db.transaction(True) as store:
+        for obj in (w1, w2, w3, ws):
+            store.save(obj)
+
+    queries: list[str] = []
+
+    def before_cursor_execute(_conn, _cursor, statement, _params, _context, _many):
+        upper = statement.lstrip().upper()
+        if not upper.startswith(("BEGIN", "COMMIT", "ROLLBACK", "SAVEPOINT", "RELEASE")):
+            queries.append(statement)
+
+    event.listen(db.engine, "before_cursor_execute", before_cursor_execute)
+    try:
+        with db.transaction() as store:
+            assert store.get_many(Warning, []) == {}
+            assert queries == []
+
+            found = store.get_many(Warning, ["w1", "w1", "w3", "missing"])
+            assert found == {"w1": w1, "w3": w3}
+            assert len(queries) == 1
+
+            queries.clear()
+            assert store.get_many(Warning, ["missing-1", "missing-2"]) == {}
+            assert len(queries) == 1
+
+            queries.clear()
+            sessions = store.get_many(WebSession, ["w1", "w2"])
+            assert sessions == {"w1": ws}
+            assert len(queries) == 1
+    finally:
+        event.remove(db.engine, "before_cursor_execute", before_cursor_execute)

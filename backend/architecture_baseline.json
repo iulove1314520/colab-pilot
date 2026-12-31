@@ -10,7 +10,7 @@
     "google_access.py": 420,
     "models.py": 408,
     "runtime.py": 369,
-    "storage.py": 378,
+    "storage.py": 377,
     "telegram_bot.py": 435,
     "telegram_views.py": 472,
     "web_auth.py": 310

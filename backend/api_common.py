@@ -172,23 +172,32 @@ def _query_resource_logs(store, model, id: str, page: Page, period: Period, sess
     return {"total": total, "items": items}
 
 
-def _build_history_items(
-    store, period: Period, gpu: Gpu | None, status: TaskState | None
-) -> list[History]:
-    items = []
+def _query_history_page(
+    store,
+    page: Page,
+    period: Period,
+    gpu: Gpu | None,
+    status: TaskState | None,
+) -> dict:
+    matched = [
+        t
+        for t in store.all(Task)
+        if period(t.created_at)
+        and (not gpu or t.policy.priority[0].gpu == gpu)
+        and (not status or t.status == status)
+    ]
+    page_tasks = matched[page.offset : page.offset + page.limit]
+    session_ids = [t.session_id for t in page_tasks if t.session_id]
+    sessions = store.get_many(Session, session_ids)
     at = now()
-    for t in store.all(Task):
-        if (
-            not period(t.created_at)
-            or (gpu and t.policy.priority[0].gpu != gpu)
-            or (status and t.status != status)
-        ):
-            continue
-        s = (
-            rt.snapshot(store.get(Session, t.session_id), at)
-            if t.session_id
-            else None
-        )
+    items = []
+    for t in page_tasks:
+        s = None
+        if t.session_id:
+            session = sessions.get(t.session_id)
+            if session is None:
+                raise Problem("not_found", 404)
+            s = rt.snapshot(session, at)
         items.append(
             History(
                 task=t,
@@ -200,7 +209,7 @@ def _build_history_items(
                 ),
             )
         )
-    return items
+    return {"total": len(matched), "items": items}
 
 
 def _mount_task_readonly(api, db):
@@ -243,7 +252,7 @@ def _mount_logs_and_reports(api, db, *, session_exists=None):
         status: TaskState | None = None,
     ):
         with db.transaction() as store:
-            return page(_build_history_items(store, period, gpu, status))
+            return _query_history_page(store, page, period, gpu, status)
 
     @api.get("/analytics")
     def analytics(
