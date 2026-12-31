@@ -1,6 +1,6 @@
 import { IS_MOCK_MODE } from '@/lib/env'
 import { ApiError, apiRequest } from './client'
-import { mockEngine } from './mock/mockEngine'
+import { loadMockEngine } from './mock/loadMockEngine'
 import type {
   Account,
   Ack,
@@ -79,12 +79,12 @@ export const queryKeys = {
 
 export const api = {
   getAuthSession(): Promise<AuthSessionStatus> {
-    if (IS_MOCK_MODE) return mockEngine.getAuthSession()
+    if (IS_MOCK_MODE) return loadMockEngine().then((m) => m.getAuthSession())
     return apiRequest<AuthSessionStatus>('/auth/session')
   },
 
   loginWithToken(token: string): Promise<AuthSessionStatus> {
-    if (IS_MOCK_MODE) return mockEngine.loginWithToken(token)
+    if (IS_MOCK_MODE) return loadMockEngine().then((m) => m.loginWithToken(token))
     return apiRequest<AuthSessionStatus>('/auth/session/login', {
       method: 'POST',
       body: { token },
@@ -92,19 +92,19 @@ export const api = {
   },
 
   logoutSession(): Promise<Ack> {
-    if (IS_MOCK_MODE) return mockEngine.logoutSession()
+    if (IS_MOCK_MODE) return loadMockEngine().then((m) => m.logoutSession())
     return apiRequest<Ack>('/auth/session/logout', { method: 'POST' })
   },
 
   getPasskeyLoginOptions(): Promise<WebAuthnOptionsJson> {
-    if (IS_MOCK_MODE) return mockEngine.getPasskeyLoginOptions()
+    if (IS_MOCK_MODE) return loadMockEngine().then((m) => m.getPasskeyLoginOptions())
     return apiRequest<WebAuthnOptionsJson>('/auth/passkey/login/options', {
       method: 'POST',
     })
   },
 
   verifyPasskeyLogin(credential: Record<string, unknown>): Promise<AuthSessionStatus> {
-    if (IS_MOCK_MODE) return mockEngine.verifyPasskeyLogin(credential)
+    if (IS_MOCK_MODE) return loadMockEngine().then((m) => m.verifyPasskeyLogin(credential))
     return apiRequest<AuthSessionStatus>('/auth/passkey/login/verify', {
       method: 'POST',
       body: { credential },
@@ -112,7 +112,7 @@ export const api = {
   },
 
   getPasskeyRegisterOptions(): Promise<WebAuthnOptionsJson> {
-    if (IS_MOCK_MODE) return mockEngine.getPasskeyRegisterOptions()
+    if (IS_MOCK_MODE) return loadMockEngine().then((m) => m.getPasskeyRegisterOptions())
     return apiRequest<WebAuthnOptionsJson>('/auth/passkey/register/options', {
       method: 'POST',
     })
@@ -122,7 +122,7 @@ export const api = {
     credential: Record<string, unknown>,
     label: string,
   ): Promise<PasskeySummary> {
-    if (IS_MOCK_MODE) return mockEngine.verifyPasskeyRegister(credential, label)
+    if (IS_MOCK_MODE) return loadMockEngine().then((m) => m.verifyPasskeyRegister(credential, label))
     return apiRequest<PasskeySummary>('/auth/passkey/register/verify', {
       method: 'POST',
       body: { credential, label },
@@ -130,49 +130,49 @@ export const api = {
   },
 
   getPasskeys(): Promise<Page<PasskeySummary>> {
-    if (IS_MOCK_MODE) return mockEngine.getPasskeys()
+    if (IS_MOCK_MODE) return loadMockEngine().then((m) => m.getPasskeys())
     return apiRequest<Page<PasskeySummary>>('/auth/passkeys')
   },
 
   deletePasskey(id: string): Promise<Ack> {
-    if (IS_MOCK_MODE) return mockEngine.deletePasskey(id)
+    if (IS_MOCK_MODE) return loadMockEngine().then((m) => m.deletePasskey(id))
     return apiRequest<Ack>(`/auth/passkeys/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     })
   },
 
   getHealth(): Promise<Health> {
-    if (IS_MOCK_MODE) return mockEngine.getHealth()
+    if (IS_MOCK_MODE) return loadMockEngine().then((m) => m.getHealth())
     return apiRequest<Health>('/system/health')
   },
 
   getDashboard(): Promise<Dashboard> {
-    if (IS_MOCK_MODE) return mockEngine.getDashboard()
+    if (IS_MOCK_MODE) return loadMockEngine().then((m) => m.getDashboard())
     return apiRequest<Dashboard>('/dashboard')
   },
 
   getAccounts(limit = 20, offset = 0): Promise<Page<Account>> {
-    if (IS_MOCK_MODE) return mockEngine.getAccounts()
+    if (IS_MOCK_MODE) return loadMockEngine().then((m) => m.getAccounts())
     return apiRequest<Page<Account>>('/accounts', { query: { limit, offset } })
   },
 
   startGoogleOAuth(): Promise<OAuthStartResponse> {
-    if (IS_MOCK_MODE) return mockEngine.startGoogleOAuth()
+    if (IS_MOCK_MODE) return loadMockEngine().then((m) => m.startGoogleOAuth())
     return apiRequest<OAuthStartResponse>('/auth/google/start', { method: 'POST' })
   },
 
   completeGoogleOAuth(body: OAuthExchangeRequest): Promise<Account> {
-    if (IS_MOCK_MODE) return mockEngine.completeGoogleOAuth(body)
+    if (IS_MOCK_MODE) return loadMockEngine().then((m) => m.completeGoogleOAuth(body))
     return apiRequest<Account>('/auth/google/complete', { method: 'POST', body })
   },
 
   logoutAccount(id: string): Promise<Ack> {
-    if (IS_MOCK_MODE) return mockEngine.logoutAccount(id)
+    if (IS_MOCK_MODE) return loadMockEngine().then((m) => m.logoutAccount(id))
     return apiRequest<Ack>(`/accounts/${id}/logout`, { method: 'POST' })
   },
 
   getGpus(accountId?: string): Promise<Page<Hardware>> {
-    if (IS_MOCK_MODE) return mockEngine.getGpus()
+    if (IS_MOCK_MODE) return loadMockEngine().then((m) => m.getGpus())
     return apiRequest<Page<Hardware>>('/gpus', {
       query: { account_id: accountId },
     })
@@ -183,7 +183,7 @@ export const api = {
     limit?: number
     offset?: number
   }): Promise<Page<PluginSchema>> {
-    if (IS_MOCK_MODE) return mockEngine.getPluginSchemas(params?.kind)
+    if (IS_MOCK_MODE) return loadMockEngine().then((m) => m.getPluginSchemas(params?.kind))
     return apiRequest<Page<PluginSchema>>('/plugins/schemas', {
       query: {
         kind: params?.kind,
@@ -194,17 +194,17 @@ export const api = {
   },
 
   getTasks(limit = 20, offset = 0): Promise<Page<Task>> {
-    if (IS_MOCK_MODE) return mockEngine.getTasks()
+    if (IS_MOCK_MODE) return loadMockEngine().then((m) => m.getTasks())
     return apiRequest<Page<Task>>('/scheduler/tasks', { query: { limit, offset } })
   },
 
   getTaskLogs(id: string, limit = 100): Promise<Page<Log>> {
-    if (IS_MOCK_MODE) return mockEngine.getTaskLogs(id)
+    if (IS_MOCK_MODE) return loadMockEngine().then((m) => m.getTaskLogs(id))
     return apiRequest<Page<Log>>(`/scheduler/tasks/${id}/logs`, { query: { limit } })
   },
 
   createTask(body: ScheduleRequest, idempotencyKey?: string): Promise<Task> {
-    if (IS_MOCK_MODE) return mockEngine.createTask(body)
+    if (IS_MOCK_MODE) return loadMockEngine().then((m) => m.createTask(body))
     return apiRequest<Task>('/scheduler/tasks', {
       method: 'POST',
       body,
@@ -217,7 +217,7 @@ export const api = {
    * Never creates a task or reserves a GPU.
    */
   preflightScheduler(body: ScheduleRequest, idempotencyKey?: string): Promise<Preflight> {
-    if (IS_MOCK_MODE) return mockEngine.preflightScheduler(body)
+    if (IS_MOCK_MODE) return loadMockEngine().then((m) => m.preflightScheduler(body))
     return apiRequest<Preflight>('/scheduler/preflight', {
       method: 'POST',
       body,
@@ -226,109 +226,109 @@ export const api = {
   },
 
   getTaskAttempts(id: string, limit = 20, offset = 0): Promise<Page<AttemptRecord>> {
-    if (IS_MOCK_MODE) return mockEngine.getTaskAttempts(id, limit, offset)
+    if (IS_MOCK_MODE) return loadMockEngine().then((m) => m.getTaskAttempts(id, limit, offset))
     return apiRequest<Page<AttemptRecord>>(`/scheduler/tasks/${id}/attempts`, {
       query: { limit, offset },
     })
   },
 
   pauseTask(id: string): Promise<Task> {
-    if (IS_MOCK_MODE) return mockEngine.pauseTask(id)
+    if (IS_MOCK_MODE) return loadMockEngine().then((m) => m.pauseTask(id))
     return apiRequest<Task>(`/scheduler/tasks/${id}/pause`, { method: 'POST' })
   },
 
   resumeTask(id: string): Promise<Task> {
-    if (IS_MOCK_MODE) return mockEngine.resumeTask(id)
+    if (IS_MOCK_MODE) return loadMockEngine().then((m) => m.resumeTask(id))
     return apiRequest<Task>(`/scheduler/tasks/${id}/resume`, { method: 'POST' })
   },
 
   cancelTask(id: string): Promise<Task> {
-    if (IS_MOCK_MODE) return mockEngine.cancelTask(id)
+    if (IS_MOCK_MODE) return loadMockEngine().then((m) => m.cancelTask(id))
     return apiRequest<Task>(`/scheduler/tasks/${id}/cancel`, { method: 'POST' })
   },
 
   getSessions(limit = 20, offset = 0): Promise<Page<Session>> {
-    if (IS_MOCK_MODE) return mockEngine.getSessions()
+    if (IS_MOCK_MODE) return loadMockEngine().then((m) => m.getSessions())
     return apiRequest<Page<Session>>('/sessions', { query: { limit, offset } })
   },
 
   getSessionMetrics(id: string): Promise<Metrics> {
-    if (IS_MOCK_MODE) return mockEngine.getSessionMetrics(id)
+    if (IS_MOCK_MODE) return loadMockEngine().then((m) => m.getSessionMetrics(id))
     return apiRequest<Metrics>(`/sessions/${id}/metrics`)
   },
 
   getSessionLogs(id: string, limit = 100): Promise<Page<Log>> {
-    if (IS_MOCK_MODE) return mockEngine.getSessionLogs(id)
+    if (IS_MOCK_MODE) return loadMockEngine().then((m) => m.getSessionLogs(id))
     return apiRequest<Page<Log>>(`/sessions/${id}/logs`, { query: { limit } })
   },
 
   claimSession(id: string): Promise<Session> {
-    if (IS_MOCK_MODE) return mockEngine.claimSession(id)
+    if (IS_MOCK_MODE) return loadMockEngine().then((m) => m.claimSession(id))
     return apiRequest<Session>(`/sessions/${id}/claim`, { method: 'POST' })
   },
 
   extendSession(id: string, body: ExtendRequest): Promise<Session> {
-    if (IS_MOCK_MODE) return mockEngine.extendSession(id, body)
+    if (IS_MOCK_MODE) return loadMockEngine().then((m) => m.extendSession(id, body))
     return apiRequest<Session>(`/sessions/${id}/extend`, { method: 'POST', body })
   },
 
   stopSession(id: string): Promise<Session> {
-    if (IS_MOCK_MODE) return mockEngine.stopSession(id)
+    if (IS_MOCK_MODE) return loadMockEngine().then((m) => m.stopSession(id))
     return apiRequest<Session>(`/sessions/${id}/stop`, { method: 'POST' })
   },
 
   getTemplates(limit = 50, offset = 0): Promise<Page<Template>> {
-    if (IS_MOCK_MODE) return mockEngine.getTemplates()
+    if (IS_MOCK_MODE) return loadMockEngine().then((m) => m.getTemplates())
     return apiRequest<Page<Template>>('/templates', { query: { limit, offset } })
   },
 
   createTemplate(body: TemplateInput): Promise<Template> {
-    if (IS_MOCK_MODE) return mockEngine.createTemplate(body)
+    if (IS_MOCK_MODE) return loadMockEngine().then((m) => m.createTemplate(body))
     return apiRequest<Template>('/templates', { method: 'POST', body })
   },
 
   updateTemplate(id: string, body: TemplateInput): Promise<Template> {
-    if (IS_MOCK_MODE) return mockEngine.updateTemplate(id, body)
+    if (IS_MOCK_MODE) return loadMockEngine().then((m) => m.updateTemplate(id, body))
     return apiRequest<Template>(`/templates/${id}`, { method: 'PUT', body })
   },
 
   deleteTemplate(id: string): Promise<Ack> {
-    if (IS_MOCK_MODE) return mockEngine.deleteTemplate(id)
+    if (IS_MOCK_MODE) return loadMockEngine().then((m) => m.deleteTemplate(id))
     return apiRequest<Ack>(`/templates/${id}`, { method: 'DELETE' })
   },
 
   copyTemplate(id: string): Promise<Template> {
-    if (IS_MOCK_MODE) return mockEngine.copyTemplate(id)
+    if (IS_MOCK_MODE) return loadMockEngine().then((m) => m.copyTemplate(id))
     return apiRequest<Template>(`/templates/${id}/copy`, { method: 'POST' })
   },
 
   setDefaultTemplate(id: string): Promise<Template> {
-    if (IS_MOCK_MODE) return mockEngine.setDefaultTemplate(id)
+    if (IS_MOCK_MODE) return loadMockEngine().then((m) => m.setDefaultTemplate(id))
     return apiRequest<Template>(`/templates/${id}/default`, { method: 'POST' })
   },
 
   exportTemplate(id: string): Promise<TemplateInput> {
-    if (IS_MOCK_MODE) return mockEngine.exportTemplate(id)
+    if (IS_MOCK_MODE) return loadMockEngine().then((m) => m.exportTemplate(id))
     return apiRequest<TemplateInput>(`/templates/${id}/export`)
   },
 
   importTemplate(body: TemplateInput): Promise<Template> {
-    if (IS_MOCK_MODE) return mockEngine.importTemplate(body)
+    if (IS_MOCK_MODE) return loadMockEngine().then((m) => m.importTemplate(body))
     return apiRequest<Template>('/templates/import', { method: 'POST', body })
   },
 
   getTemplatePlan(id: string): Promise<DeploymentPlan> {
-    if (IS_MOCK_MODE) return mockEngine.getTemplatePlan(id)
+    if (IS_MOCK_MODE) return loadMockEngine().then((m) => m.getTemplatePlan(id))
     return apiRequest<DeploymentPlan>(`/templates/${id}/plan`)
   },
 
   getDeployments(limit = 20, offset = 0): Promise<Page<Deployment>> {
-    if (IS_MOCK_MODE) return mockEngine.getDeployments()
+    if (IS_MOCK_MODE) return loadMockEngine().then((m) => m.getDeployments())
     return apiRequest<Page<Deployment>>('/deployments', { query: { limit, offset } })
   },
 
   async getLastDeployment(): Promise<Deployment | null> {
-    if (IS_MOCK_MODE) return mockEngine.getLastDeployment()
+    if (IS_MOCK_MODE) return (await loadMockEngine()).getLastDeployment()
     try {
       return await apiRequest<Deployment>('/deployments/last')
     } catch (err) {
@@ -340,17 +340,17 @@ export const api = {
   },
 
   getDeploymentLogs(id: string, limit = 100): Promise<Page<Log>> {
-    if (IS_MOCK_MODE) return mockEngine.getDeploymentLogs(id)
+    if (IS_MOCK_MODE) return loadMockEngine().then((m) => m.getDeploymentLogs(id))
     return apiRequest<Page<Log>>(`/deployments/${id}/logs`, { query: { limit } })
   },
 
   createDeployment(body: DeployRequest): Promise<Deployment> {
-    if (IS_MOCK_MODE) return mockEngine.createDeployment(body)
+    if (IS_MOCK_MODE) return loadMockEngine().then((m) => m.createDeployment(body))
     return apiRequest<Deployment>('/deployments', { method: 'POST', body })
   },
 
   redeploy(id: string): Promise<Deployment> {
-    if (IS_MOCK_MODE) return mockEngine.redeploy(id)
+    if (IS_MOCK_MODE) return loadMockEngine().then((m) => m.redeploy(id))
     return apiRequest<Deployment>(`/deployments/${id}/redeploy`, { method: 'POST' })
   },
 
@@ -358,7 +358,7 @@ export const api = {
    * Explicitly triggered ONLY by operator action. No request body; requires Idempotency-Key.
    */
   cancelDeployment(id: string, idempotencyKey?: string): Promise<Deployment> {
-    if (IS_MOCK_MODE) return mockEngine.cancelDeployment(id)
+    if (IS_MOCK_MODE) return loadMockEngine().then((m) => m.cancelDeployment(id))
     return apiRequest<Deployment>(`/deployments/${id}/cancel`, {
       method: 'POST',
       idempotencyKey,
@@ -373,7 +373,7 @@ export const api = {
     gpu?: Gpu
     status?: string
   }): Promise<Page<HistoryItem>> {
-    if (IS_MOCK_MODE) return mockEngine.getHistory(params)
+    if (IS_MOCK_MODE) return loadMockEngine().then((m) => m.getHistory(params))
     return apiRequest<Page<HistoryItem>>('/history', { query: params })
   },
 
@@ -387,17 +387,18 @@ export const api = {
     timezone?: string
     gpu?: Gpu
   }): Promise<Page<Bucket>> {
-    if (IS_MOCK_MODE) return mockEngine.getAnalytics(params.group_by, params.gpu)
+    if (IS_MOCK_MODE)
+      return loadMockEngine().then((m) => m.getAnalytics(params.group_by, params.gpu))
     return apiRequest<Page<Bucket>>('/analytics', { query: params })
   },
 
   getTelegram(): Promise<Telegram> {
-    if (IS_MOCK_MODE) return mockEngine.getTelegram()
+    if (IS_MOCK_MODE) return loadMockEngine().then((m) => m.getTelegram())
     return apiRequest<Telegram>('/telegram')
   },
 
   updateTelegram(body: ToggleRequest): Promise<Telegram> {
-    if (IS_MOCK_MODE) return mockEngine.updateTelegram(body)
+    if (IS_MOCK_MODE) return loadMockEngine().then((m) => m.updateTelegram(body))
     return apiRequest<Telegram>('/telegram', { method: 'PUT', body })
   },
 
@@ -406,7 +407,7 @@ export const api = {
    * Sends no request body and attaches a fresh Idempotency-Key.
    */
   testTelegram(idempotencyKey?: string): Promise<Ack> {
-    if (IS_MOCK_MODE) return mockEngine.testTelegram()
+    if (IS_MOCK_MODE) return loadMockEngine().then((m) => m.testTelegram())
     return apiRequest<Ack>('/telegram/test', {
       method: 'POST',
       idempotencyKey,
@@ -414,12 +415,12 @@ export const api = {
   },
 
   getSettings(): Promise<Settings> {
-    if (IS_MOCK_MODE) return mockEngine.getSettings()
+    if (IS_MOCK_MODE) return loadMockEngine().then((m) => m.getSettings())
     return apiRequest<Settings>('/settings')
   },
 
   updateSettings(body: Settings): Promise<Settings> {
-    if (IS_MOCK_MODE) return mockEngine.updateSettings(body)
+    if (IS_MOCK_MODE) return loadMockEngine().then((m) => m.updateSettings(body))
     return apiRequest<Settings>('/settings', { method: 'PUT', body })
   },
 }
