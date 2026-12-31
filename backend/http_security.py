@@ -36,20 +36,64 @@ async def unsupported(request: Request) -> JSONResponse:
     return failure(request, 501, "unsupported")
 
 
+def _handle_problem(request: Request, exc: Problem) -> JSONResponse:
+    delay = None
+    if exc.status == 429:
+        from colab_attempt import retry_seconds
+
+        delay = retry_seconds(exc.retry_after)
+        if delay is None:
+            delay = 60
+    response = failure(request, exc.status, exc.code, delay)
+    if delay is not None:
+        response.headers["Retry-After"] = str(delay)
+    return response
+
+
+def _is_cross_site_mutation(
+    request: Request, *, bearer_ok: bool, allowed_origin: str | None
+) -> bool:
+    if request.method in {"GET", "HEAD"} or bearer_ok:
+        return False
+    origin = request.headers.get("origin")
+    return (origin is not None and origin != allowed_origin) or (
+        request.headers.get("sec-fetch-site") == "cross-site"
+    )
+
+
+def _missing_idempotency_key(request: Request, *, is_public: bool) -> bool:
+    return (
+        request.method not in {"GET", "HEAD"}
+        and not is_public
+        and not request.url.path.startswith("/api/v1/auth/passkey")
+        and not 16 <= len(request.headers.get("idempotency-key", "")) <= 128
+    )
+
+
+def _reject_request(request: Request, *, secret: str, auth_svc) -> JSONResponse | None:
+    is_public = request.url.path in PUBLIC_AUTH_PATHS
+    bearer_ok = compare_digest(
+        request.headers.get("authorization", "").encode(),
+        f"Bearer {secret}".encode(),
+    )
+    cookie_ok = auth_svc.verify_cookie(request.cookies.get(COOKIE_NAME))
+    if _is_cross_site_mutation(
+        request, bearer_ok=bearer_ok, allowed_origin=auth_svc.origin
+    ):
+        return failure(request, 403, "forbidden")
+    if not is_public and not (bearer_ok or cookie_ok):
+        response = failure(request, 401, "unauthorized")
+        response.headers["WWW-Authenticate"] = "Bearer"
+        return response
+    if _missing_idempotency_key(request, is_public=is_public):
+        return failure(request, 400, "invalid_request")
+    return None
+
+
 def register(app: FastAPI, *, secret: str, auth_svc) -> None:
     @app.exception_handler(Problem)
     async def problem(request: Request, exc: Problem):
-        delay = None
-        if exc.status == 429:
-            from colab_attempt import retry_seconds
-
-            delay = retry_seconds(exc.retry_after)
-            if delay is None:
-                delay = 60
-        response = failure(request, exc.status, exc.code, delay)
-        if delay is not None:
-            response.headers["Retry-After"] = str(delay)
-        return response
+        return _handle_problem(request, exc)
 
     @app.exception_handler(RequestValidationError)
     async def invalid(request: Request, _exc: RequestValidationError):
@@ -66,33 +110,8 @@ def register(app: FastAPI, *, secret: str, auth_svc) -> None:
     @app.middleware("http")
     async def secure(request: Request, call_next):
         request.state.request_id = uuid4().hex
-        is_public = request.url.path in PUBLIC_AUTH_PATHS
-        bearer_ok = compare_digest(
-            request.headers.get("authorization", "").encode(),
-            f"Bearer {secret}".encode(),
-        )
-        cookie_ok = auth_svc.verify_cookie(request.cookies.get(COOKIE_NAME))
-        origin = request.headers.get("origin")
-        if (
-            request.method not in {"GET", "HEAD"}
-            and not bearer_ok
-            and (
-                (origin is not None and origin != auth_svc.origin)
-                or request.headers.get("sec-fetch-site") == "cross-site"
-            )
-        ):
-            response = failure(request, 403, "forbidden")
-        elif not is_public and not (bearer_ok or cookie_ok):
-            response = failure(request, 401, "unauthorized")
-            response.headers["WWW-Authenticate"] = "Bearer"
-        elif (
-            request.method not in {"GET", "HEAD"}
-            and not is_public
-            and not request.url.path.startswith("/api/v1/auth/passkey")
-            and not 16 <= len(request.headers.get("idempotency-key", "")) <= 128
-        ):
-            response = failure(request, 400, "invalid_request")
-        else:
+        response = _reject_request(request, secret=secret, auth_svc=auth_svc)
+        if response is None:
             try:
                 response = await call_next(request)
             except Exception:  # noqa: BLE001 - never expose provider errors to clients

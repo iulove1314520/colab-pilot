@@ -6,7 +6,7 @@
     "colab_exec.py": 384,
     "colab_hardware.py": 303,
     "colab_lease.py": 351,
-    "contract.py": 427,
+    "contract.py": 395,
     "google_access.py": 420,
     "models.py": 408,
     "runtime.py": 369,
@@ -16,12 +16,5 @@
     "web_auth.py": 315
   },
   "default_max_function_lines": 80,
-  "max_function_lines": {
-    "api_common.py:mount_readonly": 102,
-    "app_routes.py:router": 119,
-    "contract.py:route": 220,
-    "google_access.py:router": 84,
-    "main.py:create_app": 99,
-    "templates.py:mount": 153
-  }
+  "max_function_lines": {}
 }

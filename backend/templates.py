@@ -19,22 +19,58 @@ from plugin_schemas import validate_form
 from storage import Problem, now
 
 
-def mount(api, db, page_type, *, allow_deploy=True, deploy_handlers=None):
-    def save(store, data, id=None):
-        validate_form(data)
-        old = store.get(Template, id) if id else None
-        task = store.active(Task)
-        if old and task and task.template_id == id:
-            raise Problem()
-        item = Template(
-            **data.model_dump(),
-            id=id or uuid4().hex,
-            is_default=bool(old and old.is_default),
-            updated_at=now(),
-        )
-        store.emit("template.updated", item.id)
-        return store.save(item)
+def _save_template(store, data, id=None):
+    validate_form(data)
+    old = store.get(Template, id) if id else None
+    task = store.active(Task)
+    if old and task and task.template_id == id:
+        raise Problem()
+    item = Template(
+        **data.model_dump(),
+        id=id or uuid4().hex,
+        is_default=bool(old and old.is_default),
+        updated_at=now(),
+    )
+    store.emit("template.updated", item.id)
+    return store.save(item)
 
+
+def _duplicate_template(store, id: str):
+    data = deployments.configuration(store.get(Template, id))
+    data.name = data.name[:93] + " (copy)"
+    return _save_template(store, data)
+
+
+def _set_default_template(store, id: str):
+    item = store.get(Template, id)
+    for other in store.all(Template):
+        if other.is_default:
+            other.is_default = False
+            store.save(other)
+    item.is_default = True
+    item.updated_at = now()
+    store.emit("template.updated", id)
+    return store.save(item)
+
+
+def _remove_template(store, id: str):
+    store.get(Template, id)
+    task = store.active(Task)
+    if task and task.template_id == id:
+        raise Problem()
+    store.delete(Template, id)
+    store.emit("template.updated", id)
+    return Ack(id=id, ok=True)
+
+
+def _redeploy_local(store, id: str):
+    item = store.get(Deployment, id)
+    return deployments.deploy(
+        store, item.session_id, item.template_id, item.configuration
+    )
+
+
+def _mount_template_queries(api, db, page_type, *, allow_deploy):
     @api.get("/templates")
     def templates(page: page_type, kind: Kind | None = None):
         with db.transaction() as store:
@@ -55,52 +91,41 @@ def mount(api, db, page_type, *, allow_deploy=True, deploy_handlers=None):
         def plan(id: str):
             return preview(deployments.configuration(template(id)))
 
+
+def _mount_template_mutations(api, db):
     @api.post("/templates")
     @api.post("/templates/import")
     def create(request: Request, data: TemplateInput):
-        return db.mutate(command_context(request), data, lambda s: save(s, data))
+        return db.mutate(
+            command_context(request), data, lambda s: _save_template(s, data)
+        )
 
     @api.put("/templates/{id}")
     def update(request: Request, id: str, data: TemplateInput):
-        return db.mutate(command_context(request), data, lambda s: save(s, data, id))
+        return db.mutate(
+            command_context(request), data, lambda s: _save_template(s, data, id)
+        )
 
     @api.post("/templates/{id}/copy")
     def copy(request: Request, id: str):
-        def duplicate(store):
-            data = deployments.configuration(store.get(Template, id))
-            data.name = data.name[:93] + " (copy)"
-            return save(store, data)
-
-        return db.mutate(command_context(request), None, duplicate)
+        return db.mutate(
+            command_context(request), None, lambda s: _duplicate_template(s, id)
+        )
 
     @api.post("/templates/{id}/default")
     def default(request: Request, id: str):
-        def change(store):
-            item = store.get(Template, id)
-            for other in store.all(Template):
-                if other.is_default:
-                    other.is_default = False
-                    store.save(other)
-            item.is_default = True
-            item.updated_at = now()
-            store.emit("template.updated", id)
-            return store.save(item)
-
-        return db.mutate(command_context(request), None, change)
+        return db.mutate(
+            command_context(request), None, lambda s: _set_default_template(s, id)
+        )
 
     @api.delete("/templates/{id}")
     def delete(request: Request, id: str):
-        def remove(store):
-            store.get(Template, id)
-            task = store.active(Task)
-            if task and task.template_id == id:
-                raise Problem()
-            store.delete(Template, id)
-            store.emit("template.updated", id)
-            return Ack(id=id, ok=True)
+        return db.mutate(
+            command_context(request), None, lambda s: _remove_template(s, id)
+        )
 
-        return db.mutate(command_context(request), None, remove)
 
+def _mount_deployment_queries(api, db, page_type):
     @api.get("/deployments")
     def list_deployments(
         page: page_type,
@@ -130,45 +155,50 @@ def mount(api, db, page_type, *, allow_deploy=True, deploy_handlers=None):
         with db.transaction() as store:
             return store.get(Deployment, id)
 
+
+def _mount_deployment_mutations(api, db, deploy_handlers):
+    if deploy_handlers:
+        start_fn, cancel_fn, redeploy_fn = deploy_handlers
+
+        @api.post("/deployments")
+        def start(request: Request, data: Deploy):
+            return start_fn(command_context(request), data)
+
+        @api.post("/deployments/{id}/cancel")
+        def cancel(request: Request, id: str):
+            return cancel_fn(command_context(request), id)
+
+        @api.post("/deployments/{id}/redeploy")
+        def redeploy(request: Request, id: str):
+            return redeploy_fn(command_context(request), id)
+        return
+
+    @api.post("/deployments")
+    def start_local(request: Request, data: Deploy):
+        return db.mutate(
+            command_context(request),
+            data,
+            lambda s: deployments.deploy(s, data.session_id, data.template_id),
+        )
+
+    @api.post("/deployments/{id}/cancel")
+    def cancel_local(request: Request, id: str):
+        return db.mutate(
+            command_context(request),
+            None,
+            lambda store: deployments.cancel(store, store.get(Deployment, id)),
+        )
+
+    @api.post("/deployments/{id}/redeploy")
+    def redeploy_local(request: Request, id: str):
+        return db.mutate(
+            command_context(request), None, lambda store: _redeploy_local(store, id)
+        )
+
+
+def mount(api, db, page_type, *, allow_deploy=True, deploy_handlers=None):
+    _mount_template_queries(api, db, page_type, allow_deploy=allow_deploy)
+    _mount_template_mutations(api, db)
+    _mount_deployment_queries(api, db, page_type)
     if allow_deploy:
-        if deploy_handlers:
-            start_fn, cancel_fn, redeploy_fn = deploy_handlers
-
-            @api.post("/deployments")
-            def start(request: Request, data: Deploy):
-                return start_fn(command_context(request), data)
-
-            @api.post("/deployments/{id}/cancel")
-            def cancel(request: Request, id: str):
-                return cancel_fn(command_context(request), id)
-
-            @api.post("/deployments/{id}/redeploy")
-            def redeploy(request: Request, id: str):
-                return redeploy_fn(command_context(request), id)
-        else:
-
-            @api.post("/deployments")
-            def start(request: Request, data: Deploy):
-                return db.mutate(
-                    command_context(request),
-                    data,
-                    lambda s: deployments.deploy(s, data.session_id, data.template_id),
-                )
-
-            @api.post("/deployments/{id}/cancel")
-            def cancel(request: Request, id: str):
-                return db.mutate(
-                    command_context(request),
-                    None,
-                    lambda store: deployments.cancel(store, store.get(Deployment, id)),
-                )
-
-            @api.post("/deployments/{id}/redeploy")
-            def redeploy(request: Request, id: str):
-                def repeat(store):
-                    item = store.get(Deployment, id)
-                    return deployments.deploy(
-                        store, item.session_id, item.template_id, item.configuration
-                    )
-
-                return db.mutate(command_context(request), None, repeat)
+        _mount_deployment_mutations(api, db, deploy_handlers)

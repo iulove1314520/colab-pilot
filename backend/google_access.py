@@ -334,6 +334,31 @@ class GoogleAccess:
             return account, sessions
 
 
+def _list_hardware(allow_allocate: bool):
+    return [
+        Hardware(
+            gpu=g,
+            selectable=allow_allocate,
+            vram_options_mib=[],
+            rate=runtime_common.unavailable_rate(),
+        )
+        for g in Gpu
+    ]
+
+
+def _merged_sessions(access):
+    _, remote = access.read()
+    with access.db.transaction() as store:
+        local = {s.id: s for s in store.all(Session)}
+    by_id = {s.id: s for s in remote}
+    merged = [
+        item if item.status != "released" or sid not in by_id else by_id[sid]
+        for sid, item in local.items()
+    ]
+    merged.extend(item for sid, item in by_id.items() if sid not in local)
+    return merged
+
+
 def router(access):
     api = APIRouter(prefix="/api/v1")
 
@@ -350,40 +375,15 @@ def router(access):
         return access.logout(command_context(request), id)
 
     def read_account():
-        account, _ = access.read()
-        return account
-
-    def list_hardware():
-        return [
-            Hardware(
-                gpu=g,
-                selectable=access.allow_allocate,
-                vram_options_mib=[],
-                rate=runtime_common.unavailable_rate(),
-            )
-            for g in Gpu
-        ]
+        return access.read()[0]
 
     def merged_sessions():
-        _, remote = access.read()
-        with access.db.transaction() as store:
-            local = {s.id: s for s in store.all(Session)}
-        by_id = {s.id: s for s in remote}
-        merged = []
-        for sid, item in local.items():
-            if item.status != "released" or sid not in by_id:
-                merged.append(item)
-            else:
-                merged.append(by_id[sid])
-        for sid, item in by_id.items():
-            if sid not in local:
-                merged.append(item)
-        return merged
+        return _merged_sessions(access)
 
     mount_provider_queries(
         api,
         get_account=read_account,
-        list_hardware=list_hardware,
+        list_hardware=lambda: _list_hardware(access.allow_allocate),
         preflight=access.runtime.preflight,
     )
     mount_session_queries(

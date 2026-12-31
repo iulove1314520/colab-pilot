@@ -26,28 +26,47 @@ def ref(t):
     return ref(t.__name__)
 
 
-def sample(s):
+_FORMAT_SAMPLES = {
+    "date-time": "2026-01-01T00:00:00Z",
+    "uri": "https://example.invalid/authorize",
+}
+_PRIMITIVE_SAMPLES = {"integer": 1, "number": 1, "boolean": False, "string": "demo"}
+_ERROR_STATUSES = [
+    (400, "invalid_request"), (401, "unauthorized"), (403, "forbidden"),
+    (404, "not_found"), (409, "conflict"), (422, "invalid_request"),
+    (429, "rate_limited"), (500, "internal_error"), (501, "unsupported"),
+    (503, "provider_unavailable"),
+]
+_AUTOSCHEDULE_BASE = {
+    "start_time": "02:00", "end_time": "08:00", "weekdays": [1, 2, 3, 4, 5, 6, 7],
+    "policy": None, "template_id": None,
+}
+
+
+def _sample_ref_or_union(s):
     if s.get("$ref") == "#/components/schemas/Rate":
         return {"source": "unavailable", "cu_per_hour": None, "observed_at": None}
-    if "default" in s:
-        return s["default"]
     if "$ref" in s:
         return sample(schemas[s["$ref"].split("/")[-1]])
-    if "anyOf" in s:
-        return None if {"type": "null"} in s["anyOf"] else sample(s["anyOf"][0])
+    return None if {"type": "null"} in s["anyOf"] else sample(s["anyOf"][0])
+
+
+def sample(s):
+    if "default" in s:
+        return s["default"]
+    if "$ref" in s or "anyOf" in s:
+        return _sample_ref_or_union(s)
     if "const" in s:
         return s["const"]
     if "enum" in s:
         return s["enum"][0]
-    if s.get("format") == "date-time":
-        return "2026-01-01T00:00:00Z"
-    if s.get("format") == "uri":
-        return "https://example.invalid/authorize"
+    if s.get("format") in _FORMAT_SAMPLES:
+        return _FORMAT_SAMPLES[s["format"]]
     if s["type"] == "object":
         return {k: sample(v) for k, v in s.get("properties", {}).items()}
     if s["type"] == "array":
         return [sample(s["items"])]
-    return {"integer": 1, "number": 1, "boolean": False, "string": "demo"}[s["type"]]
+    return _PRIMITIVE_SAMPLES[s["type"]]
 
 
 def media(s, value):
@@ -58,225 +77,174 @@ def param(name, s, where="query"):
     return {"name": name, "in": where, "required": where != "query", "schema": s}
 
 
-def route(method, path, out, body=None, page=False, filters=None):
-    method = method.lower()
-    op = (
-        method
-        + "_"
-        + path.replace("/{id}", "_by_id").replace("/", "_").replace("-", "_")
-    )
+def _page_schema(out, response):
+    name = out.__name__ + "Page"
+    schemas[name] = {
+        "type": "object",
+        "required": ["items", "total"],
+        "properties": {
+            "items": {"type": "array", "items": response},
+            "total": {"type": "integer", "minimum": 0},
+        },
+    }
+    return ref(name)
+
+
+def _route_params(method, path, page, filters):
     params = []
     if "{id}" in path:
         params.append(param("id", {"type": "string", "minLength": 1}, "path"))
     if method != "get" and not path.startswith(("auth/session", "auth/passkey")):
-        params.append(
-            param(
-                "Idempotency-Key",
-                {"type": "string", "minLength": 16, "maxLength": 128},
-                "header",
-            )
-        )
-    response = ref(out)
+        params.append(param("Idempotency-Key", {"type": "string", "minLength": 16, "maxLength": 128}, "header"))
     if page:
-        params.extend(
-            [
-                param(
-                    "limit",
-                    {
-                        "type": "integer",
-                        "minimum": 1,
-                        "maximum": 168 if path == "analytics" else 100,
-                        "default": 20,
-                    },
-                ),
-                param("offset", {"type": "integer", "minimum": 0, "default": 0}),
-            ]
-        )
-        name = out.__name__ + "Page"
-        schemas[name] = {
-            "type": "object",
-            "required": ["items", "total"],
-            "properties": {
-                "items": {"type": "array", "items": response},
-                "total": {"type": "integer", "minimum": 0},
-            },
-        }
-        response = ref(name)
+        params.extend([
+            param("limit", {"type": "integer", "minimum": 1, "maximum": 168 if path == "analytics" else 100, "default": 20}),
+            param("offset", {"type": "integer", "minimum": 0, "default": 0}),
+        ])
     for key, value in (filters or {}).items():
         params.append(param(key, value if isinstance(value, dict) else ref(value)))
-    example = sample(response)
-    if out == m.Task and not page:
-        example.update(
-            attempts=0,
-            deadline="2026-01-01T02:00:00Z",
-            status={"pause": "paused", "cancel": "cancelled"}.get(
-                path.split("/")[-1], "queued"
-            ),
-        )
-    if out == m.Preflight:
-        example.update(
-            provider="mock",
-            account_id="mock",
-            allowed=True,
-            balance_cu=1000,
-            reserve_cu=50,
-            budget_cu=30,
-            run_minutes=120,
-            claim_minutes=15,
-            blockers=[],
-            candidates=[
-                {
-                    "gpu": c.gpu.value,
-                    "min_vram_mib": c.min_vram_mib,
-                    "rate": {
-                        "source": "estimated",
-                        "cu_per_hour": 10,
-                        "observed_at": example["checked_at"],
-                    },
-                    "affordable_seconds": 10800,
-                    "projected_cu": 20,
-                    "blockers": [],
-                }
-                for c in m.Policy().priority
-            ],
-        )
-    if out == m.Health:
-        example["version"] = VERSION
-    if out == m.Session and not page:
-        example.update(
-            status={"claim": "active", "stop": "releasing", "extend": "active"}.get(
-                path.split("/")[-1], "verifying"
-            )
-        )
-    if out == m.Dashboard:
-        example["health"]["version"] = VERSION
-    if page:
-        example = {"items": [], "total": 0}
-    if out == m.Bucket:
-        example = {
-            "total": 168,
-            "items": [
-                {
-                    "key": "1-14",
-                    "requests": 4,
-                    "successes": 3,
-                    "success_ratio": 0.75,
-                    "average_wait_seconds": 75,
-                    "runtime_seconds": 360,
-                    "estimated_cu": 1,
-                    "measured_cu": None,
-                }
-            ],
-        }
-    if out == m.PluginSchema:
-        items = [item.model_dump(mode="json") for item in catalog("mock")]
-        example = {"items": items, "total": len(items)}
-    if out == m.DeploymentPlan:
-        example = m.DeploymentPlan(
-            kind="llama_cpp",
-            deployable=True,
-            required_files=["/content/models/demo.gguf"],
-            services=["127.0.0.1:8080"],
-            skipped_stages=["download_model"],
-            blockers=[],
-        ).model_dump(mode="json")
-    if out == m.Telegram:
-        example["events"] = m.notifications()
-    if out == m.AutoSchedule:
-        example.update(
-            enabled=method == "put",
-            timezone="Asia/Taipei" if method == "put" else "UTC",
-            start_time="02:00",
-            end_time="08:00",
-            weekdays=[1, 2, 3, 4, 5, 6, 7],
-            policy=None,
-            template_id=None,
-            active_now=False,
-            current_window_start=None,
-            current_window_end=None,
-            next_window_start=None,
-            next_window_end=None,
-            last_window_key=None,
-            last_triggered_at=None,
-            last_task_id=None,
-            last_checked_at=None,
-            last_outcome=None,
-            last_error=None,
-            updated_at="2026-01-01T00:00:00Z" if method == "put" else None,
-        )
-    if out == m.Deployment and not page:
-        example["stages"] = [
-            {"name": name.value, "status": "pending"} for name in m.StageName
-        ]
+    return params
+
+
+def _preflight_example(example, _method, _path):
+    example.update(
+        provider="mock", account_id="mock", allowed=True, balance_cu=1000,
+        reserve_cu=50, budget_cu=30, run_minutes=120, claim_minutes=15, blockers=[],
+        candidates=[
+            {
+                "gpu": c.gpu.value, "min_vram_mib": c.min_vram_mib,
+                "rate": {"source": "estimated", "cu_per_hour": 10, "observed_at": example["checked_at"]},
+                "affordable_seconds": 10800, "projected_cu": 20, "blockers": [],
+            }
+            for c in m.Policy().priority
+        ],
+    )
+    return example
+
+
+def _autoschedule_example(example, method, _path):
+    example.update(
+        **_AUTOSCHEDULE_BASE,
+        enabled=method == "put", timezone="Asia/Taipei" if method == "put" else "UTC",
+        active_now=False, current_window_start=None, current_window_end=None,
+        next_window_start=None, next_window_end=None, last_window_key=None,
+        last_triggered_at=None, last_task_id=None, last_checked_at=None,
+        last_outcome=None, last_error=None,
+        updated_at="2026-01-01T00:00:00Z" if method == "put" else None,
+    )
+    return example
+
+
+def _deployment_example(example, _method, path):
+    example["stages"] = [{"name": name.value, "status": "pending"} for name in m.StageName]
     if path == "deployments/{id}/cancel":
         example["status"] = "cancelled"
         example["finished_at"] = example["created_at"]
         for stage in example["stages"]:
             stage["status"] = "cancelled"
-    headers = {"X-Request-ID": {"schema": {"type": "string"}}}
-    responses = {
-        "200": {
-            "description": "Snapshot after acceptance",
-            "headers": headers,
-            "content": media(response, example),
-        }
-    }
-    for status, code in [
-        (400, "invalid_request"),
-        (401, "unauthorized"),
-        (403, "forbidden"),
-        (404, "not_found"),
-        (409, "conflict"),
-        (422, "invalid_request"),
-        (429, "rate_limited"),
-        (500, "internal_error"),
-        (501, "unsupported"),
-        (503, "provider_unavailable"),
-    ]:
-        responses[str(status)] = {"$ref": "#/components/responses/" + str(status)}
-        errors[str(status)] = {
+    return example
+
+
+def _task_example(example, _method, path):
+    example.update(
+        attempts=0, deadline="2026-01-01T02:00:00Z",
+        status={"pause": "paused", "cancel": "cancelled"}.get(path.split("/")[-1], "queued"),
+    )
+    return example
+
+
+def _session_example(example, _method, path):
+    example.update(
+        status={"claim": "active", "stop": "releasing", "extend": "active"}.get(path.split("/")[-1], "verifying")
+    )
+    return example
+
+
+def _deployment_plan_example(_example, _method, _path):
+    return m.DeploymentPlan(
+        kind="llama_cpp", deployable=True, required_files=["/content/models/demo.gguf"],
+        services=["127.0.0.1:8080"], skipped_stages=["download_model"], blockers=[],
+    ).model_dump(mode="json")
+
+
+_ITEM_EXAMPLES = {
+    m.Task: _task_example,
+    m.Preflight: _preflight_example,
+    m.Health: lambda ex, _m, _p: {**ex, "version": VERSION},
+    m.Session: _session_example,
+    m.Dashboard: lambda ex, _m, _p: {**ex, "health": {**ex["health"], "version": VERSION}},
+    m.DeploymentPlan: _deployment_plan_example,
+    m.Telegram: lambda ex, _m, _p: {**ex, "events": m.notifications()},
+    m.AutoSchedule: _autoschedule_example,
+    m.Deployment: _deployment_example,
+}
+
+
+def _response_example(out, method, path, page, response):
+    if page:
+        if out == m.Bucket:
+            return {
+                "total": 168,
+                "items": [{
+                    "key": "1-14", "requests": 4, "successes": 3, "success_ratio": 0.75,
+                    "average_wait_seconds": 75, "runtime_seconds": 360, "estimated_cu": 1, "measured_cu": None,
+                }],
+            }
+        if out == m.PluginSchema:
+            items = [item.model_dump(mode="json") for item in catalog("mock")]
+            return {"items": items, "total": len(items)}
+        return {"items": [], "total": 0}
+    example = sample(response)
+    builder = _ITEM_EXAMPLES.get(out)
+    return builder(example, method, path) if builder else example
+
+
+def _error_responses(headers):
+    responses = {}
+    for status, code in _ERROR_STATUSES:
+        key = str(status)
+        responses[key] = {"$ref": "#/components/responses/" + key}
+        errors[key] = {
             "description": code,
             "headers": {
                 **headers,
-                **(
-                    {"Retry-After": {"schema": {"type": "string"}}}
-                    if status == 429
-                    else {}
-                ),
+                **({"Retry-After": {"schema": {"type": "string"}}} if status == 429 else {}),
             },
-            "content": media(
-                ref(m.Error), {"code": code, "request_id": "req_demo", "message": code}
-            ),
+            "content": media(ref(m.Error), {"code": code, "request_id": "req_demo", "message": code}),
         }
-    entry = {
-        "operationId": op,
-        "tags": [path.split("/")[0]],
-        "parameters": params,
-        "responses": responses,
+    return responses
+
+
+def _request_body(body):
+    s = ref(body)
+    request = sample(s)
+    if body == m.Toggle:
+        request["events"] = {"task.started": False, "task.succeeded": True}
+    elif body == m.Schedule:
+        request["policy"] = m.Policy().model_dump(mode="json")
+        request["account_id"] = "mock"
+    elif body == m.AutoScheduleInput:
+        request.update(enabled=True, timezone="Asia/Taipei", **_AUTOSCHEDULE_BASE)
+    return {"required": True, "content": media(s, request)}, request
+
+
+def route(method, path, out, body=None, page=False, filters=None):
+    method = method.lower()
+    op = method + "_" + path.replace("/{id}", "_by_id").replace("/", "_").replace("-", "_")
+    params = _route_params(method, path, page, filters)
+    response = _page_schema(out, ref(out)) if page else ref(out)
+    example = _response_example(out, method, path, page, response)
+    headers = {"X-Request-ID": {"schema": {"type": "string"}}}
+    responses = {
+        "200": {"description": "Snapshot after acceptance", "headers": headers, "content": media(response, example)},
+        **_error_responses(headers),
     }
+    entry = {"operationId": op, "tags": [path.split("/")[0]], "parameters": params, "responses": responses}
     if "/api/v1/" + path in w.PUBLIC_AUTH_PATHS:
         entry["security"] = []
     examples[op] = {"response": example}
     if body:
-        s = ref(body)
-        request = sample(s)
-        if body == m.Toggle:
-            request["events"] = {"task.started": False, "task.succeeded": True}
-        if body == m.Schedule:
-            request["policy"] = m.Policy().model_dump(mode="json")
-            request["account_id"] = "mock"
-        if body == m.AutoScheduleInput:
-            request.update(
-                enabled=True,
-                timezone="Asia/Taipei",
-                start_time="02:00",
-                end_time="08:00",
-                weekdays=[1, 2, 3, 4, 5, 6, 7],
-                policy=None,
-                template_id=None,
-            )
-        entry["requestBody"] = {"required": True, "content": media(s, request)}
-        examples[op]["request"] = request
+        entry["requestBody"], examples[op]["request"] = _request_body(body)
     paths.setdefault("/api/v1/" + path, {})[method] = entry
 
 
