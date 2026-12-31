@@ -1,4 +1,4 @@
-import { queryOptions, useQuery } from '@tanstack/react-query'
+import { keepPreviousData, queryOptions, useQuery } from '@tanstack/react-query'
 import { api, queryKeys } from '@/api/endpoints'
 import type { AnalyticsGroupBy, AnalyticsMetric, Gpu } from '@/types/api'
 import type { QueryOverrides } from './types'
@@ -14,6 +14,10 @@ export interface AnalyticsQueryParams {
   gpu?: Gpu
 }
 
+export interface AnalyticsQueryOptions extends QueryOverrides {
+  keepPreviousData?: boolean
+}
+
 export function analyticsQueryOptions(params: AnalyticsQueryParams) {
   return queryOptions({
     queryKey: queryKeys.analytics(params.group_by, params.from, params.to, {
@@ -27,9 +31,11 @@ export function analyticsQueryOptions(params: AnalyticsQueryParams) {
   })
 }
 
-export function useAnalytics(params: AnalyticsQueryParams, options?: QueryOverrides) {
+export function useAnalytics(params: AnalyticsQueryParams, options?: AnalyticsQueryOptions) {
+  const { keepPreviousData: shouldKeepPreviousData, ...queryOverrides } = options ?? {}
   return useQuery({
     ...analyticsQueryOptions(params),
-    ...options,
+    ...(shouldKeepPreviousData ? { placeholderData: keepPreviousData } : {}),
+    ...queryOverrides,
   })
 }
