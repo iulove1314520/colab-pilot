@@ -3,6 +3,7 @@
 import json
 import logging
 import re
+import textwrap
 from datetime import UTC
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -92,38 +93,49 @@ class RuntimeExecutor:
         return ok, "".join(lines).strip()
 
 
-def arm_watchdog(
-    executor: RuntimeExecutor,
-    session_id: str,
-    expires_epoch: float,
-    hard_stop_epoch: float,
-) -> tuple[bool, str]:
+def _lease_payload(session_id: str, expires_epoch: float, *, extend: bool = False) -> str:
     payload = {"owner": session_id, "expires": float(expires_epoch)}
-    if expires_epoch == hard_stop_epoch:
+    if extend:
         payload["extend_to"] = float(expires_epoch)
-    lease = json.dumps(payload)
-    code = f"""
-import fcntl, json, os, subprocess, sys, time
-from pathlib import Path
+    return json.dumps(payload)
 
-script = Path({WATCHDOG_SCRIPT!r})
-script.write_text({WATCHDOG_SRC!r}, encoding="utf8")
-os.chmod(script, 0o600)
 
-lease = Path({WATCHDOG_LEASE!r})
+def _lease_update_code(session_id: str, lease_json: str, *, with_lock: bool = False) -> str:
+    check = f"""previous = json.loads(lease.read_text(encoding="utf8"))
+if previous["owner"] != {session_id!r} or previous["expires"] <= time.time():
+    raise RuntimeError("Lease expired or owner changed")"""
+    write = f"""tmp = lease.with_suffix(".tmp")
+tmp.write_text({lease_json!r}, encoding="utf8")
+os.chmod(tmp, 0o600)
+tmp.replace(lease)"""
+    if not with_lock:
+        return f"lease = Path({WATCHDOG_LEASE!r})\n{check}\n{write}"
+    return f"""lease = Path({WATCHDOG_LEASE!r})
 with lease.with_suffix(".lock").open("a") as lock:
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         running = False
     except BlockingIOError:
         running = True
-        previous = json.loads(lease.read_text(encoding="utf8"))
-        if previous["owner"] != {session_id!r} or previous["expires"] <= time.time():
-            raise RuntimeError("Lease expired or owner changed")
-    tmp = lease.with_suffix(".tmp")
-    tmp.write_text({lease!r}, encoding="utf8")
-    os.chmod(tmp, 0o600)
-    tmp.replace(lease)
+{textwrap.indent(check, "        ")}
+{textwrap.indent(write, "    ")}"""
+
+
+def arm_watchdog(
+    executor: RuntimeExecutor,
+    session_id: str,
+    expires_epoch: float,
+    hard_stop_epoch: float,
+) -> tuple[bool, str]:
+    lease = _lease_payload(session_id, expires_epoch, extend=expires_epoch == hard_stop_epoch)
+    code = f"""import fcntl, json, os, subprocess, sys, time
+from pathlib import Path
+
+script = Path({WATCHDOG_SCRIPT!r})
+script.write_text({WATCHDOG_SRC!r}, encoding="utf8")
+os.chmod(script, 0o600)
+
+{_lease_update_code(session_id, lease, with_lock=True)}
 
 if not running:
     proc = subprocess.Popen(
@@ -149,22 +161,10 @@ def renew_watchdog(
     *,
     extend: bool = False,
 ) -> tuple[bool, str]:
-    payload = {"owner": session_id, "expires": float(expires_epoch)}
-    if extend:
-        payload["extend_to"] = float(expires_epoch)
-    lease = json.dumps(payload)
-    code = f"""
-import json, os, time
+    code = f"""import json, os, time
 from pathlib import Path
 
-lease = Path({WATCHDOG_LEASE!r})
-previous = json.loads(lease.read_text(encoding="utf8"))
-if previous["owner"] != {session_id!r} or previous["expires"] <= time.time():
-    raise RuntimeError("Lease expired or owner changed")
-tmp = lease.with_suffix(".tmp")
-tmp.write_text({lease!r}, encoding="utf8")
-os.chmod(tmp, 0o600)
-tmp.replace(lease)
+{_lease_update_code(session_id, _lease_payload(session_id, expires_epoch, extend=extend))}
 print("WATCHDOG_RENEWED")
 """
     ok, out = executor.run_python(code, timeout=20.0)
