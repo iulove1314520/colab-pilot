@@ -79,7 +79,8 @@ describe('Scheduler Task.error ErrorCode rendering', () => {
     )
 
     expect(await screen.findByText('最近一次错误：')).toBeInTheDocument()
-    expect(screen.getByText('quota_exceeded')).toBeInTheDocument()
+    expect(screen.getByText('账号配额已用尽')).toBeInTheDocument()
+    expect(screen.queryByText('quota_exceeded')).not.toBeInTheDocument()
     expect(screen.queryByText(/undefined/i)).not.toBeInTheDocument()
   })
 
@@ -101,7 +102,8 @@ describe('Scheduler Task.error ErrorCode rendering', () => {
 
       expect(await screen.findByText('task_err_live')).toBeInTheDocument()
       expect(screen.getByText('最近一次错误：')).toBeInTheDocument()
-      expect(screen.getByText('capacity_exhausted')).toBeInTheDocument()
+      expect(screen.getByText('当前 GPU 资源不足')).toBeInTheDocument()
+      expect(screen.queryByText('capacity_exhausted')).not.toBeInTheDocument()
       expect(screen.queryByText(/undefined/i)).not.toBeInTheDocument()
     } finally {
       tasksSpy.mockRestore()

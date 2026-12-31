@@ -1,12 +1,23 @@
 import { clsx, type ClassValue } from 'clsx'
 import { twMerge } from 'tailwind-merge'
+import { formatErrorCode } from '@/lib/domainLabels'
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
 }
 
 export function getErrorMessage(error: unknown): string | undefined {
-  return error instanceof Error && error.message ? error.message : undefined
+  if (!(error instanceof Error)) return undefined
+  if ('code' in error && typeof (error as { code?: unknown }).code === 'string') {
+    const rawRetry =
+      'retryAfterSeconds' in error
+        ? (error as { retryAfterSeconds?: unknown }).retryAfterSeconds
+        : null
+    const retryAfterSeconds = typeof rawRetry === 'number' ? rawRetry : null
+    return formatErrorCode((error as { code: string }).code, { retryAfterSeconds })
+  }
+  if (!error.message) return undefined
+  return formatErrorCode(error.message)
 }
 
 export function formatNumber(value: number, decimals = 1): string {

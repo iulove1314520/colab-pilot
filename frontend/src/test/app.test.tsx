@@ -211,7 +211,8 @@ describe('Colab Pilot Frontend (Contract v0.2.0)', () => {
     const h3Btn = screen.getByRole('button', { name: /MiniMax H3 Video Studio/ })
     await user.click(h3Btn)
     expect(await screen.findByRole('button', { name: '当前不可部署' })).toBeDisabled()
-    expect(await screen.findByText(/plugin_untrusted/)).toBeInTheDocument()
+    expect(await screen.findByText(/该插件未受信任，当前仅支持保存草稿/)).toBeInTheDocument()
+    expect(screen.queryByText(/plugin_untrusted/)).not.toBeInTheDocument()
 
     // ComfyUI is deployable in simulation mode & renders loopback service as plain text (no <a> link)
     const comfyBtn = screen.getByRole('button', { name: /ComfyUI/ })

@@ -1,11 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import contractEnumsRaw from '../../../contracts/enums.json?raw'
+import openApiRaw from '../../../contracts/openapi.json?raw'
 import {
   ACCOUNT_STATUS_BADGE,
   API_ERROR_CODE_LABELS,
   AUTO_SCHEDULE_OUTCOME_BADGE,
+  DEFAULT_ERROR_LABEL,
   DEPLOY_STATUS_BADGE,
+  ERROR_CODE_LABELS,
   formatApiError,
+  formatErrorCode,
+  formatWsEventLabel,
   getHistoryStatusBadge,
   getMetricsSourceBadge,
   getPluginSourceLabel,
@@ -25,12 +30,21 @@ import {
   STAGE_LABELS,
   STAGE_STATUS_TEXT,
   TASK_STATE_BADGE,
+  WS_EVENT_LABELS,
   WS_STATE_BADGE,
 } from '@/lib/domainLabels'
 import { ApiError } from '@/api/client'
 import type { ConnectionState, ErrorCode } from '@/types/api'
 
 const contractEnums = JSON.parse(contractEnumsRaw) as Record<string, string[]>
+const openApi = JSON.parse(openApiRaw) as {
+  components: {
+    schemas: {
+      ErrorCode: { enum: string[] }
+      EventType: { enum: string[] }
+    }
+  }
+}
 
 function assertNonEmptyChineseOrDisplayLabel(label: string, context: string) {
   expect(typeof label, `${context} should be a string`).toBe('string')
@@ -43,6 +57,8 @@ describe('domainLabels completeness against contracts/enums.json', () => {
     mapName: string
     map: Record<string, string>
   }> = [
+    { contractKey: 'ErrorCode', mapName: 'ERROR_CODE_LABELS', map: ERROR_CODE_LABELS },
+    { contractKey: 'EventType', mapName: 'WS_EVENT_LABELS', map: WS_EVENT_LABELS },
     { contractKey: 'Rate.source', mapName: 'RATE_SOURCE_LABEL', map: RATE_SOURCE_LABEL },
     { contractKey: 'Kind', mapName: 'KIND_LABELS', map: KIND_LABELS },
     { contractKey: 'StageName', mapName: 'STAGE_LABELS', map: STAGE_LABELS },
@@ -194,6 +210,35 @@ describe('domainLabels completeness against contracts/enums.json', () => {
     expect(TASK_STATE_BADGE.cancelled.tone).toBe('neutral')
   })
 
+  it('covers every ErrorCode and EventType in contracts/openapi.json with plain Chinese labels', () => {
+    const openApiErrorCodes = [...openApi.components.schemas.ErrorCode.enum].sort()
+    const openApiEventTypes = [...openApi.components.schemas.EventType.enum].sort()
+
+    expect(Object.keys(ERROR_CODE_LABELS).sort()).toEqual(openApiErrorCodes)
+    expect(API_ERROR_CODE_LABELS).toBe(ERROR_CODE_LABELS)
+    expect(Object.keys(WS_EVENT_LABELS).sort()).toEqual(openApiEventTypes)
+
+    for (const code of openApiErrorCodes) {
+      const label = formatErrorCode(code)
+      expect(label, `ERROR_CODE_LABELS["${code}"] should contain Chinese text`).toMatch(/[\u4e00-\u9fff]/)
+      expect(label).not.toBe(code)
+      expect(label).not.toMatch(/[a-z]+_[a-z]+/)
+    }
+
+    for (const eventType of openApiEventTypes) {
+      const label = formatWsEventLabel(eventType)
+      expect(label, `WS_EVENT_LABELS["${eventType}"] should contain Chinese text`).toMatch(/[\u4e00-\u9fff]/)
+      expect(label).not.toBe(eventType)
+      expect(label).not.toMatch(/[a-z]+\.[a-z]+/)
+      expect(label).not.toMatch(/[a-z]+_[a-z]+/)
+    }
+
+    expect(formatErrorCode('rate_limited', { retryAfterSeconds: 45 })).toContain('45 秒')
+    expect(formatErrorCode('future_unmapped_error_code')).toBe(DEFAULT_ERROR_LABEL)
+    expect(formatErrorCode('future_unmapped_error_code')).not.toContain('future_unmapped_error_code')
+    expect(formatWsEventLabel('future.unknown')).toBe('状态已更新')
+  })
+
   it('formats ApiError codes into localized Simplified Chinese messages', () => {
     const requiredCodes: ErrorCode[] = [
       'conflict',
@@ -201,6 +246,11 @@ describe('domainLabels completeness against contracts/enums.json', () => {
       'unsupported',
       'not_found',
       'invalid_request',
+      'low_balance',
+      'auth_expired',
+      'rate_limited',
+      'idempotency_conflict',
+      'plugin_untrusted',
     ]
     for (const code of requiredCodes) {
       expect(API_ERROR_CODE_LABELS[code]).toBeTruthy()
@@ -210,6 +260,10 @@ describe('domainLabels completeness against contracts/enums.json', () => {
     }
 
     expect(
+      formatApiError(new ApiError('rate_limited', 429, 'rate_limited', 'req_1', 30), '操作失败'),
+    ).toContain('30 秒')
+
+    expect(
       formatApiError(new ApiError('conflict', 409, 'conflict'), '接管失败', {
         conflict: '实例接管窗口已过期，请重新申请实例',
       }),
@@ -217,6 +271,9 @@ describe('domainLabels completeness against contracts/enums.json', () => {
 
     expect(formatApiError(new Error('请先修正表单参数校验错误'), '发起部署失败')).toBe(
       '请先修正表单参数校验错误',
+    )
+    expect(formatApiError(new Error('low_balance'), '发起部署失败')).toBe(
+      ERROR_CODE_LABELS.low_balance,
     )
     expect(formatApiError('unexpected', '发起部署失败')).toBe('发起部署失败')
   })

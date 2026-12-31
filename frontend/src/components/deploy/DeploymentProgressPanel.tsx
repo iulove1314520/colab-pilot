@@ -19,6 +19,7 @@ import { EmptyState } from '@/components/ui/StateViews'
 import { useDeploymentLogs } from '@/hooks'
 import {
   DEPLOY_STATUS_BADGE,
+  formatErrorCode,
   KIND_LABELS,
   STAGE_LABELS,
   STAGE_STATUS_TEXT,
@@ -27,7 +28,7 @@ import { cn, formatDateTime } from '@/lib/utils'
 import type { Deployment } from '@/types/api'
 
 function formatDeploymentError(err: Deployment['error']): string | null {
-  return err ?? null
+  return err ? formatErrorCode(err) : null
 }
 
 interface DeploymentProgressPanelProps {

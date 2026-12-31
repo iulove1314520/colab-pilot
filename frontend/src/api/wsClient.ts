@@ -8,6 +8,7 @@ import {
   invalidateTaskState,
   invalidateTemplateState,
 } from '@/hooks/invalidation'
+import { WS_EVENT_LABELS } from '@/lib/domainLabels'
 import { getWsUrl } from '@/lib/env'
 import { useAuthStore } from '@/stores/authStore'
 import { useUiStore } from '@/stores/uiStore'
@@ -232,7 +233,9 @@ class RealtimeClient {
                 : type === 'task.timed_out'
                   ? 'GPU 调度等待超时'
                   : 'GPU 调度失败',
-          body: `任务 ${resource_id ?? ''} 状态更新为 ${type}`,
+          body: resource_id
+            ? `任务 ${resource_id}：${WS_EVENT_LABELS[type]}`
+            : WS_EVENT_LABELS[type],
           severity:
             type === 'task.failed'
               ? 'error'
@@ -263,7 +266,9 @@ class RealtimeClient {
               : type === 'session.disconnected'
                 ? '运行实例连接断开'
                 : '运行实例已释放',
-          body: `实例 ${resource_id ?? ''} 状态更新为 ${type}`,
+          body: resource_id
+            ? `实例 ${resource_id}：${WS_EVENT_LABELS[type]}`
+            : WS_EVENT_LABELS[type],
           severity: type === 'session.disconnected' ? 'warn' : 'info',
           createdAt: event.at,
           read: false,
@@ -292,7 +297,9 @@ class RealtimeClient {
                 : type === 'deployment.cancelled'
                   ? '应用部署已取消'
                   : '应用部署失败',
-          body: `部署 ${resource_id ?? ''} 状态更新为 ${type}`,
+          body: resource_id
+            ? `部署 ${resource_id}：${WS_EVENT_LABELS[type]}`
+            : WS_EVENT_LABELS[type],
           severity:
             type === 'deployment.failed'
               ? 'error'

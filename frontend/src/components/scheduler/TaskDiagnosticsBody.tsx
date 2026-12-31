@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/Button'
 import { EMPTY_LOGS } from '@/components/ui/logConstants'
 import { LogViewer } from '@/components/ui/LogViewer'
 import { useTaskAttempts, useTaskLogs } from '@/hooks'
-import { TASK_STATE_BADGE } from '@/lib/domainLabels'
+import { formatErrorCode, TASK_STATE_BADGE } from '@/lib/domainLabels'
 import { formatCountdown, formatDateTime, formatDurationSeconds } from '@/lib/utils'
 import type { AttemptRecord, Page, Task } from '@/types/api'
 
@@ -82,7 +82,7 @@ function AttemptsTable({ attemptsPage, attemptsPageIdx, onPageChange }: Attempts
                 <th className="px-3 py-2 font-medium">#</th>
                 <th className="px-3 py-2 font-medium">目标 GPU</th>
                 <th className="px-3 py-2 font-medium">状态</th>
-                <th className="px-3 py-2 font-medium">错误码</th>
+                <th className="px-3 py-2 font-medium">错误原因</th>
                 <th className="px-3 py-2 font-medium">分配结果</th>
                 <th className="px-3 py-2 text-right font-medium">开始 / 结束</th>
               </tr>
@@ -97,8 +97,8 @@ function AttemptsTable({ attemptsPage, attemptsPageIdx, onPageChange }: Attempts
                       {TASK_STATE_BADGE[att.status].label}
                     </Badge>
                   </td>
-                  <td className="mono-num px-3 py-2 text-status-warn">
-                    {att.error ?? '--'}
+                  <td className="px-3 py-2 text-status-warn">
+                    {att.error ? formatErrorCode(att.error) : '--'}
                   </td>
                   <td className="mono-num px-3 py-2 text-text-secondary">
                     {formatAllocationResult(att)}
@@ -199,7 +199,7 @@ export function TaskDiagnosticsBody({ task, isTaskInFlight }: TaskDiagnosticsBod
           <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <div>
             <span className="font-medium">最近一次错误：</span>
-            <span className="font-mono">{task.error}</span>
+            <span>{formatErrorCode(task.error)}</span>
           </div>
         </div>
       ) : null}

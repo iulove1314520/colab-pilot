@@ -2,6 +2,7 @@ import { Info, X } from 'lucide-react'
 import { Badge } from '@/components/ui/Badge'
 import { Panel, PanelBody } from '@/components/ui/Card'
 import { Switch } from '@/components/ui/Switch'
+import { formatErrorCode } from '@/lib/domainLabels'
 import { cn } from '@/lib/utils'
 import type { AutoSchedule } from '@/types/api'
 import {
@@ -171,7 +172,9 @@ export function DailyScheduleStatusPanel({
               {lastTriggeredText ? <span>{lastTriggeredText}</span> : null}
               {schedule.last_task_id ? <span>任务 {schedule.last_task_id}</span> : null}
               {schedule.last_error ? (
-                <span className="text-status-danger">错误: {schedule.last_error}</span>
+                <span className="text-status-danger">
+                  错误：{formatErrorCode(schedule.last_error)}
+                </span>
               ) : null}
               {!lastTriggeredText && !schedule.last_task_id && !schedule.last_error ? (
                 <span>尚无触发历史</span>
