@@ -1,5 +1,4 @@
 import * as React from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   AlertTriangle,
   CheckCircle2,
@@ -12,7 +11,6 @@ import {
 } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
-import { api, queryKeys } from '@/api/endpoints'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
@@ -25,6 +23,15 @@ import {
   PageLoadingSkeleton,
   StaleDataBanner,
 } from '@/components/ui/StateViews'
+import {
+  useClaimSession,
+  useExtendSession,
+  useHealth,
+  useSessionLogs,
+  useSessionMetrics,
+  useSessions,
+  useStopSession,
+} from '@/hooks'
 import { RATE_SOURCE_LABEL } from '@/lib/domainLabels'
 import {
   cn,
@@ -82,7 +89,6 @@ function getDeadlineCountdown(session: Session, nowMs: number): {
 }
 
 export function SessionsPage() {
-  const queryClient = useQueryClient()
   const [selectedId, setSelectedId] = React.useState<string | null>(null)
   const [stopTarget, setStopTarget] = React.useState<Session | null>(null)
   const [nowMs, setNowMs] = React.useState(() => Date.now())
@@ -92,10 +98,7 @@ export function SessionsPage() {
     return () => clearInterval(id)
   }, [])
 
-  const { data: health } = useQuery({
-    queryKey: queryKeys.health,
-    queryFn: () => api.getHealth(),
-  })
+  const { data: health } = useHealth()
 
   const {
     data: sessionsPage,
@@ -103,11 +106,7 @@ export function SessionsPage() {
     isError,
     refetch,
     isFetching,
-  } = useQuery({
-    queryKey: queryKeys.sessions,
-    queryFn: () => api.getSessions(),
-    refetchInterval: 15_000,
-  })
+  } = useSessions()
 
   const sessions = React.useMemo(() => sessionsPage?.items ?? [], [sessionsPage])
 
@@ -117,47 +116,28 @@ export function SessionsPage() {
   }, [sessions, selectedId])
 
   // Poll GET /api/v1/sessions/{id}/metrics every 15s while visible (no WS event for sidecar files)
-  const metricsQuery = useQuery({
-    queryKey: queryKeys.sessionMetrics(activeSession?.id ?? 'none'),
-    queryFn: () => api.getSessionMetrics(activeSession!.id),
-    enabled: Boolean(activeSession?.id),
-    refetchInterval: 15_000,
-  })
+  const metricsQuery = useSessionMetrics(activeSession?.id)
 
-  const { data: logsPage } = useQuery({
-    queryKey: queryKeys.sessionLogs(activeSession?.id ?? 'none'),
-    queryFn: () => api.getSessionLogs(activeSession!.id),
-    enabled: Boolean(activeSession?.id),
-    refetchInterval: 8000,
-  })
+  const { data: logsPage } = useSessionLogs(activeSession?.id)
 
-  const claimMutation = useMutation({
-    mutationFn: (id: string) => api.claimSession(id),
+  const claimMutation = useClaimSession({
     onSuccess: () => {
       toast.success('已确认接管实例，claim_by 倒计时已清除')
-      void queryClient.invalidateQueries({ queryKey: queryKeys.sessions })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.dashboard })
     },
     onError: (err) => toast.error(err instanceof Error ? err.message : '接管失败'),
   })
 
-  const extendMutation = useMutation({
-    mutationFn: ({ id, minutes }: { id: string; minutes: number }) =>
-      api.extendSession(id, { minutes }),
+  const extendMutation = useExtendSession({
     onSuccess: (_, vars) => {
       toast.success(`已延长运行时间 +${vars.minutes} 分钟`)
-      void queryClient.invalidateQueries({ queryKey: queryKeys.sessions })
     },
     onError: (err) => toast.error(err instanceof Error ? err.message : '延长时间失败'),
   })
 
-  const stopMutation = useMutation({
-    mutationFn: (id: string) => api.stopSession(id),
+  const stopMutation = useStopSession({
     onSuccess: () => {
       setStopTarget(null)
       toast.info('实例已进入 releasing 状态，等待远端确认释放')
-      void queryClient.invalidateQueries({ queryKey: queryKeys.sessions })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.dashboard })
     },
     onError: (err) => toast.error(err instanceof Error ? err.message : '停止实例失败'),
   })

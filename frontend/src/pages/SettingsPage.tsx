@@ -1,8 +1,6 @@
 import * as React from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Fingerprint, Save, Server, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
-import { api, queryKeys } from '@/api/endpoints'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
@@ -10,6 +8,15 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { Input, Label, SelectField } from '@/components/ui/Input'
 import { ErrorState, PageLoadingSkeleton } from '@/components/ui/StateViews'
 import { Switch } from '@/components/ui/Switch'
+import {
+  useDeletePasskey,
+  useHealth,
+  usePasskeyRegisterOptions,
+  usePasskeys,
+  useSettings,
+  useUpdateSettings,
+  useVerifyPasskeyRegister,
+} from '@/hooks'
 import { API_BASE_URL, IS_MOCK_MODE } from '@/lib/env'
 import { formatDateTime } from '@/lib/utils'
 import {
@@ -21,40 +28,31 @@ import { useUiStore, type ThemeMode } from '@/stores/uiStore'
 import type { PasskeySummary, Settings } from '@/types/api'
 
 export function SettingsPage() {
-  const queryClient = useQueryClient()
   const wsState = useUiStore((s) => s.wsState)
   const theme = useUiStore((s) => s.theme)
   const setTheme = useUiStore((s) => s.setTheme)
 
-  const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: queryKeys.settings,
-    queryFn: () => api.getSettings(),
-  })
+  const { data, isLoading, isError, refetch } = useSettings()
 
-  const { data: health } = useQuery({
-    queryKey: queryKeys.health,
-    queryFn: () => api.getHealth(),
-  })
+  const { data: health } = useHealth()
 
-  const { data: passkeysPage, isLoading: passkeysLoading } = useQuery({
-    queryKey: queryKeys.passkeys,
-    queryFn: () => api.getPasskeys(),
-  })
+  const { data: passkeysPage, isLoading: passkeysLoading } = usePasskeys()
 
   const [passkeyLabel, setPasskeyLabel] = React.useState('1Password Passkey')
   const [registeringPasskey, setRegisteringPasskey] = React.useState(false)
   const [deletePasskeyTarget, setDeletePasskeyTarget] =
     React.useState<PasskeySummary | null>(null)
 
-  const deletePasskeyMutation = useMutation({
-    mutationFn: (id: string) => api.deletePasskey(id),
+  const deletePasskeyMutation = useDeletePasskey({
     onSuccess: () => {
       setDeletePasskeyTarget(null)
-      void queryClient.invalidateQueries({ queryKey: queryKeys.passkeys })
       toast.info('已删除该 Passkey')
     },
     onError: (err) => toast.error(err instanceof Error ? err.message : '删除 Passkey 失败'),
   })
+
+  const registerOptionsMutation = usePasskeyRegisterOptions()
+  const verifyRegisterMutation = useVerifyPasskeyRegister()
 
   const handleRegisterPasskey = async () => {
     if (!isWebAuthnSupported()) {
@@ -63,7 +61,7 @@ export function SettingsPage() {
     }
     setRegisteringPasskey(true)
     try {
-      const optionsJson = await api.getPasskeyRegisterOptions()
+      const optionsJson = await registerOptionsMutation.mutateAsync()
       const publicKey = parseCreationOptionsFromJSON(optionsJson)
       const cred = (await navigator.credentials.create({
         publicKey,
@@ -73,12 +71,11 @@ export function SettingsPage() {
         return
       }
       const serialized = serializeAttestationCredential(cred)
-      await api.verifyPasskeyRegister(
-        serialized,
-        passkeyLabel.trim() || '1Password Passkey',
-      )
+      await verifyRegisterMutation.mutateAsync({
+        credential: serialized,
+        label: passkeyLabel.trim() || '1Password Passkey',
+      })
       setPasskeyLabel('1Password Passkey')
-      void queryClient.invalidateQueries({ queryKey: queryKeys.passkeys })
       toast.success('新 Passkey 已绑定，下次可一键登录')
     } catch (err) {
       if (err instanceof DOMException && err.name === 'NotAllowedError') {
@@ -96,10 +93,8 @@ export function SettingsPage() {
   const updateForm = (patch: Partial<Settings>) =>
     setDraftOverride((prev) => ({ ...prev, ...patch }))
 
-  const saveMutation = useMutation({
-    mutationFn: (payload: Settings) => api.updateSettings(payload),
-    onSuccess: (updated) => {
-      queryClient.setQueryData(queryKeys.settings, updated)
+  const saveMutation = useUpdateSettings({
+    onSuccess: () => {
       setDraftOverride({})
       toast.success('后端系统设置已保存')
     },

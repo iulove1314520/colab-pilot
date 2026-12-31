@@ -1,8 +1,17 @@
 import * as React from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { generateIdempotencyKey } from '@/api/client'
-import { api, queryKeys } from '@/api/endpoints'
+import {
+  useAccounts,
+  useAnalytics,
+  useCancelTask,
+  useCreateTask,
+  useGpus,
+  usePauseTask,
+  usePreflightScheduler,
+  useResumeTask,
+  useTasks,
+  useTemplates,
+} from '@/hooks'
 import { useDraftStore } from '@/stores/draftStore'
 import type { Bucket, Gpu, Hardware, Preflight, TaskState } from '@/types/api'
 
@@ -15,7 +24,6 @@ const IN_FLIGHT_TASK_STATUSES: ReadonlySet<TaskState> = new Set([
 ])
 
 export function useSchedulerWorkflow() {
-  const queryClient = useQueryClient()
   const draft = useDraftStore((s) => s.schedulerDraft)
   const lastSubmitted = useDraftStore((s) => s.lastSubmittedScheduler)
   const updateDraft = useDraftStore((s) => s.updateSchedulerDraft)
@@ -25,10 +33,7 @@ export function useSchedulerWorkflow() {
 
   const [preflightResult, setPreflightResult] = React.useState<Preflight | null>(null)
 
-  const { data: accountsPage } = useQuery({
-    queryKey: queryKeys.accounts,
-    queryFn: () => api.getAccounts(),
-  })
+  const { data: accountsPage } = useAccounts()
 
   const accounts = React.useMemo(() => accountsPage?.items ?? [], [accountsPage])
 
@@ -42,26 +47,13 @@ export function useSchedulerWorkflow() {
     isLoading: gpusLoading,
     isError: gpusError,
     refetch: refetchGpus,
-  } = useQuery({
-    queryKey: queryKeys.gpus(activeAccountId || undefined),
-    queryFn: () => api.getGpus(activeAccountId || undefined),
-  })
+  } = useGpus(activeAccountId || undefined)
 
-  const { data: gpuAnalytics } = useQuery({
-    queryKey: queryKeys.analytics('gpu'),
-    queryFn: () => api.getAnalytics({ group_by: 'gpu' }),
-  })
+  const { data: gpuAnalytics } = useAnalytics({ group_by: 'gpu' })
 
-  const { data: tasksPage } = useQuery({
-    queryKey: queryKeys.tasks,
-    queryFn: () => api.getTasks(10, 0),
-    refetchInterval: 4000,
-  })
+  const { data: tasksPage } = useTasks({ limit: 10, offset: 0 })
 
-  const { data: templatesPage } = useQuery({
-    queryKey: queryKeys.templates,
-    queryFn: () => api.getTemplates(),
-  })
+  const { data: templatesPage } = useTemplates()
 
   const hardwareList = React.useMemo(() => gpusPage?.items ?? [], [gpusPage])
   const templates = React.useMemo(() => templatesPage?.items ?? [], [templatesPage])
@@ -84,18 +76,7 @@ export function useSchedulerWorkflow() {
   const isTaskInFlight =
     activeTask !== null && IN_FLIGHT_TASK_STATUSES.has(activeTask.status)
 
-  const preflightMutation = useMutation({
-    mutationFn: () => {
-      if (!activeAccountId) throw new Error('请先选择或授权 Google 账号')
-      return api.preflightScheduler(
-        {
-          account_id: activeAccountId,
-          policy: draft.policy,
-          template_id: draft.templateId,
-        },
-        generateIdempotencyKey(),
-      )
-    },
+  const preflightBase = usePreflightScheduler({
     onSuccess: (res) => {
       setPreflightResult(res)
       if (res.allowed) {
@@ -107,47 +88,58 @@ export function useSchedulerWorkflow() {
     onError: (err) => toast.error(err instanceof Error ? err.message : '预检请求失败'),
   })
 
-  const startMutation = useMutation({
-    mutationFn: () => {
-      if (!activeAccountId) throw new Error('请先在账号管理页面完成 Google OAuth 授权')
-      return api.createTask(
-        {
-          account_id: activeAccountId,
-          policy: draft.policy,
-          template_id: draft.templateId,
-        },
-        generateIdempotencyKey(),
-      )
+  const preflightMutation = {
+    isPending: preflightBase.isPending,
+    mutate: () => {
+      if (!activeAccountId) {
+        toast.error('请先选择或授权 Google 账号')
+        return
+      }
+      preflightBase.mutate({
+        account_id: activeAccountId,
+        policy: draft.policy,
+        template_id: draft.templateId,
+      })
     },
+  }
+
+  const startBase = useCreateTask({
     onSuccess: () => {
       recordLastSubmitted({ ...draft, accountId: activeAccountId })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.tasks })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.dashboard })
       toast.success('GPU 调度任务已提交')
     },
     onError: (err) => toast.error(err instanceof Error ? err.message : '启动调度失败'),
   })
 
-  const pauseMutation = useMutation({
-    mutationFn: (id: string) => api.pauseTask(id),
+  const startMutation = {
+    isPending: startBase.isPending,
+    mutate: () => {
+      if (!activeAccountId) {
+        toast.error('请先在账号管理页面完成 Google OAuth 授权')
+        return
+      }
+      startBase.mutate({
+        account_id: activeAccountId,
+        policy: draft.policy,
+        template_id: draft.templateId,
+      })
+    },
+  }
+
+  const pauseMutation = usePauseTask({
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.tasks })
       toast.info('调度任务已暂停（绝对截止时间保持不变）')
     },
   })
 
-  const resumeMutation = useMutation({
-    mutationFn: (id: string) => api.resumeTask(id),
+  const resumeMutation = useResumeTask({
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.tasks })
       toast.success('调度任务已恢复')
     },
   })
 
-  const cancelMutation = useMutation({
-    mutationFn: (id: string) => api.cancelTask(id),
+  const cancelMutation = useCancelTask({
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.tasks })
       toast.info('调度任务已取消')
     },
   })

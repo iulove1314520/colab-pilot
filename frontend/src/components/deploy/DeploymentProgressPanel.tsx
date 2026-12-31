@@ -1,5 +1,4 @@
 import * as React from 'react'
-import { useQuery } from '@tanstack/react-query'
 import {
   Ban,
   CheckCircle2,
@@ -10,13 +9,13 @@ import {
   Square,
   XCircle,
 } from 'lucide-react'
-import { api, queryKeys } from '@/api/endpoints'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { LogViewer } from '@/components/ui/LogViewer'
 import { EmptyState } from '@/components/ui/StateViews'
+import { useDeploymentLogs } from '@/hooks'
 import {
   DEPLOY_STATUS_BADGE,
   KIND_LABELS,
@@ -49,12 +48,7 @@ export function DeploymentProgressPanel({
 }: DeploymentProgressPanelProps) {
   const [cancelDialogOpen, setCancelDialogOpen] = React.useState(false)
 
-  const { data: deployLogsPage } = useQuery({
-    queryKey: queryKeys.deploymentLogs(deployment?.id ?? 'none'),
-    queryFn: () => api.getDeploymentLogs(deployment!.id),
-    enabled: Boolean(deployment?.id),
-    refetchInterval: 4000,
-  })
+  const { data: deployLogsPage } = useDeploymentLogs(deployment?.id)
 
   const stages = deployment?.stages ?? []
   const errorText = deployment ? formatDeploymentError(deployment.error) : null

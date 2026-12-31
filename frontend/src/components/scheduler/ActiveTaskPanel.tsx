@@ -1,5 +1,4 @@
 import * as React from 'react'
-import { useQuery } from '@tanstack/react-query'
 import {
   AlertTriangle,
   ChevronLeft,
@@ -9,12 +8,12 @@ import {
   Square,
   Timer,
 } from 'lucide-react'
-import { api, queryKeys } from '@/api/endpoints'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { LogViewer } from '@/components/ui/LogViewer'
+import { useTaskAttempts, useTaskLogs } from '@/hooks'
 import { TASK_STATE_BADGE } from '@/lib/domainLabels'
 import { formatCountdown, formatDateTime, formatDurationSeconds } from '@/lib/utils'
 import type { Task } from '@/types/api'
@@ -51,21 +50,11 @@ export function ActiveTaskPanel({
     return () => clearInterval(id)
   }, [])
 
-  const { data: taskLogsPage } = useQuery({
-    queryKey: queryKeys.taskLogs(task.id),
-    queryFn: () => api.getTaskLogs(task.id),
-    refetchInterval: 4000,
-  })
+  const { data: taskLogsPage } = useTaskLogs(task.id)
 
-  const { data: attemptsPage } = useQuery({
-    queryKey: queryKeys.taskAttempts(
-      task.id,
-      ATTEMPTS_LIMIT,
-      attemptsPageIdx * ATTEMPTS_LIMIT,
-    ),
-    queryFn: () =>
-      api.getTaskAttempts(task.id, ATTEMPTS_LIMIT, attemptsPageIdx * ATTEMPTS_LIMIT),
-    refetchInterval: 4000,
+  const { data: attemptsPage } = useTaskAttempts(task.id, {
+    limit: ATTEMPTS_LIMIT,
+    offset: attemptsPageIdx * ATTEMPTS_LIMIT,
   })
 
   const elapsedSeconds = Math.max(

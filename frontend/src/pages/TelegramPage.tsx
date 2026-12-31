@@ -1,13 +1,11 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Lock, Send, ShieldCheck } from 'lucide-react'
 import { toast } from 'sonner'
-import { generateIdempotencyKey } from '@/api/client'
-import { api, queryKeys } from '@/api/endpoints'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
 import { ErrorState, PageLoadingSkeleton } from '@/components/ui/StateViews'
 import { Switch } from '@/components/ui/Switch'
+import { useTelegram, useTestTelegram, useUpdateTelegram } from '@/hooks'
 import type { NotificationEvent } from '@/types/api'
 
 const NOTIFICATION_ROWS: Array<{
@@ -30,27 +28,16 @@ const NOTIFICATION_ROWS: Array<{
 ]
 
 export function TelegramPage() {
-  const queryClient = useQueryClient()
+  const { data, isLoading, isError, refetch } = useTelegram()
 
-  const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: queryKeys.telegram,
-    queryFn: () => api.getTelegram(),
-  })
-
-  const updateMutation = useMutation({
-    mutationFn: (payload: {
-      enabled: boolean
-      events?: Partial<Record<NotificationEvent, boolean>>
-    }) => api.updateTelegram(payload),
-    onSuccess: (updated) => {
-      queryClient.setQueryData(queryKeys.telegram, updated)
+  const updateMutation = useUpdateTelegram({
+    onSuccess: () => {
       toast.success('Telegram 通知配置已更新')
     },
     onError: (err) => toast.error(err instanceof Error ? err.message : '更新配置失败'),
   })
 
-  const testMutation = useMutation({
-    mutationFn: () => api.testTelegram(generateIdempotencyKey()),
+  const testMutation = useTestTelegram({
     onSuccess: (ack) => {
       toast.success(`测试消息已发送（确认 ID: ${ack.id}）`)
     },
