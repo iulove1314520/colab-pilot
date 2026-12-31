@@ -163,9 +163,10 @@ def test_cookie_origin_and_login_limit(tmp_path, monkeypatch):
 
 
 def test_auth_contract_covers_all_routes():
+    import auth_routes
     from contract import paths
 
-    for route in web_auth.router(None).routes:
+    for route in auth_routes.router(None).routes:
         for method in route.methods:
             operation = paths[route.path][method.lower()]
             assert (operation.get("security") == []) == (

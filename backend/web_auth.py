@@ -6,6 +6,7 @@ import hmac
 import json
 import threading
 from collections import deque
+from dataclasses import dataclass
 from datetime import timedelta
 from secrets import compare_digest
 from time import monotonic
@@ -13,8 +14,6 @@ from typing import Any, Literal
 from urllib.parse import urlsplit
 from uuid import uuid4
 
-from fastapi import APIRouter, Request, Response
-from pydantic import AwareDatetime, BaseModel, Field
 from webauthn import (
     generate_authentication_options,
     generate_registration_options,
@@ -34,79 +33,62 @@ from webauthn.helpers.structs import (
     UserVerificationRequirement,
 )
 
-from models import Ack, Model
+from auth_schemas import (
+    COOKIE_NAME,
+    PUBLIC_AUTH_PATHS,
+    AuthSessionStatus,
+    PasskeyList,
+    PasskeyLoginVerify,
+    PasskeyOptions,
+    PasskeyRegisterVerify,
+    PasskeySummary,
+    TokenLogin,
+)
+from auth_store import AuthStore, PasskeyRecord, WebSession
+from models import Ack
 from storage import Problem, now
 
-COOKIE_NAME = "pilot_session"
 SESSION_TTL = 7 * 86400
 CHALLENGE_TTL = 300
 
-PUBLIC_AUTH_PATHS = frozenset(
-    {
-        "/api/v1/auth/session",
-        "/api/v1/auth/session/login",
-        "/api/v1/auth/session/logout",
-        "/api/v1/auth/passkey/login/options",
-        "/api/v1/auth/passkey/login/verify",
-    }
-)
+__all__ = [
+    "CHALLENGE_TTL",
+    "COOKIE_NAME",
+    "PUBLIC_AUTH_PATHS",
+    "SESSION_TTL",
+    "AuthSessionStatus",
+    "AuthStore",
+    "PasskeyList",
+    "PasskeyLoginVerify",
+    "PasskeyOptions",
+    "PasskeyRecord",
+    "PasskeyRegisterVerify",
+    "PasskeySummary",
+    "SessionCookie",
+    "TokenLogin",
+    "WebAuth",
+    "WebSession",
+    "bytes_to_base64url",
+    "verify_authentication_response",
+    "verify_registration_response",
+]
 
 
-class WebSession(BaseModel):
-    id: str
-    expires_at: AwareDatetime
-    method: Literal["token", "passkey"] = "token"
-
-
-class PasskeyRecord(BaseModel):
-    id: str
-    public_key_b64: str
-    sign_count: int = 0
-    label: str = "Passkey"
-    created_at: AwareDatetime
-    last_used_at: AwareDatetime | None = None
-
-
-class PasskeySummary(Model):
-    id: str
-    label: str
-    created_at: AwareDatetime
-    last_used_at: AwareDatetime | None = None
-
-
-class AuthSessionStatus(Model):
-    authenticated: bool
-    method: Literal["bearer", "cookie", "none"]
-    passkey_registered: bool
-    passkey_supported: bool
-    rp_id: str | None = None
-
-
-class TokenLogin(Model):
-    token: str = Field(min_length=1, max_length=256)
-
-
-class PasskeyRegisterVerify(Model):
-    credential: dict[str, Any]
-    label: str = Field(default="1Password Passkey", min_length=1, max_length=64)
-
-
-class PasskeyLoginVerify(Model):
-    credential: dict[str, Any]
-
-
-class PasskeyList(Model):
-    total: int
-    items: list[PasskeySummary]
-
-
-class PasskeyOptions(BaseModel, extra="allow"):
-    challenge: str
+@dataclass(frozen=True)
+class SessionCookie:
+    name: str
+    value: str
+    max_age: int
+    path: str
+    httponly: bool
+    secure: bool
+    samesite: Literal["strict", "lax", "none"]
 
 
 class WebAuth:
-    def __init__(self, db, secret: str, origin: str | None):
+    def __init__(self, db, secret: str, origin: str | None, store: AuthStore | None = None):
         self.db = db
+        self.store = store if store is not None else AuthStore(db)
         self.secret = secret
         self.origin = (origin or "").rstrip("/") or None
         parsed = urlsplit(self.origin) if self.origin else None
@@ -116,7 +98,6 @@ class WebAuth:
         self._reg_challenge = {}
         self._auth_challenge = {}
         self._attempts = deque()
-        self._mem_sessions: dict[str, WebSession] = {}
 
     def limit_login(self):
         with self._lock:
@@ -189,35 +170,17 @@ class WebAuth:
         sid = self._parse_cookie(raw)
         if not sid:
             return False
-        if self.db:
-            with self.db.transaction() as store:
-                sess = store.get(WebSession, sid, False)
-                return bool(sess and sess.expires_at > now())
-        with self._lock:
-            sess = self._mem_sessions.get(sid)
-            return bool(sess and sess.expires_at > now())
+        sess = self.store.get_session(sid)
+        return bool(sess and sess.expires_at > now())
 
-    def issue_cookie(
-        self, response: Response, method: Literal["token", "passkey"]
-    ) -> None:
+    def issue_cookie(self, method: Literal["token", "passkey"]) -> SessionCookie:
         sid = uuid4().hex
         expires_at = now() + timedelta(seconds=SESSION_TTL)
         sess = WebSession(id=sid, expires_at=expires_at, method=method)
-        if self.db:
-            with self.db.transaction(True) as store:
-                store.sql(
-                    "DELETE FROM records WHERE kind='WebSession' AND julianday(json_extract(payload,'$.expires_at'))<=julianday('now')"
-                )
-                store.save(sess)
-        else:
-            with self._lock:
-                self._mem_sessions = {
-                    k: v for k, v in self._mem_sessions.items() if v.expires_at > now()
-                }
-                self._mem_sessions[sid] = sess
+        self.store.save_session(sess)
         value = self._sign(sid, int(expires_at.timestamp()))
-        response.set_cookie(
-            key=COOKIE_NAME,
+        return SessionCookie(
+            name=COOKIE_NAME,
             value=value,
             max_age=SESSION_TTL,
             path="/api/v1",
@@ -226,31 +189,13 @@ class WebAuth:
             samesite="strict",
         )
 
-    def revoke_cookie(self, raw: str | None, response: Response) -> None:
+    def revoke_cookie(self, raw: str | None) -> None:
         sid = self._parse_cookie(raw)
         if sid:
-            if self.db:
-                with self.db.transaction(True) as store:
-                    store.sql(
-                        "DELETE FROM records WHERE kind='WebSession' AND id=:id",
-                        id=sid,
-                    )
-            else:
-                with self._lock:
-                    self._mem_sessions.pop(sid, None)
-        response.delete_cookie(
-            key=COOKIE_NAME,
-            path="/api/v1",
-            httponly=True,
-            secure=self.secure_cookie,
-            samesite="strict",
-        )
+            self.store.delete_session(sid)
 
     def passkeys(self) -> list[PasskeyRecord]:
-        if not self.db:
-            return []
-        with self.db.transaction() as store:
-            return store.all(PasskeyRecord)
+        return self.store.list_passkeys()
 
     def _require_rp(self):
         if not self.db or not self.rp_id or not self.origin:
@@ -299,8 +244,7 @@ class WebAuth:
             label=data.label.strip() or "Passkey",
             created_at=now(),
         )
-        with self.db.transaction(True) as store:
-            store.save(record)
+        self.store.save_passkey(record)
         return PasskeySummary(
             id=record.id,
             label=record.label,
@@ -325,8 +269,8 @@ class WebAuth:
         return json.loads(options_to_json(opts))
 
     def login_verify(
-        self, data: PasskeyLoginVerify, response: Response
-    ) -> AuthSessionStatus:
+        self, data: PasskeyLoginVerify
+    ) -> tuple[AuthSessionStatus, SessionCookie]:
         self._require_rp()
         pending = self._consume(self._auth_challenge, data.credential)
         if not pending:
@@ -334,8 +278,7 @@ class WebAuth:
         cred_id = data.credential.get("id") or data.credential.get("rawId")
         if not isinstance(cred_id, str):
             raise Problem("unauthorized", 401)
-        with self.db.transaction() as store:
-            record = store.get(PasskeyRecord, cred_id, False)
+        record = self.store.get_passkey(cred_id)
         if not record:
             raise Problem("unauthorized", 401)
         try:
@@ -350,111 +293,23 @@ class WebAuth:
             )
         except (InvalidAuthenticationResponse, ValueError, KeyError, TypeError):
             raise Problem("unauthorized", 401) from None
-        record.sign_count = verified.new_sign_count
-        record.last_used_at = now()
-        with self.db.transaction(True) as store:
-            current = store.get(PasskeyRecord, cred_id, False)
-            if (
-                not current
-                or current.public_key_b64 != record.public_key_b64
-                or (current.sign_count and current.sign_count >= record.sign_count)
-            ):
-                raise Problem("unauthorized", 401)
-            store.save(record)
-        self.issue_cookie(response, "passkey")
-        return AuthSessionStatus(
+        self.store.update_passkey_usage(
+            cred_id,
+            expected_public_key_b64=record.public_key_b64,
+            new_sign_count=verified.new_sign_count,
+            used_at=now(),
+        )
+        cookie = self.issue_cookie("passkey")
+        status = AuthSessionStatus(
             authenticated=True,
             method="cookie",
             passkey_registered=True,
             passkey_supported=True,
             rp_id=self.rp_id,
         )
+        return status, cookie
 
     def delete_passkey(self, cred_id: str) -> Ack:
         self._require_rp()
-        with self.db.transaction(True) as store:
-            store.get(PasskeyRecord, cred_id)
-            store.sql(
-                "DELETE FROM records WHERE kind='PasskeyRecord' AND id=:id",
-                id=cred_id,
-            )
+        self.store.delete_passkey(cred_id)
         return Ack(id=cred_id, ok=True)
-
-
-def router(auth: WebAuth) -> APIRouter:
-    api = APIRouter(prefix="/api/v1")
-
-    @api.get("/auth/session")
-    def session_status(request: Request) -> AuthSessionStatus:
-        bearer = compare_digest(
-            request.headers.get("authorization", "").encode(),
-            f"Bearer {auth.secret}".encode(),
-        )
-        cookie_ok = auth.verify_cookie(request.cookies.get(COOKIE_NAME))
-        method: Literal["bearer", "cookie", "none"] = (
-            "bearer" if bearer else "cookie" if cookie_ok else "none"
-        )
-        keys = auth.passkeys()
-        return AuthSessionStatus(
-            authenticated=bearer or cookie_ok,
-            method=method,
-            passkey_registered=bool(keys),
-            passkey_supported=bool(auth.db and auth.rp_id and auth.origin),
-            rp_id=auth.rp_id,
-        )
-
-    @api.post("/auth/session/login")
-    def token_login(data: TokenLogin, response: Response) -> AuthSessionStatus:
-        auth.limit_login()
-        if not compare_digest(data.token.encode(), auth.secret.encode()):
-            raise Problem("unauthorized", 401)
-        auth.issue_cookie(response, "token")
-        return AuthSessionStatus(
-            authenticated=True,
-            method="cookie",
-            passkey_registered=bool(auth.passkeys()),
-            passkey_supported=bool(auth.db and auth.rp_id and auth.origin),
-            rp_id=auth.rp_id,
-        )
-
-    @api.post("/auth/session/logout")
-    def session_logout(request: Request, response: Response) -> Ack:
-        auth.revoke_cookie(request.cookies.get(COOKIE_NAME), response)
-        return Ack(id="session", ok=True)
-
-    @api.post("/auth/passkey/login/options")
-    def passkey_login_options():
-        auth.limit_login()
-        return auth.login_options()
-
-    @api.post("/auth/passkey/login/verify")
-    def passkey_login_verify(data: PasskeyLoginVerify, response: Response):
-        auth.limit_login()
-        return auth.login_verify(data, response)
-
-    @api.post("/auth/passkey/register/options")
-    def passkey_register_options():
-        return auth.register_options()
-
-    @api.post("/auth/passkey/register/verify")
-    def passkey_register_verify(data: PasskeyRegisterVerify) -> PasskeySummary:
-        return auth.register_verify(data)
-
-    @api.get("/auth/passkeys")
-    def list_passkeys():
-        items = [
-            PasskeySummary(
-                id=p.id,
-                label=p.label,
-                created_at=p.created_at,
-                last_used_at=p.last_used_at,
-            )
-            for p in auth.passkeys()
-        ]
-        return {"total": len(items), "items": items}
-
-    @api.delete("/auth/passkeys/{id}")
-    def delete_passkey(id: str) -> Ack:
-        return auth.delete_passkey(id)
-
-    return api

@@ -3,8 +3,8 @@ from pathlib import Path
 
 from pydantic import TypeAdapter
 
+import auth_schemas as w
 import models as m
-import web_auth as w
 from plugin_schemas import catalog
 
 ROOT = Path(__file__).resolve().parents[1] / "contracts"
