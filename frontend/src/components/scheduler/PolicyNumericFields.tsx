@@ -8,7 +8,7 @@ import {
   secondsToMinutes,
   WAIT_PRESETS,
 } from '@/components/scheduler/schedulerUnits'
-import { Input, Label } from '@/components/ui/Input'
+import { Label } from '@/components/ui/Input'
 import { NumberInput } from '@/components/ui/NumberInput'
 import { cn } from '@/lib/utils'
 import type { Policy } from '@/types/api'
@@ -76,17 +76,18 @@ export function PolicyTimingBudgetFields({
       </div>
       <div>
         <Label htmlFor={maxRateId}>最高费率 (CU/h)</Label>
-        <Input
+        <NumberInput
           id={maxRateId}
-          type="number"
           min={0}
           step={0.5}
+          fallback={0}
+          zeroAsEmpty
           placeholder={maxRatePlaceholder}
           className="mono-num"
-          value={policy.max_cu_per_hour ?? ''}
-          onChange={(e) =>
+          value={policy.max_cu_per_hour ?? 0}
+          onValueChange={(rate) =>
             onUpdatePolicy({
-              max_cu_per_hour: e.target.value === '' ? null : Number(e.target.value),
+              max_cu_per_hour: rate > 0 ? rate : null,
             })
           }
         />

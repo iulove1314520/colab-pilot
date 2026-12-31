@@ -1,7 +1,8 @@
 import { Input, Label, SelectField } from '@/components/ui/Input'
+import { NumberInput } from '@/components/ui/NumberInput'
 import { Switch } from '@/components/ui/Switch'
 import { cn } from '@/lib/utils'
-import type { JsonSchemaObject, ScalarParamValue } from '@/types/api'
+import type { JsonSchemaObject, JsonSchemaProperty, ScalarParamValue } from '@/types/api'
 
 interface SchemaFormProps {
   schema: JsonSchemaObject
@@ -26,6 +27,135 @@ function FieldLabel({
       {label}
       {required ? <span className="ml-0.5 text-status-danger">*</span> : null}
     </Label>
+  )
+}
+
+function FieldFooter({ description, error }: { description?: string; error?: string }) {
+  return (
+    <>
+      {description ? (
+        <p className="mt-1 text-[11px] text-text-tertiary">{description}</p>
+      ) : null}
+      {error ? <p className="mt-1 text-[11px] text-status-danger">{error}</p> : null}
+    </>
+  )
+}
+
+function resolveNumericFieldValues(
+  prop: JsonSchemaProperty,
+  val: ScalarParamValue,
+): { numericValue: number; numericFallback: number } {
+  const numericFallback =
+    typeof prop.default === 'number' && Number.isFinite(prop.default)
+      ? prop.default
+      : (prop.minimum ?? 0)
+  const parsedVal = typeof val === 'number' ? val : Number(val)
+  const numericValue =
+    val !== '' && Number.isFinite(parsedVal) ? parsedVal : numericFallback
+  return { numericValue, numericFallback }
+}
+
+interface SchemaFieldProps {
+  fieldKey: string
+  prop: JsonSchemaProperty
+  val: ScalarParamValue
+  isReq: boolean
+  err?: string
+  dirtyInputClass?: string
+  inputId: string
+  onUpdate: (key: string, value: ScalarParamValue) => void
+}
+
+function SchemaField({
+  fieldKey,
+  prop,
+  val,
+  isReq,
+  err,
+  dirtyInputClass,
+  inputId,
+  onUpdate,
+}: SchemaFieldProps) {
+  const label = prop.title ?? fieldKey
+
+  if (prop.type === 'boolean') {
+    return (
+      <div
+        className={cn(
+          'sm:col-span-2 flex items-center justify-between rounded-md border border-border-subtle bg-bg-subtle/40 px-3 py-2.5',
+          dirtyInputClass,
+        )}
+      >
+        <div>
+          <div className="text-xs font-medium text-text-primary">{label}</div>
+          {prop.description ? (
+            <div className="text-[11px] text-text-tertiary">{prop.description}</div>
+          ) : null}
+        </div>
+        <Switch
+          id={inputId}
+          aria-label={label}
+          checked={Boolean(val)}
+          onCheckedChange={(checked) => onUpdate(fieldKey, checked)}
+        />
+      </div>
+    )
+  }
+
+  if (prop.enum && prop.enum.length > 0) {
+    return (
+      <div>
+        <FieldLabel htmlFor={inputId} label={label} required={isReq} />
+        <SelectField
+          id={inputId}
+          className={dirtyInputClass}
+          value={String(val)}
+          onChange={(e) => onUpdate(fieldKey, e.target.value)}
+        >
+          {prop.enum.map((opt) => (
+            <option key={String(opt)} value={String(opt)}>
+              {String(opt)}
+            </option>
+          ))}
+        </SelectField>
+        <FieldFooter description={prop.description} error={err} />
+      </div>
+    )
+  }
+
+  if (prop.type === 'integer' || prop.type === 'number') {
+    const { numericValue, numericFallback } = resolveNumericFieldValues(prop, val)
+    return (
+      <div>
+        <FieldLabel htmlFor={inputId} label={label} required={isReq} />
+        <NumberInput
+          id={inputId}
+          className={cn('mono-num', dirtyInputClass)}
+          min={prop.minimum}
+          max={prop.maximum}
+          integer={prop.type === 'integer'}
+          step={prop.type === 'integer' ? 1 : 'any'}
+          fallback={numericFallback}
+          value={numericValue}
+          onValueChange={(next) => onUpdate(fieldKey, next)}
+        />
+        <FieldFooter description={prop.description} error={err} />
+      </div>
+    )
+  }
+
+  return (
+    <div className="sm:col-span-2">
+      <FieldLabel htmlFor={inputId} label={label} required={isReq} />
+      <Input
+        id={inputId}
+        type="text"
+        className={cn('font-mono', dirtyInputClass)}
+        value={String(val)}
+        onChange={(e) => onUpdate(fieldKey, e.target.value)}
+      />
+      <FieldFooter description={prop.description} error={err} />
+    </div>
   )
 }
 
@@ -54,99 +184,21 @@ export function SchemaForm({
 
   return (
     <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-      {entries.map(([key, prop]) => {
-        const val = values[key] ?? prop.default ?? ''
-        const label = prop.title ?? key
-        const isReq = required.has(key)
-        const err = errors[key]
-        const dirtyInputClass = dirtyKeys?.has(key) ? 'border-accent ring-1 ring-accent/25' : undefined
-        const inputId = `${idPrefix}-${key}`
-
-        if (prop.type === 'boolean') {
-          return (
-            <div
-              key={key}
-              className={cn(
-                'sm:col-span-2 flex items-center justify-between rounded-md border border-border-subtle bg-bg-subtle/40 px-3 py-2.5',
-                dirtyInputClass,
-              )}
-            >
-              <div>
-                <div className="text-xs font-medium text-text-primary">{label}</div>
-                {prop.description ? (
-                  <div className="text-[11px] text-text-tertiary">{prop.description}</div>
-                ) : null}
-              </div>
-              <Switch
-                id={inputId}
-                aria-label={label}
-                checked={Boolean(val)}
-                onCheckedChange={(checked) => updateKey(key, checked)}
-              />
-            </div>
-          )
-        }
-
-        if (prop.enum && prop.enum.length > 0) {
-          return (
-            <div key={key}>
-              <FieldLabel htmlFor={inputId} label={label} required={isReq} />
-              <SelectField
-                id={inputId}
-                className={dirtyInputClass}
-                value={String(val)}
-                onChange={(e) => updateKey(key, e.target.value)}
-              >
-                {prop.enum.map((opt) => (
-                  <option key={String(opt)} value={String(opt)}>
-                    {String(opt)}
-                  </option>
-                ))}
-              </SelectField>
-              {err ? <p className="mt-1 text-[11px] text-status-danger">{err}</p> : null}
-            </div>
-          )
-        }
-
-        if (prop.type === 'integer' || prop.type === 'number') {
-          return (
-            <div key={key}>
-              <FieldLabel htmlFor={inputId} label={label} required={isReq} />
-              <Input
-                id={inputId}
-                type="number"
-                className={cn('mono-num', dirtyInputClass)}
-                min={prop.minimum}
-                max={prop.maximum}
-                step={prop.type === 'integer' ? 1 : 'any'}
-                value={val === '' ? '' : Number(val)}
-                onChange={(e) =>
-                  updateKey(
-                    key,
-                    e.target.value === '' ? '' : Number(e.target.value),
-                  )
-                }
-              />
-              {err ? <p className="mt-1 text-[11px] text-status-danger">{err}</p> : null}
-            </div>
-          )
-        }
-
-        return (
-          <div key={key} className="sm:col-span-2">
-            <FieldLabel htmlFor={inputId} label={label} required={isReq} />
-            <Input
-              id={inputId}
-              type="text"
-              className={cn('font-mono', dirtyInputClass)}
-              placeholder={prop.pattern ? `匹配 ${prop.pattern}` : undefined}
-              value={String(val)}
-              onChange={(e) => updateKey(key, e.target.value)}
-            />
-            {err ? <p className="mt-1 text-[11px] text-status-danger">{err}</p> : null}
-          </div>
-        )
-      })}
+      {entries.map(([key, prop]) => (
+        <SchemaField
+          key={key}
+          fieldKey={key}
+          prop={prop}
+          val={values[key] ?? prop.default ?? ''}
+          isReq={required.has(key)}
+          err={errors[key]}
+          dirtyInputClass={
+            dirtyKeys?.has(key) ? 'border-accent ring-1 ring-accent/25' : undefined
+          }
+          inputId={`${idPrefix}-${key}`}
+          onUpdate={updateKey}
+        />
+      ))}
     </div>
   )
 }

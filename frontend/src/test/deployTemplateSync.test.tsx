@@ -209,16 +209,17 @@ describe('Deploy template state sync and inline edits', () => {
     renderAppAt('/deploy')
     expect(await screen.findByText('参数配置 · ComfyUI')).toBeInTheDocument()
 
-    // Invalid port (> 65535) must block deployment and show validation error
-    fireEvent.change(screen.getByLabelText('port'), { target: { value: '99999' } })
-    await user.click(screen.getByRole('button', { name: /保存并开始模拟部署/ }))
-
-    expect(await screen.findByText(/不能大于 65535/)).toBeInTheDocument()
+    // Out-of-range port (> 65535) is clamped by NumberInput to schema maximum (65535) on blur
+    const portInput = screen.getByLabelText('port')
+    await user.clear(portInput)
+    await user.type(portInput, '99999')
+    await user.tab()
+    expect(portInput).toHaveValue(65535)
     expect(updateSpy).not.toHaveBeenCalled()
     expect(deploySpy).not.toHaveBeenCalled()
 
     // Valid port updates the template first, then calls createDeployment
-    fireEvent.change(screen.getByLabelText('port'), { target: { value: '8444' } })
+    fireEvent.change(portInput, { target: { value: '8444' } })
     await user.click(screen.getByRole('button', { name: /保存并开始模拟部署/ }))
 
     await waitFor(() => {

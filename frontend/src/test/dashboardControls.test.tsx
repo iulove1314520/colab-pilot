@@ -210,14 +210,71 @@ describe('Dashboard context-aware hero, inline GPU lifecycle actions, and mobile
       expect(toastSuccessSpy).toHaveBeenCalledWith('已恢复调度任务')
     })
 
-    // Cancel task
+    // Cancel task requires ConfirmDialog confirmation
     const cancelBtn = await screen.findByRole('button', { name: '取消' })
     await user.click(cancelBtn)
+    expect(cancelSpy).not.toHaveBeenCalled()
+
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText('取消当前 GPU 调度任务')).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: '确认取消' }))
 
     await waitFor(() => {
       expect(cancelSpy).toHaveBeenCalledWith('task_live_01')
       expect(toastInfoSpy).toHaveBeenCalledWith('已取消调度任务')
     })
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
+  })
+
+  it('keeps dashboard cancel ConfirmDialog open and shows error toast when cancelTask fails', async () => {
+    const user = userEvent.setup()
+    const realGetDashboard = api.getDashboard.bind(api)
+    const waitingTask = buildTask({ status: 'waiting' })
+
+    vi.spyOn(api, 'getDashboard').mockImplementation(async () => {
+      const base = await realGetDashboard()
+      return { ...base, task: waitingTask }
+    })
+    vi.spyOn(api, 'cancelTask').mockRejectedValueOnce(new Error('Cancel conflict 409'))
+    const toastErrorSpy = vi.spyOn(toast, 'error').mockImplementation(() => '')
+
+    renderDashboard()
+
+    const cancelBtn = await screen.findByRole('button', { name: '取消' })
+    await user.click(cancelBtn)
+
+    const dialog = await screen.findByRole('dialog')
+    await user.click(within(dialog).getByRole('button', { name: '确认取消' }))
+
+    await waitFor(() => {
+      expect(toastErrorSpy).toHaveBeenCalledWith('Cancel conflict 409')
+    })
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    expect(within(screen.getByRole('dialog')).getByRole('button', { name: '确认取消' })).toBeInTheDocument()
+  })
+
+  it('renders disabled pause and cancel controls with pulsing badge when task is reconciling', async () => {
+    const realGetDashboard = api.getDashboard.bind(api)
+    const reconcilingTask = buildTask({ status: 'reconciling' })
+
+    vi.spyOn(api, 'getDashboard').mockImplementation(async () => {
+      const base = await realGetDashboard()
+      return { ...base, task: reconcilingTask }
+    })
+
+    renderDashboard()
+
+    const pauseBtn = await screen.findByRole('button', { name: '暂停' })
+    const cancelBtn = screen.getByRole('button', { name: '取消' })
+    expect(pauseBtn).toBeDisabled()
+    expect(cancelBtn).toBeDisabled()
+
+    const badge = screen.getByText('状态对账中')
+    const dot = badge.querySelector('span[aria-hidden="true"]')
+    expect(dot).not.toBeNull()
+    expect(dot?.className).toContain('animate-pulse')
   })
 
   it('supports inline Claim, Extend 60m, and Stop (+ ConfirmDialog) for pilot sessions and invalidates dashboard & sessions', async () => {
