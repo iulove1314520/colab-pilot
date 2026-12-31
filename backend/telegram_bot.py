@@ -1,4 +1,4 @@
-"""Telegram bot transport, polling loop, event notification delivery, and service facade."""
+"""TelegramService lifecycle, polling, event notification orchestration, and public facade."""
 
 import asyncio
 import os
@@ -12,51 +12,53 @@ from aiogram.utils.token import validate_token
 from pydantic import BaseModel, Field, ValidationError
 
 import auto_schedule
-import storage
 from models import Ack, Notification, Session, Task, Telegram, Toggle, notifications
 from storage import Problem, now
 from stream import batch
 from telegram_commands import (
     WaitUpdated,
     adjust_wait,
-    handle_daily,
     mock_command,
-    parse,
     process_live_colab,
     process_readonly_colab,
     tg_request,
 )
-from telegram_format import (
+from telegram_daily import (
+    DAILY_USAGE,
+    OUTCOME_LABELS,
+    WEEKDAY_NAMES,
+    daily_buttons,
+    format_daily_card,
+    format_daily_summary,
+    format_weekdays,
+    handle_daily,
+)
+from telegram_views import (
     A100_VRAM_TIERS,
     BOT_MENU,
     BUTTON_LABELS,
     COLAB_LIVE_COMMANDS,
     COLAB_READONLY_COMMANDS,
     COMMANDS,
-    DAILY_USAGE,
     DEFAULT_TIMEZONE,
     ERROR_LABELS,
     EVENT_LABELS,
     GPU_COMMANDS,
     LIVE_KEYBOARD_ROWS,
-    OUTCOME_LABELS,
     QUEUE_STATES,
     QUICK_KEYBOARD_ACTIONS,
     READONLY_KEYBOARD_ROWS,
     SCHEDULE_COMMANDS,
     STATE_LABELS,
     WAIT_ACTIONS,
-    WEEKDAY_NAMES,
     buttons,
     configured_timezone,
     configured_timezone_name,
-    daily_buttons,
     deadline_text,
     format_candidate,
-    format_daily_card,
-    format_daily_summary,
     format_task_progress,
-    format_weekdays,
+    parse,
+    parse_text_action,
     quick_keyboard,
     select_gpu,
     split_schedule_arg,
@@ -234,7 +236,8 @@ class TelegramService:
         return ack
 
     def process(self, update):
-        parsed = parse(update, self.user)
+        at = now()
+        parsed = parse(update, self.user, at=at)
         with self.db.transaction(True) as store:
             cfg = state(store)
             if not cfg.enabled or update.update_id < cfg.offset:
@@ -246,27 +249,33 @@ class TelegramService:
             if not self.access or self.access.allow_allocate:
                 action, arg, target = parsed
                 if action in WAIT_ACTIONS:
-                    return adjust_wait(store, action, arg, target)
+                    return adjust_wait(store, action, arg, target, at=at)
                 if action in SCHEDULE_COMMANDS and arg:
                     _, wait_arg = split_schedule_arg(action, arg)
                     if wait_arg:
                         try:
-                            wait_value(wait_arg, storage.now())
+                            wait_value(wait_arg, at)
                         except ValueError:
                             return wait_hint(), None
             if not self.access:
                 try:
                     with store.conn.begin_nested():
-                        result, keyboard = mock_command(store, *parsed)
+                        result, keyboard = mock_command(store, *parsed, at=at)
                     return "[MOCK] " + result, keyboard
                 except (Problem, ValidationError) as e:
                     return "[MOCK] " + getattr(e, "code", "invalid_request"), None
         if not self.access.allow_allocate:
-            return process_readonly_colab(self.db, self.access, *parsed)
-        return self._process_live_colab(*parsed)
+            return process_readonly_colab(self.db, self.access, *parsed, at=at)
+        return process_live_colab(self.db, self.access, *parsed, at=at)
 
-    def _process_live_colab(self, action, arg, target):
-        return process_live_colab(self.db, self.access, action, arg, target)
+    def _event_keyboard(self, event):
+        if event.type != "task.succeeded":
+            return None
+        with self.db.transaction() as store:
+            session = store.active(Session)
+            if session and session.task_id == event.resource_id:
+                return buttons(session, allow_deploy=not self.access)
+        return None
 
     async def notify(self, bot):
         cfg = await asyncio.to_thread(self.current)
@@ -322,28 +331,18 @@ class TelegramService:
                     if task.status in ("succeeded", "failed", "timed_out", "cancelled"):
                         prog_tid = prog_mid = prog_text = None
                 if event.type != "task.updated" and cfg.events.get(event.type, False):
-                    keyboard = None
-                    if event.type == "task.succeeded":
-                        with self.db.transaction() as store:
-                            session = store.active(Session)
-                            if session and session.task_id == event.resource_id:
-                                keyboard = buttons(
-                                    session, allow_deploy=not self.access
-                                )
-                    label = EVENT_LABELS.get(event.type, event.type)
                     await bot.send_message(
-                        self.user, label, reply_markup=keyboard, parse_mode="HTML"
+                        self.user,
+                        EVENT_LABELS.get(event.type, event.type),
+                        reply_markup=self._event_keyboard(event),
+                        parse_mode="HTML",
                     )
             elif cfg.events.get(event.type, False):
-                keyboard = None
-                if event.type == "task.succeeded":
-                    with self.db.transaction() as store:
-                        session = store.active(Session)
-                        if session and session.task_id == event.resource_id:
-                            keyboard = buttons(session, allow_deploy=not self.access)
-                label = EVENT_LABELS.get(event.type, event.type)
                 await bot.send_message(
-                    self.user, label, reply_markup=keyboard, parse_mode="HTML"
+                    self.user,
+                    EVENT_LABELS.get(event.type, event.type),
+                    reply_markup=self._event_keyboard(event),
+                    parse_mode="HTML",
                 )
             cursor = event.sequence
         with self.db.transaction(True) as store:
@@ -388,17 +387,8 @@ class TelegramService:
             and update.message
             and isinstance(result[1], InlineKeyboardMarkup)
         ):
-            text = (update.message.text or "").strip()
-            action = (
-                QUICK_KEYBOARD_ACTIONS[text][0]
-                if text in QUICK_KEYBOARD_ACTIONS
-                else (
-                    text[1:].partition(" ")[0].split("@")[0].lower()
-                    if text.startswith("/")
-                    else None
-                )
-            )
-            if action in ("start", "help"):
+            parsed_action = parse_text_action(update.message.text or "")
+            if parsed_action and parsed_action[0] in ("start", "help"):
                 await bot.send_message(
                     self.user,
                     "⌨️ 底部快捷键盘已就绪",

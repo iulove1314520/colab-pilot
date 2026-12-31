@@ -80,6 +80,22 @@ def test_runtime_common_dependency_boundary():
     )
 
 
+def test_telegram_views_dependency_boundary():
+    path = BACKEND_DIR / "telegram_views.py"
+    assert path.exists(), "backend/telegram_views.py must exist"
+    imported = _imported_top_level_modules(path)
+    allowed = set(sys.stdlib_module_names) | {
+        "aiogram",
+        "analytics",
+        "models",
+        "storage",
+    }
+    disallowed = sorted(imported - allowed)
+    assert not disallowed, (
+        f"telegram_views.py may only import stdlib, aiogram, analytics, models, and storage; found: {disallowed}"
+    )
+
+
 def test_cycle_detector_catches_synthetic_cycles():
     cyclic = {"a": {"b"}, "b": {"c"}, "c": {"a"}}
     assert _find_cycles(cyclic) == [["a", "b", "c", "a"]]
@@ -116,7 +132,14 @@ def test_colab_runtime_layering_boundaries():
 
 def test_telegram_module_boundaries():
     forbidden = {
-        "telegram_format": {
+        "telegram_views": {
+            "telegram_daily",
+            "telegram_commands",
+            "telegram_bot",
+            "runtime",
+            "colab_runtime",
+        },
+        "telegram_daily": {
             "telegram_commands",
             "telegram_bot",
             "runtime",
