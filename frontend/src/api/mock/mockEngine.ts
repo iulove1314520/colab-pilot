@@ -5,6 +5,8 @@ import type {
   AnalyticsGroupBy,
   AttemptRecord,
   AuthSessionStatus,
+  AutoSchedule,
+  AutoScheduleInput,
   Bucket,
   CandidateCheck,
   Dashboard,
@@ -83,6 +85,27 @@ class MockEngine {
   private taskLogs: Record<string, Log[]> = clone(INITIAL_TASK_LOGS)
   private taskAttempts: Record<string, AttemptRecord[]> = {}
   private history: HistoryItem[] = clone(INITIAL_HISTORY)
+  private autoSchedule: AutoSchedule = {
+    enabled: false,
+    timezone: 'UTC',
+    start_time: '02:00',
+    end_time: '08:00',
+    weekdays: [1, 2, 3, 4, 5, 6, 7],
+    policy: null,
+    template_id: null,
+    active_now: false,
+    current_window_start: null,
+    current_window_end: null,
+    next_window_start: null,
+    next_window_end: null,
+    last_window_key: null,
+    last_triggered_at: null,
+    last_task_id: null,
+    last_checked_at: null,
+    last_outcome: null,
+    last_error: null,
+    updated_at: null,
+  }
   private passkeys: PasskeySummary[] = [
     {
       id: 'pk_mock_1password',
@@ -186,6 +209,7 @@ class MockEngine {
             gpu,
             region: 'us-central1',
             metrics: {
+              source: 'mock',
               sampled_at: nowIso,
               gpu_name: `NVIDIA ${gpu}`,
               vram_total_mib: hw.vram_options_mib[0] ?? 23034,
@@ -257,11 +281,7 @@ class MockEngine {
         } else {
           activeTask.status = 'waiting'
           activeTask.next_attempt_at = new Date(Date.now() + 6000).toISOString()
-          activeTask.error = {
-            code: 'capacity_exhausted',
-            message: `${activeTask.current_gpu} capacity exhausted; retrying after backoff`,
-            request_id: `req_${Date.now().toString().slice(-5)}`,
-          }
+          activeTask.error = 'capacity_exhausted'
           const log: Log = {
             id: `tlog_${Date.now()}`,
             resource_id: activeTask.id,
@@ -491,6 +511,22 @@ class MockEngine {
       ? INITIAL_PLUGIN_SCHEMAS.filter((s) => s.kind === kind)
       : INITIAL_PLUGIN_SCHEMAS
     return clone({ items, total: items.length })
+  }
+
+  async getAutoSchedule(): Promise<AutoSchedule> {
+    await delay(60)
+    return clone(this.autoSchedule)
+  }
+
+  async updateAutoSchedule(body: AutoScheduleInput): Promise<AutoSchedule> {
+    await delay(100)
+    this.autoSchedule = {
+      ...this.autoSchedule,
+      ...clone(body),
+      updated_at: new Date().toISOString(),
+    }
+    this.emit('auto_schedule.updated', null)
+    return clone(this.autoSchedule)
   }
 
   async getTasks(): Promise<Page<Task>> {
@@ -759,10 +795,37 @@ class MockEngine {
       if (target) {
         target.status = 'released'
         target.ended_at = new Date().toISOString()
+        const linkedTask: Task =
+          this.tasks.find((t) => t.id === target.task_id || t.session_id === target.id) ?? {
+            id: target.task_id ?? `task_${target.id}`,
+            account_id: target.account_id,
+            policy: clone(this.settings.policy),
+            template_id: null,
+            status: 'succeeded',
+            created_at: target.started_at ?? target.ended_at,
+            deadline: target.ended_at,
+            next_attempt_at: null,
+            attempts: 1,
+            current_gpu: target.gpu,
+            session_id: target.id,
+            error: null,
+            finished_at: target.started_at ?? target.ended_at,
+          }
+        const waitSeconds =
+          linkedTask.finished_at && linkedTask.created_at
+            ? Math.max(
+                0,
+                Math.round(
+                  (new Date(linkedTask.finished_at).getTime() -
+                    new Date(linkedTask.created_at).getTime()) /
+                    1000,
+                ),
+              )
+            : 0
         this.history.unshift({
-          task: null,
+          task: clone(linkedTask),
           session: clone(target),
-          wait_seconds: null,
+          wait_seconds: waitSeconds,
           measured_cu: target.estimated_cu,
         })
         this.sessions = this.sessions.filter((s) => s.id !== id)

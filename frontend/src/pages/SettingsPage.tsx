@@ -192,10 +192,9 @@ export function SettingsPage() {
                 type="number"
                 className="mono-num"
                 min={1}
+                max={1}
                 value={form.max_sessions}
-                onChange={(e) =>
-                  updateForm({ max_sessions: Math.max(1, Number(e.target.value) || 1) })
-                }
+                onChange={() => updateForm({ max_sessions: 1 })}
               />
             </div>
             <div>
@@ -205,12 +204,9 @@ export function SettingsPage() {
                 type="number"
                 className="mono-num"
                 min={1}
+                max={1}
                 value={form.max_concurrent_requests}
-                onChange={(e) =>
-                  updateForm({
-                    max_concurrent_requests: Math.max(1, Number(e.target.value) || 1),
-                  })
-                }
+                onChange={() => updateForm({ max_concurrent_requests: 1 })}
               />
             </div>
           </div>

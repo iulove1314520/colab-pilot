@@ -79,6 +79,9 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
+      - name: Check OpenAPI generated types freshness
+        run: npm run openapi:check
+
       - name: Typecheck frontend
         run: npm run typecheck
 
