@@ -12,10 +12,11 @@ import { WS_EVENT_LABELS } from '@/lib/domainLabels'
 import { getWsUrl } from '@/lib/env'
 import { useAuthStore } from '@/stores/authStore'
 import { useUiStore } from '@/stores/uiStore'
-import type { Log, Page, WsEventFrame, WsReadyFrame } from '@/types/api'
+import type { Log, Page, WsEventFrame, WsHeartbeatFrame, WsReadyFrame } from '@/types/api'
 import { queryKeys } from './endpoints'
 
 export const MAX_BUFFERED_LOGS = 500
+export const WS_HEARTBEAT_TIMEOUT_MS = 60_000
 
 const seenLogIdsByPage = new WeakMap<Page<Log>, Set<string>>()
 
@@ -55,9 +56,10 @@ export function appendUniqueLog(
 }
 
 /**
- * Conforms strictly to contracts/websocket.md (Event stream v0.1.0):
+ * Conforms strictly to contracts/websocket.md (Event stream v0.9.0):
  * - First client frame: {"type":"authenticate","token":"<operator token>","after"?: number}
- * - Never sends token in URL or subprotocol
+ * - Never sends token in URL or subprotocol; sends no client frames after authentication
+ * - Ignores ready/heartbeat control frames in sequence tracking and resets liveness watchdog on every frame
  * - Tracks global sequence, ignores duplicates, resyncs on gap or resync_required
  * - Jittered backoff 1s..30s; does NOT auto-retry 4401 (auth failure) or 4403 (origin denial)
  */
@@ -65,6 +67,8 @@ class RealtimeClient {
   private ws: WebSocket | null = null
   private reconnectAttempt = 0
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null
+  private watchdogTimer: ReturnType<typeof setTimeout> | null = null
+  private lastFrameAt: number | null = null
   private queryClient: QueryClient | null = null
   private active = false
   private lastSequence: number | null = null
@@ -78,36 +82,110 @@ class RealtimeClient {
 
   reconnectNow() {
     if (!this.active) return
-    if (this.reconnectTimer) {
-      clearTimeout(this.reconnectTimer)
-      this.reconnectTimer = null
-    }
+    this.clearReconnectTimer()
+    this.clearWatchdogTimer()
+    this.lastFrameAt = null
     this.reconnectAttempt = 0
-    if (this.ws) {
-      this.ws.close()
-      this.ws = null
+    const prev = this.ws
+    this.ws = null
+    if (prev) {
+      prev.close()
     }
+    useUiStore.getState().setWsState('reconnecting', { nextRetryAt: null })
     this.openSocket()
+  }
+
+  checkLiveness() {
+    if (!this.active || !this.ws || this.lastFrameAt === null) return
+    const elapsed = Date.now() - this.lastFrameAt
+    if (elapsed >= WS_HEARTBEAT_TIMEOUT_MS) {
+      this.handleWatchdogTimeout(this.ws)
+      return
+    }
+    this.armWatchdog(this.ws, WS_HEARTBEAT_TIMEOUT_MS - elapsed)
   }
 
   disconnect() {
     this.active = false
     this.lastSequence = null
-    if (this.reconnectTimer) {
+    this.lastFrameAt = null
+    this.clearReconnectTimer()
+    this.clearWatchdogTimer()
+    const prev = this.ws
+    this.ws = null
+    if (prev) {
+      prev.close()
+    }
+    useUiStore.getState().setWsNextRetryAt(null)
+  }
+
+  private clearReconnectTimer() {
+    if (this.reconnectTimer !== null) {
       clearTimeout(this.reconnectTimer)
       this.reconnectTimer = null
     }
-    if (this.ws) {
-      this.ws.close()
-      this.ws = null
+  }
+
+  private clearWatchdogTimer() {
+    if (this.watchdogTimer !== null) {
+      clearTimeout(this.watchdogTimer)
+      this.watchdogTimer = null
     }
+  }
+
+  private resetWatchdog(ws: WebSocket) {
+    if (!this.active || this.ws !== ws) return
+    this.lastFrameAt = Date.now()
+    this.armWatchdog(ws, WS_HEARTBEAT_TIMEOUT_MS)
+  }
+
+  private armWatchdog(ws: WebSocket, delayMs: number) {
+    this.clearWatchdogTimer()
+    this.watchdogTimer = setTimeout(() => {
+      this.watchdogTimer = null
+      if (!this.active || this.ws !== ws) return
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        return
+      }
+      if (this.lastFrameAt !== null) {
+        const elapsed = Date.now() - this.lastFrameAt
+        if (elapsed < WS_HEARTBEAT_TIMEOUT_MS) {
+          this.armWatchdog(ws, WS_HEARTBEAT_TIMEOUT_MS - elapsed)
+          return
+        }
+      }
+      this.handleWatchdogTimeout(ws)
+    }, Math.max(0, delayMs))
+  }
+
+  private handleWatchdogTimeout(ws: WebSocket) {
+    if (!this.active || this.ws !== ws) return
+    this.clearWatchdogTimer()
+    this.clearReconnectTimer()
+    this.ws = null
+    this.lastFrameAt = null
+    try {
+      ws.close()
+    } catch {
+      // ignore close errors on stale socket
+    }
+    useUiStore.getState().setWsState('reconnecting', {
+      closeCode: null,
+      closeReason: 'heartbeat_timeout',
+      nextRetryAt: null,
+    })
+    this.reconnectAttempt = 0
+    this.openSocket()
   }
 
   private openSocket() {
     if (!this.active) return
     const { operatorToken, authenticated } = useAuthStore.getState()
     if (!operatorToken && !authenticated) {
-      useUiStore.getState().setWsState('disconnected')
+      this.clearReconnectTimer()
+      this.clearWatchdogTimer()
+      this.lastFrameAt = null
+      useUiStore.getState().setWsState('disconnected', { nextRetryAt: null })
       return
     }
 
@@ -116,6 +194,7 @@ class RealtimeClient {
       this.ws = ws
 
       ws.onopen = () => {
+        if (!this.active || this.ws !== ws) return
         const authFrame:
           | { type: 'authenticate'; token: string; after?: number }
           | { type: 'authenticate'; use_cookie: true; after?: number } = operatorToken
@@ -125,13 +204,23 @@ class RealtimeClient {
           authFrame.after = this.lastSequence
         }
         ws.send(JSON.stringify(authFrame))
+        this.resetWatchdog(ws)
       }
 
       ws.onmessage = (msg) => {
+        if (!this.active || this.ws !== ws) return
+        this.resetWatchdog(ws)
         try {
-          const parsed = JSON.parse(String(msg.data)) as WsReadyFrame | WsEventFrame
+          const parsed = JSON.parse(String(msg.data)) as
+            | WsReadyFrame
+            | WsHeartbeatFrame
+            | WsEventFrame
+          if ('type' in parsed && parsed.type === 'heartbeat') {
+            return
+          }
           if ('type' in parsed && parsed.type === 'ready') {
             this.reconnectAttempt = 0
+            this.clearReconnectTimer()
             useUiStore.getState().setWsState('connected')
             if (this.lastSequence === null) {
               this.lastSequence = parsed.latest
@@ -150,38 +239,69 @@ class RealtimeClient {
       }
 
       ws.onclose = (ev) => {
+        if (this.ws !== ws) return
         this.ws = null
+        this.clearWatchdogTimer()
+        this.lastFrameAt = null
         if (!this.active) return
-        if (ev.code === 4401 || ev.code === 4403) {
-          useUiStore.getState().setWsState('auth_failed')
-          if (ev.code === 4401) {
-            useAuthStore
-              .getState()
-              .clearOperatorToken('实时连接认证已失效 (4401)，请重新登录。')
-          }
+        if (ev.code === 4401) {
+          this.clearReconnectTimer()
+          useUiStore.getState().setWsState('auth_failed', {
+            closeCode: 4401,
+            closeReason: 'auth_expired',
+            nextRetryAt: null,
+          })
+          useAuthStore
+            .getState()
+            .clearOperatorToken('实时连接认证已失效 (4401)，请重新登录。')
           return
         }
-        useUiStore.getState().setWsState('reconnecting')
+        if (ev.code === 4403) {
+          this.clearReconnectTimer()
+          useUiStore.getState().setWsState('disconnected', {
+            closeCode: 4403,
+            closeReason: 'origin_rejected',
+            nextRetryAt: null,
+          })
+          return
+        }
+        useUiStore.getState().setWsState('reconnecting', {
+          closeCode: ev.code || null,
+          closeReason: 'connection_lost',
+          nextRetryAt: null,
+        })
         this.scheduleReconnect()
       }
 
       ws.onerror = () => {
+        if (this.ws !== ws) return
         ws.close()
       }
     } catch {
-      useUiStore.getState().setWsState('disconnected')
+      this.ws = null
+      this.clearWatchdogTimer()
+      this.lastFrameAt = null
+      useUiStore.getState().setWsState('disconnected', {
+        closeCode: null,
+        closeReason: 'connection_lost',
+        nextRetryAt: null,
+      })
       this.scheduleReconnect()
     }
   }
 
   private scheduleReconnect() {
     if (!this.active) return
+    this.clearReconnectTimer()
     const base = Math.min(30_000, 1000 * Math.pow(2, this.reconnectAttempt))
-    const jitter = base * (0.8 + Math.random() * 0.4)
+    const delayMs = Math.round(base * (0.8 + Math.random() * 0.4))
     this.reconnectAttempt += 1
+    useUiStore.getState().setWsNextRetryAt(Date.now() + delayMs)
     this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null
+      useUiStore.getState().setWsNextRetryAt(null)
       this.openSocket()
-    }, Math.round(jitter))
+    }, delayMs)
   }
 
   private handleEvent(event: WsEventFrame) {

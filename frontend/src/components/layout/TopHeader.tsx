@@ -8,6 +8,7 @@ import {
   LogOut,
   Menu,
   Moon,
+  RefreshCw,
   ShieldCheck,
   Sun,
   Wifi,
@@ -19,7 +20,7 @@ import { realtimeClient } from '@/api/wsClient'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { useAccounts, useHealth, useLogoutSession } from '@/hooks'
-import { HEALTH_PROVIDER_BADGE, WS_STATE_BADGE } from '@/lib/domainLabels'
+import { getWsConnectionDisplay, HEALTH_PROVIDER_BADGE } from '@/lib/domainLabels'
 import { cn, formatRelativeTime } from '@/lib/utils'
 import { useAuthStore } from '@/stores/authStore'
 import { useUiStore } from '@/stores/uiStore'
@@ -85,6 +86,7 @@ export function TopHeader() {
   const theme = useUiStore((s) => s.theme)
   const toggleTheme = useUiStore((s) => s.toggleTheme)
   const wsState = useUiStore((s) => s.wsState)
+  const wsCloseReason = useUiStore((s) => s.wsCloseReason)
   const notifications = useUiStore((s) => s.notifications)
   const markAllRead = useUiStore((s) => s.markAllNotificationsRead)
   const setMobileDrawerOpen = useUiStore((s) => s.setMobileDrawerOpen)
@@ -123,7 +125,7 @@ export function TopHeader() {
   const primaryAccount = accountsPage?.items[0] ?? null
   const googleAccount = getGoogleAccountDisplay(primaryAccount)
 
-  const wsBadge = WS_STATE_BADGE[wsState]
+  const wsDisplay = getWsConnectionDisplay(wsState, wsCloseReason)
   const ConnIcon = wsState === 'connected' || wsState === 'reconnecting' ? Wifi : WifiOff
 
   const providerBadge = health?.provider
@@ -157,11 +159,37 @@ export function TopHeader() {
 
         <div className="flex items-center gap-1.5 sm:gap-2">
           {/* Backend / WS status */}
-          <Badge tone={wsBadge.tone} dot pulse={wsState === 'reconnecting'}>
-            <ConnIcon className="hidden h-3 w-3 sm:inline" aria-hidden="true" />
-            <span className="hidden sm:inline">{wsBadge.headerLabel}</span>
-            <span className="sm:hidden">{wsBadge.compactLabel}</span>
-          </Badge>
+          {wsState === 'connected' ? (
+            <Badge tone={wsDisplay.tone} dot>
+              <ConnIcon className="hidden h-3 w-3 sm:inline" aria-hidden="true" />
+              <span className="hidden sm:inline">{wsDisplay.headerLabel}</span>
+              <span className="sm:hidden">{wsDisplay.compactLabel}</span>
+            </Badge>
+          ) : (
+            <button
+              type="button"
+              onClick={() => realtimeClient.reconnectNow()}
+              aria-label={`${wsDisplay.headerLabel}，点击立即重连`}
+              title={`${wsDisplay.headerLabel}，点击立即重连`}
+              className={cn(
+                'inline-flex items-center gap-1.5 rounded-[4px] border px-2 py-0.5 text-[11px] font-medium leading-4 whitespace-nowrap transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent cursor-pointer',
+                wsDisplay.tone === 'warn'
+                  ? 'bg-status-warn-bg text-status-warn border-status-warn/25'
+                  : 'bg-status-danger-bg text-status-danger border-status-danger/25',
+              )}
+            >
+              <span
+                className={cn(
+                  'h-1.5 w-1.5 rounded-full bg-current',
+                  wsState === 'reconnecting' && 'animate-pulse',
+                )}
+                aria-hidden="true"
+              />
+              <RefreshCw className="hidden h-3 w-3 sm:inline" aria-hidden="true" />
+              <span className="hidden sm:inline">{wsDisplay.headerLabel}</span>
+              <span className="sm:hidden">{wsDisplay.compactLabel}</span>
+            </button>
+          )}
 
           {/* Notifications */}
           <Popover.Root>
