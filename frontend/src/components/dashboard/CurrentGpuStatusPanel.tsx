@@ -1,66 +1,26 @@
 import * as React from 'react'
 import { CheckCircle2, Clock, Gauge, Lock, Power } from 'lucide-react'
 import { Link } from 'react-router'
-import { toast } from 'sonner'
 import { SessionExtendControl } from '@/components/sessions/SessionExtendControl'
+import { StopSessionConfirmDialog } from '@/components/sessions/StopSessionConfirmDialog'
+import {
+  canMutateSession,
+  getSessionDeadlineCountdown,
+  useSessionLifecycleActions,
+  type SessionDeadlineInfo,
+} from '@/components/sessions/useSessionLifecycleActions'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
-import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { PercentTelemetryBar, VramTelemetryBar } from '@/components/ui/TelemetryBar'
 import { EmptyState, InlineErrorBanner } from '@/components/ui/StateViews'
-import { useClaimSession, useExtendSession, useStopSession } from '@/hooks'
 import {
-  formatApiError,
   getMetricsSourceBadge,
   SESSION_OWNERSHIP_LABEL,
   SESSION_STATE_BADGE,
 } from '@/lib/domainLabels'
 import { cn, formatCountdown, formatDateTime, formatNumber, getErrorMessage } from '@/lib/utils'
 import type { HealthProvider, Session } from '@/types/api'
-
-interface DeadlineInfo {
-  kind: 'claim' | 'stop'
-  label: string
-  seconds: number | null
-}
-
-function getDeadlineCountdown(session: Session, nowMs: number): DeadlineInfo {
-  const candidates: Array<{ kind: 'claim' | 'stop'; label: string; ms: number }> = []
-  if (session.claim_by) {
-    candidates.push({
-      kind: 'claim',
-      label: '接管截止',
-      ms: new Date(session.claim_by).getTime(),
-    })
-  }
-  if (session.stop_at) {
-    candidates.push({
-      kind: 'stop',
-      label: '自动停止',
-      ms: new Date(session.stop_at).getTime(),
-    })
-  }
-  if (candidates.length === 0) {
-    return { kind: 'stop', label: '自动停止', seconds: null }
-  }
-  candidates.sort((a, b) => a.ms - b.ms)
-  const earliest = candidates[0]
-  return {
-    kind: earliest.kind,
-    label: earliest.label,
-    seconds: Math.max(0, Math.floor((earliest.ms - nowMs) / 1000)),
-  }
-}
-
-function canMutateSession(session: Session): boolean {
-  return (
-    session.ownership === 'pilot' &&
-    session.status !== 'releasing' &&
-    session.status !== 'released' &&
-    session.status !== 'unknown'
-  )
-}
 
 function SessionDeadlineCallout({
   session,
@@ -69,7 +29,7 @@ function SessionDeadlineCallout({
   onClaim,
 }: {
   session: Session
-  deadline: DeadlineInfo
+  deadline: SessionDeadlineInfo
   isClaiming: boolean
   onClaim: () => void
 }) {
@@ -171,7 +131,7 @@ function ActiveSessionBody({
   session: Session
   vramUsedGb: number | null
   vramTotalGb: number | null
-  deadline: DeadlineInfo
+  deadline: SessionDeadlineInfo
   isClaiming: boolean
   isExtending: boolean
   onClaim: () => void
@@ -305,7 +265,6 @@ export function CurrentGpuStatusPanel({
   sessionsFetching,
   onRetrySessions,
 }: CurrentGpuStatusPanelProps) {
-  const [stopTarget, setStopTarget] = React.useState<Session | null>(null)
   const [nowMs, setNowMs] = React.useState(() => Date.now())
 
   const hasDeadline = Boolean(primarySession?.claim_by || primarySession?.stop_at)
@@ -316,26 +275,8 @@ export function CurrentGpuStatusPanel({
     return () => clearInterval(id)
   }, [hasDeadline])
 
-  const claimMutation = useClaimSession({
-    onSuccess: () => toast.success('已确认接管实例，接管倒计时已清除'),
-    onError: (err) => toast.error(getErrorMessage(err) ?? '接管失败'),
-  })
-
-  const extendMutation = useExtendSession({
-    onSuccess: (updated, vars) => {
-      const suffix = updated.stop_at ? `（新自动停止：${formatDateTime(updated.stop_at)}）` : ''
-      toast.success(`已延长运行时间 +${vars.minutes} 分钟${suffix}`)
-    },
-    onError: (err) => toast.error(formatApiError(err, '延长时间失败')),
-  })
-
-  const stopMutation = useStopSession({
-    onSuccess: () => {
-      setStopTarget(null)
-      toast.info('实例正在释放中，等待远端确认释放')
-    },
-    onError: (err) => toast.error(getErrorMessage(err) ?? '停止实例失败'),
-  })
+  const { claimMutation, extendMutation, stopMutation, stopTarget, setStopTarget } =
+    useSessionLifecycleActions()
 
   return (
     <>
@@ -355,7 +296,11 @@ export function CurrentGpuStatusPanel({
               session={primarySession}
               vramUsedGb={vramUsedGb}
               vramTotalGb={vramTotalGb}
-              deadline={getDeadlineCountdown(primarySession, nowMs)}
+              deadline={getSessionDeadlineCountdown(
+                primarySession.claim_by,
+                primarySession.stop_at,
+                nowMs,
+              )}
               isClaiming={claimMutation.isPending}
               isExtending={extendMutation.isPending}
               onClaim={() => claimMutation.mutate(primarySession.id)}
@@ -376,20 +321,11 @@ export function CurrentGpuStatusPanel({
         </PanelBody>
       </Panel>
 
-      <ConfirmDialog
-        open={Boolean(stopTarget)}
-        onOpenChange={(open) => {
-          if (!open) setStopTarget(null)
-        }}
-        title={`停止实例 ${stopTarget?.id ?? ''}`}
-        description="停止操作将进入释放中状态，直至后端确认远端 Colab 运行时彻底释放。"
-        warningNote="警告：实例本地磁盘（/content）中未保存至 Google Drive 或外部存储的临时数据可能永久丢失。"
-        confirmLabel="确认停止实例"
-        destructive
+      <StopSessionConfirmDialog
+        session={stopTarget}
         loading={stopMutation.isPending}
-        onConfirm={() => {
-          if (stopTarget) stopMutation.mutate(stopTarget.id)
-        }}
+        onClose={() => setStopTarget(null)}
+        onConfirm={(sessionId) => stopMutation.mutate(sessionId)}
       />
     </>
   )
