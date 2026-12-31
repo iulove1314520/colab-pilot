@@ -4,7 +4,7 @@ import { useAuthStore } from '@/stores/authStore'
 import { useUiStore } from '@/stores/uiStore'
 import type { Log, Page, WsEventFrame, WsReadyFrame } from '@/types/api'
 import { queryKeys } from './endpoints'
-import { mockEngine } from './mock/mockEngine'
+import { loadMockEngine } from './mock/loadMockEngine'
 
 /**
  * Conforms strictly to contracts/websocket.md (Event stream v0.1.0):
@@ -20,17 +20,27 @@ class RealtimeClient {
   private mockUnsub: (() => void) | null = null
   private queryClient: QueryClient | null = null
   private active = false
+  private connectEpoch = 0
   private lastSequence: number | null = null
 
   connect(queryClient: QueryClient) {
     this.queryClient = queryClient
     if (this.active) return
     this.active = true
+    const epoch = ++this.connectEpoch
 
     if (IS_MOCK_MODE) {
       useUiStore.getState().setWsState('connected')
       useUiStore.getState().markSynced()
-      this.mockUnsub = mockEngine.subscribeWs((event) => this.handleEvent(event))
+      void loadMockEngine()
+        .then((mockEngine) => {
+          if (!this.active || this.connectEpoch !== epoch) return
+          this.mockUnsub = mockEngine.subscribeWs((event) => this.handleEvent(event))
+        })
+        .catch(() => {
+          if (!this.active || this.connectEpoch !== epoch) return
+          useUiStore.getState().setWsState('disconnected')
+        })
       return
     }
 
@@ -53,6 +63,7 @@ class RealtimeClient {
 
   disconnect() {
     this.active = false
+    this.connectEpoch += 1
     if (this.mockUnsub) {
       this.mockUnsub()
       this.mockUnsub = null
