@@ -1,0 +1,16 @@
+# Optional Compose override for pulling prebuilt GHCR release images instead of
+# building containers locally.
+#
+# Usage:
+#   PILOT_IMAGE_TAG=v1.0.0 \
+#   PILOT_BACKEND_DIGEST=sha256:... \
+#   PILOT_WEB_DIGEST=sha256:... \
+#   docker compose -f docker-compose.yml -f deploy/web.yml -f deploy/release.yml up -d
+services:
+  backend:
+    image: ${PILOT_BACKEND_IMAGE:-ghcr.io/iulove1314520/colab-pilot-backend}:${PILOT_IMAGE_TAG:-latest}${PILOT_BACKEND_DIGEST:+@${PILOT_BACKEND_DIGEST}}
+    build: !reset null
+
+  web:
+    image: ${PILOT_WEB_IMAGE:-ghcr.io/iulove1314520/colab-pilot-web}:${PILOT_IMAGE_TAG:-latest}${PILOT_WEB_DIGEST:+@${PILOT_WEB_DIGEST}}
+    build: !reset null
