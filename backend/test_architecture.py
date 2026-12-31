@@ -44,6 +44,7 @@ MODULE_LAYERS: dict[str, str] = {
     # Layer 2: domain_policies
     "analytics": "domain_policies",
     "auto_schedule": "domain_policies",
+    "auto_schedule_outcomes": "domain_policies",
     "billing": "domain_policies",
     "colab_allocation": "domain_policies",
     "colab_auto_schedule": "domain_policies",

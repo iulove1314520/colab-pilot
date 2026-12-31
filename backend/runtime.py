@@ -3,6 +3,7 @@
 import asyncio
 
 import auto_schedule
+import auto_schedule_outcomes
 import billing
 import deployments
 from models import (
@@ -199,28 +200,15 @@ def _trigger_auto_schedule(store, at):
                 deadline=window.end,
             )
     except Problem as exc:
-        transient = exc.code in auto_schedule.TRANSIENT_ERRORS
-        retry_until = store.retry_at("mock") if exc.code == "rate_limited" else None
-        if retry_until:
-            backoff = add_seconds(at, auto_schedule.TRANSIENT_BACKOFF_SECONDS)
-            retry_until = max(retry_until, backoff)
-        outcome = (
-            "skipped_busy"
-            if exc.code == "conflict"
-            else "skipped_error"
-            if transient
-            else "skipped_blocked"
-        )
         if exc.code == "low_balance":
             store.emit("account.low_balance", "mock")
-        auto_schedule.record_outcome(
+        retry_until = store.retry_at("mock") if exc.code == "rate_limited" else None
+        auto_schedule_outcomes.record_failure(
             store,
             window,
-            outcome,
+            exc.code,
             at=at,
-            error=exc.code,
-            retry_at=retry_until,
-            consume_window=not transient,
+            retry_until=retry_until,
         )
         return
     auto_schedule.record_outcome(
