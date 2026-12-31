@@ -48,7 +48,9 @@ export function DeploymentProgressPanel({
 }: DeploymentProgressPanelProps) {
   const [cancelDialogOpen, setCancelDialogOpen] = React.useState(false)
 
-  const { data: deployLogsPage } = useDeploymentLogs(deployment?.id)
+  const { data: deployLogsPage } = useDeploymentLogs(deployment?.id, {
+    refetchInterval: isDeploymentActive ? undefined : false,
+  })
 
   const stages = deployment?.stages ?? []
   const errorText = deployment ? formatDeploymentError(deployment.error) : null

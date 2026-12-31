@@ -3,7 +3,7 @@ import { AlertTriangle, ChevronLeft, ChevronRight, Timer } from 'lucide-react'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { LogViewer } from '@/components/ui/LogViewer'
-import { SCHEDULER_POLL_INTERVAL_MS, useTaskAttempts, useTaskLogs } from '@/hooks'
+import { useTaskAttempts, useTaskLogs } from '@/hooks'
 import { TASK_STATE_BADGE } from '@/lib/domainLabels'
 import { formatCountdown, formatDateTime, formatDurationSeconds } from '@/lib/utils'
 import type { AttemptRecord, Page, Task } from '@/types/api'
@@ -126,7 +126,7 @@ export function TaskDiagnosticsBody({ task, isTaskInFlight }: TaskDiagnosticsBod
     return () => clearInterval(id)
   }, [isTaskInFlight])
 
-  const pollInterval = isTaskInFlight ? SCHEDULER_POLL_INTERVAL_MS : false
+  const pollInterval = isTaskInFlight ? undefined : false
 
   const { data: taskLogsPage } = useTaskLogs(task.id, {
     refetchInterval: pollInterval,

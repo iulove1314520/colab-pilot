@@ -1,8 +1,13 @@
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { generateIdempotencyKey } from '@/api/client'
 import { api, queryKeys } from '@/api/endpoints'
-import type { DeployRequest, Deployment } from '@/types/api'
+import type { DeployRequest, Deployment, Page } from '@/types/api'
 import { invalidateDeploymentState } from './invalidation'
+import {
+  resolveConditionalRefetchInterval,
+  useWsAwareRefetchInterval,
+  type RefetchWhen,
+} from './polling'
 import type { MutationOverrides, QueryOverrides } from './types'
 
 export const DEPLOYMENT_POLL_INTERVAL_MS = 4_000
@@ -32,17 +37,33 @@ export function deploymentLogsQueryOptions(id: string | undefined, limit = 100) 
   })
 }
 
-export function useDeployments(options?: QueryOverrides) {
+export function useDeployments(
+  options?: QueryOverrides & { refetchWhen?: RefetchWhen<Page<Deployment>> },
+) {
+  const { refetchWhen, ...queryOverrides } = options ?? {}
+  const baseInterval = useWsAwareRefetchInterval(
+    DEPLOYMENT_POLL_INTERVAL_MS,
+    queryOverrides.refetchInterval,
+  )
   return useQuery({
     ...deploymentsQueryOptions(),
-    ...options,
+    ...queryOverrides,
+    refetchInterval: resolveConditionalRefetchInterval(baseInterval, refetchWhen),
   })
 }
 
-export function useLastDeployment(options?: QueryOverrides) {
+export function useLastDeployment(
+  options?: QueryOverrides & { refetchWhen?: RefetchWhen<Deployment | null> },
+) {
+  const { refetchWhen, ...queryOverrides } = options ?? {}
+  const baseInterval = useWsAwareRefetchInterval(
+    DEPLOYMENT_POLL_INTERVAL_MS,
+    queryOverrides.refetchInterval,
+  )
   return useQuery({
     ...lastDeploymentQueryOptions(),
-    ...options,
+    ...queryOverrides,
+    refetchInterval: resolveConditionalRefetchInterval(baseInterval, refetchWhen),
   })
 }
 
@@ -51,9 +72,14 @@ export function useDeploymentLogs(
   options?: QueryOverrides & { limit?: number },
 ) {
   const { limit, ...queryOverrides } = options ?? {}
+  const refetchInterval = useWsAwareRefetchInterval(
+    DEPLOYMENT_POLL_INTERVAL_MS,
+    queryOverrides.refetchInterval,
+  )
   return useQuery({
     ...deploymentLogsQueryOptions(id, limit),
     ...queryOverrides,
+    refetchInterval,
   })
 }
 

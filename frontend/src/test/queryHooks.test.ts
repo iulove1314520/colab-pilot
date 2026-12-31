@@ -1,10 +1,15 @@
-import { QueryClient } from '@tanstack/react-query'
-import { describe, expect, it } from 'vitest'
-import { queryKeys } from '@/api/endpoints'
+import * as React from 'react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, renderHook } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { api, queryKeys } from '@/api/endpoints'
 import {
   analyticsQueryOptions,
+  DASHBOARD_POLL_INTERVAL_MS,
   dashboardQueryOptions,
+  DEPLOYMENT_POLL_INTERVAL_MS,
   deploymentsQueryOptions,
+  HEALTH_POLL_INTERVAL_MS,
   healthQueryOptions,
   invalidateAccountState,
   invalidateAutoScheduleState,
@@ -15,9 +20,25 @@ import {
   invalidateTaskState,
   invalidateTemplateState,
   lastDeploymentQueryOptions,
+  resolveWsAwareRefetchInterval,
+  SCHEDULER_POLL_INTERVAL_MS,
+  SESSION_LOGS_POLL_INTERVAL_MS,
+  SESSIONS_POLL_INTERVAL_MS,
   sessionsQueryOptions,
   tasksQueryOptions,
+  useDashboard,
+  useDeploymentLogs,
+  useDeployments,
+  useHealth,
+  useLastDeployment,
+  useSessionLogs,
+  useSessionMetrics,
+  useSessions,
+  useTaskAttempts,
+  useTaskLogs,
+  useTasks,
 } from '@/hooks'
+import { useUiStore } from '@/stores/uiStore'
 
 function createPopulatedQueryClient() {
   const qc = new QueryClient({
@@ -219,5 +240,204 @@ describe('shared invalidation helpers', () => {
 
     await invalidatePasskeys(qc)
     expect(isInvalidated(qc, queryKeys.passkeys)).toBe(true)
+  })
+})
+
+describe('WebSocket-aware query hook polling', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+    useUiStore.setState({ wsState: 'disconnected' })
+  })
+
+  function createHookWrapper() {
+    const qc = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false },
+      },
+    })
+    return function Wrapper({ children }: { children: React.ReactNode }) {
+      return React.createElement(QueryClientProvider, { client: qc }, children)
+    }
+  }
+
+  it('resolveWsAwareRefetchInterval pauses when connected, falls back otherwise, and honors explicit overrides', () => {
+    expect(resolveWsAwareRefetchInterval('connected', 4_000)).toBe(false)
+    expect(resolveWsAwareRefetchInterval('reconnecting', 4_000)).toBe(4_000)
+    expect(resolveWsAwareRefetchInterval('disconnected', 4_000)).toBe(4_000)
+    expect(resolveWsAwareRefetchInterval('auth_failed', 4_000)).toBe(4_000)
+
+    // Explicit caller overrides always win
+    expect(resolveWsAwareRefetchInterval('connected', 4_000, 2_500)).toBe(2_500)
+    expect(resolveWsAwareRefetchInterval('reconnecting', 4_000, false)).toBe(false)
+  })
+
+  it('suppresses polling on all WS-covered hooks while connected and resumes immediately on reconnecting', async () => {
+    vi.useFakeTimers()
+    useUiStore.setState({ wsState: 'connected' })
+
+    const deploymentsSpy = vi.spyOn(api, 'getDeployments').mockResolvedValue({ items: [], total: 0 })
+    const lastDepSpy = vi.spyOn(api, 'getLastDeployment').mockResolvedValue(null)
+    const depLogsSpy = vi.spyOn(api, 'getDeploymentLogs').mockResolvedValue({ items: [], total: 0 })
+    const tasksSpy = vi.spyOn(api, 'getTasks').mockResolvedValue({ items: [], total: 0 })
+    const taskLogsSpy = vi.spyOn(api, 'getTaskLogs').mockResolvedValue({ items: [], total: 0 })
+    const taskAttemptsSpy = vi
+      .spyOn(api, 'getTaskAttempts')
+      .mockResolvedValue({ items: [], total: 0 })
+    const sessionsSpy = vi.spyOn(api, 'getSessions').mockResolvedValue({ items: [], total: 0 })
+    const sessionLogsSpy = vi
+      .spyOn(api, 'getSessionLogs')
+      .mockResolvedValue({ items: [], total: 0 })
+    const dashboardSpy = vi.spyOn(api, 'getDashboard').mockResolvedValue({
+      health: { status: 'ok', version: '0.9.0', provider: 'mock' },
+      account: null,
+      task: null,
+      session: null,
+      last_deployment: null,
+    })
+
+    const wrapper = createHookWrapper()
+    renderHook(
+      () => {
+        useDeployments()
+        useLastDeployment()
+        useDeploymentLogs('dep_1')
+        useTasks()
+        useTaskLogs('task_1')
+        useTaskAttempts('task_1')
+        useSessions()
+        useSessionLogs('sess_1')
+        useDashboard()
+      },
+      { wrapper },
+    )
+
+    // Let initial fetches settle
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(50)
+    })
+
+    const allSpies = [
+      deploymentsSpy,
+      lastDepSpy,
+      depLogsSpy,
+      tasksSpy,
+      taskLogsSpy,
+      taskAttemptsSpy,
+      sessionsSpy,
+      sessionLogsSpy,
+      dashboardSpy,
+    ]
+    for (const spy of allSpies) {
+      expect(spy).toHaveBeenCalledTimes(1)
+    }
+
+    // Advance 30s while WS is connected: zero additional polls
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000)
+    })
+    for (const spy of allSpies) {
+      expect(spy).toHaveBeenCalledTimes(1)
+    }
+
+    // Transition to reconnecting -> timers restart reactively without remount
+    act(() => {
+      useUiStore.setState({ wsState: 'reconnecting' })
+    })
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(
+        Math.max(
+          DEPLOYMENT_POLL_INTERVAL_MS,
+          SCHEDULER_POLL_INTERVAL_MS,
+          SESSION_LOGS_POLL_INTERVAL_MS,
+          SESSIONS_POLL_INTERVAL_MS,
+          DASHBOARD_POLL_INTERVAL_MS,
+        ) + 500,
+      )
+    })
+
+    for (const spy of allSpies) {
+      expect(spy.mock.calls.length).toBeGreaterThan(1)
+    }
+  })
+
+  it('preserves explicit caller QueryOverrides.refetchInterval precedence over wsState', async () => {
+    vi.useFakeTimers()
+    useUiStore.setState({ wsState: 'connected' })
+
+    const deploymentsSpy = vi.spyOn(api, 'getDeployments').mockResolvedValue({ items: [], total: 0 })
+    const tasksSpy = vi.spyOn(api, 'getTasks').mockResolvedValue({ items: [], total: 0 })
+
+    const wrapper = createHookWrapper()
+    renderHook(
+      () => {
+        useDeployments({ refetchInterval: 2_000 })
+        useTasks(undefined, { refetchInterval: false })
+      },
+      { wrapper },
+    )
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(50)
+    })
+    expect(deploymentsSpy).toHaveBeenCalledTimes(1)
+    expect(tasksSpy).toHaveBeenCalledTimes(1)
+
+    // Connected: explicit 2_000 override still polls
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4_500)
+    })
+    expect(deploymentsSpy.mock.calls.length).toBeGreaterThanOrEqual(3)
+
+    // Disconnected: explicit false override stays paused
+    act(() => {
+      useUiStore.setState({ wsState: 'disconnected' })
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000)
+    })
+    expect(tasksSpy).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps useHealth (30s) and useSessionMetrics (15s) polling normally while WebSocket is connected', async () => {
+    vi.useFakeTimers()
+    useUiStore.setState({ wsState: 'connected' })
+
+    const healthSpy = vi
+      .spyOn(api, 'getHealth')
+      .mockResolvedValue({ status: 'ok', version: '0.9.0', provider: 'mock' })
+    const metricsSpy = vi.spyOn(api, 'getSessionMetrics').mockResolvedValue({
+      source: 'mock',
+      sampled_at: '2026-01-01T00:00:00Z',
+      gpu_name: 'NVIDIA L4',
+      vram_total_mib: 23034,
+      vram_used_mib: 4096,
+      gpu_percent: 25,
+      cpu_percent: 15,
+      memory_percent: 30,
+      disk_percent: 20,
+    })
+
+    const wrapper = createHookWrapper()
+    renderHook(
+      () => {
+        useHealth()
+        useSessionMetrics('sess_pilot_01')
+      },
+      { wrapper },
+    )
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(50)
+    })
+    expect(healthSpy).toHaveBeenCalledTimes(1)
+    expect(metricsSpy).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(HEALTH_POLL_INTERVAL_MS + 500)
+    })
+    expect(healthSpy.mock.calls.length).toBeGreaterThanOrEqual(2)
+    expect(metricsSpy.mock.calls.length).toBeGreaterThanOrEqual(3)
   })
 })

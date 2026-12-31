@@ -2,6 +2,7 @@ import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/r
 import { api, queryKeys } from '@/api/endpoints'
 import type { Session } from '@/types/api'
 import { invalidateSessionState } from './invalidation'
+import { useWsAwareRefetchInterval } from './polling'
 import type { MutationOverrides, QueryOverrides } from './types'
 
 export const SESSIONS_POLL_INTERVAL_MS = 15_000
@@ -34,9 +35,14 @@ export function sessionLogsQueryOptions(id: string | undefined, limit = 100) {
 }
 
 export function useSessions(options?: QueryOverrides) {
+  const refetchInterval = useWsAwareRefetchInterval(
+    SESSIONS_POLL_INTERVAL_MS,
+    options?.refetchInterval,
+  )
   return useQuery({
     ...sessionsQueryOptions(),
     ...options,
+    refetchInterval,
   })
 }
 
@@ -52,9 +58,14 @@ export function useSessionLogs(
   options?: QueryOverrides & { limit?: number },
 ) {
   const { limit, ...queryOverrides } = options ?? {}
+  const refetchInterval = useWsAwareRefetchInterval(
+    SESSION_LOGS_POLL_INTERVAL_MS,
+    queryOverrides.refetchInterval,
+  )
   return useQuery({
     ...sessionLogsQueryOptions(id, limit),
     ...queryOverrides,
+    refetchInterval,
   })
 }
 

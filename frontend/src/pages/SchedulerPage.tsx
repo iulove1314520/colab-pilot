@@ -227,7 +227,7 @@ export function SchedulerPage() {
     [locationPrefill, searchParams, setSearchParams],
   )
 
-  const workflow = useSchedulerWorkflow()
+  const workflow = useSchedulerWorkflow(activeTab)
 
   return (
     <div className="space-y-4">

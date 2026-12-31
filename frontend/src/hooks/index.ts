@@ -1,4 +1,5 @@
 export * from './invalidation'
+export * from './polling'
 export * from './types'
 export * from './useAccounts'
 export * from './useAnalytics'
