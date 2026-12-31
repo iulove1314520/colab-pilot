@@ -5,6 +5,7 @@ import type {
   Account,
   Ack,
   AnalyticsGroupBy,
+  AnalyticsMetric,
   AttemptRecord,
   AuthSessionStatus,
   Bucket,
@@ -62,7 +63,7 @@ export const queryKeys = {
     groupBy: AnalyticsGroupBy,
     from?: string,
     to?: string,
-    extra?: { metric?: string; timezone?: string; gpu?: Gpu },
+    extra?: { metric?: AnalyticsMetric; timezone?: string; gpu?: Gpu },
   ) =>
     [
       'analytics',
@@ -383,7 +384,7 @@ export const api = {
     to?: string
     limit?: number
     offset?: number
-    metric?: 'attempts'
+    metric?: AnalyticsMetric
     timezone?: string
     gpu?: Gpu
   }): Promise<Page<Bucket>> {
