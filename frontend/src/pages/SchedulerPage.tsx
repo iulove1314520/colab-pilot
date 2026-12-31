@@ -25,6 +25,7 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { Input, Label, SelectField } from '@/components/ui/Input'
 import { LogViewer } from '@/components/ui/LogViewer'
 import { ErrorState, PageLoadingSkeleton } from '@/components/ui/StateViews'
+import { RATE_SOURCE_LABEL } from '@/lib/domainLabels'
 import {
   cn,
   formatCountdown,
@@ -35,14 +36,7 @@ import {
   formatNumber,
 } from '@/lib/utils'
 import { useDraftStore } from '@/stores/draftStore'
-import type { Gpu, Hardware, Preflight, RateSource } from '@/types/api'
-
-const RATE_SOURCE_LABEL: Record<RateSource, string> = {
-  estimated: '估算',
-  measured: '实测',
-  provider_reported: '平台',
-  unavailable: '未知',
-}
+import type { Gpu, Hardware, Preflight } from '@/types/api'
 
 export function SchedulerPage() {
   const queryClient = useQueryClient()

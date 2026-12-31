@@ -25,6 +25,7 @@ import {
   PageLoadingSkeleton,
   StaleDataBanner,
 } from '@/components/ui/StateViews'
+import { RATE_SOURCE_LABEL } from '@/lib/domainLabels'
 import {
   cn,
   formatCountdown,
@@ -35,7 +36,7 @@ import {
   formatNumber,
   formatRelativeTime,
 } from '@/lib/utils'
-import type { HealthProvider, Metrics, MetricsSource, RateSource, Session } from '@/types/api'
+import type { HealthProvider, Metrics, MetricsSource, Session } from '@/types/api'
 
 const METRICS_STALE_SECONDS = 60
 
@@ -58,13 +59,6 @@ function formatMetricsSource(
 function isMetricsStale(metrics: Metrics | null | undefined, nowMs: number): boolean {
   if (!metrics?.sampled_at) return false
   return Math.floor((nowMs - new Date(metrics.sampled_at).getTime()) / 1000) > METRICS_STALE_SECONDS
-}
-
-const RATE_SOURCE_LABEL: Record<RateSource, string> = {
-  estimated: '估算',
-  measured: '实测',
-  provider_reported: '平台回报',
-  unavailable: '不可用',
 }
 
 function getDeadlineCountdown(session: Session, nowMs: number): {

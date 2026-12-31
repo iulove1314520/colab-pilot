@@ -306,6 +306,12 @@ class RealtimeClient {
 
     if (type === 'settings.updated') {
       void qc.invalidateQueries({ queryKey: queryKeys.settings })
+      return
+    }
+
+    if (type === 'auto_schedule.updated') {
+      void qc.invalidateQueries({ queryKey: queryKeys.tasks })
+      void qc.invalidateQueries({ queryKey: queryKeys.dashboard })
     }
   }
 }

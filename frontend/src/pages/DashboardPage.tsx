@@ -32,6 +32,7 @@ import {
   PageLoadingSkeleton,
   StaleDataBanner,
 } from '@/components/ui/StateViews'
+import { RATE_SOURCE_LABEL, TASK_STATE_BADGE } from '@/lib/domainLabels'
 import {
   formatCu,
   formatCuRate,
@@ -39,29 +40,6 @@ import {
   formatDurationSeconds,
   formatNumber,
 } from '@/lib/utils'
-import type { RateSource, TaskState } from '@/types/api'
-
-const TASK_STATE_BADGE: Record<
-  TaskState,
-  { label: string; tone: 'active' | 'warn' | 'danger' | 'neutral' }
-> = {
-  queued: { label: '排队中', tone: 'active' },
-  requesting: { label: '正在申请', tone: 'active' },
-  waiting: { label: '退避等待中', tone: 'active' },
-  paused: { label: '已暂停', tone: 'warn' },
-  reconciling: { label: '状态对账中', tone: 'warn' },
-  succeeded: { label: '已分配', tone: 'active' },
-  failed: { label: '申请失败', tone: 'danger' },
-  timed_out: { label: '等待超时', tone: 'warn' },
-  cancelled: { label: '已取消', tone: 'neutral' },
-}
-
-const RATE_SOURCE_LABEL: Record<RateSource, string> = {
-  estimated: '估算费率',
-  measured: '实测费率',
-  provider_reported: '平台回报',
-  unavailable: '费率未知',
-}
 
 export function DashboardPage() {
   const {
