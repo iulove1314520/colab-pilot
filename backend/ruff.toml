@@ -1,4 +1,41 @@
 target-version = "py312"
 src = ["."]
 [lint]
-select = ["E4","E7","E9","F","I","BLE"]
+select = ["E4", "E7", "E9", "F", "I", "BLE", "C901", "B"]
+
+[lint.mccabe]
+max-complexity = 12
+
+[lint.flake8-bugbear]
+extend-immutable-calls = [
+    "fastapi.Query",
+    "fastapi.Depends",
+    "fastapi.Body",
+    "fastapi.Header",
+    "fastapi.Cookie",
+    "fastapi.Path",
+    "fastapi.Form",
+]
+
+[lint.per-file-ignores]
+# Tracked legacy complexity hotspots; new modules and functions must obey C901 <= 12.
+"analytics.py" = ["C901"]
+"api_common.py" = ["C901"]
+"app_routes.py" = ["C901"]
+"billing.py" = ["C901"]
+"colab_allocation.py" = ["C901"]
+"colab_auto_schedule.py" = ["C901"]
+"colab_deployments.py" = ["C901"]
+"colab_exec.py" = ["C901"]
+"colab_hardware.py" = ["C901"]
+"colab_lease.py" = ["C901"]
+"contract.py" = ["C901"]
+"main.py" = ["C901"]
+"runtime.py" = ["C901"]
+"stream.py" = ["C901"]
+"telegram_bot.py" = ["C901"]
+"telegram_commands.py" = ["C901"]
+"telegram_daily.py" = ["C901"]
+"templates.py" = ["C901"]
+"test_private_access.py" = ["C901"]
+
