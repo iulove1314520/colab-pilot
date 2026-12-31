@@ -282,7 +282,7 @@ const WeekdayHourHeatmapGrid = React.memo(function WeekdayHourHeatmapGrid({
 
 function HeatmapLegend() {
   return (
-    <div className="flex flex-wrap items-center gap-2 text-[11px] text-text-tertiary">
+    <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1.5 text-[11px] text-text-tertiary sm:gap-2">
       <span className="inline-flex items-center gap-1">
         <span className="heat-insufficient-cell inline-block h-3 w-3 rounded-[2px] border border-border-default" />
         无样本 (0)
@@ -411,29 +411,31 @@ export function WeekdayHourHeatmap({ heatmapTimezone }: { heatmapTimezone: strin
         title={`7×24 小时申请成功率热力图（${heatmapTimezone}）`}
         description="按单次尝试统计成功与资源不足，排除网络、限流、授权等异常；0 次显示斜纹，1–4 次虚线框角标提示样本少（文字不淡化），≥5 次正常"
         action={
-          <div className="flex flex-wrap items-center gap-3">
-            {isRefreshing ? (
-              <span
-                role="status"
-                aria-live="polite"
-                className="text-[11px] text-text-tertiary"
-              >
-                更新中…
-              </span>
-            ) : null}
-            <div className="w-32">
-              <SelectField
-                aria-label="热力图 GPU 筛选"
-                value={heatmapGpu}
-                onChange={handleGpuChange}
-              >
-                <option value="ALL">全部 GPU</option>
-                {HEATMAP_GPUS.map((g) => (
-                  <option key={g} value={g}>
-                    NVIDIA {g}
-                  </option>
-                ))}
-              </SelectField>
+          <div className="flex w-full min-w-0 flex-col items-start gap-2.5 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
+            <div className="flex items-center gap-2">
+              <div className="w-32 shrink-0">
+                <SelectField
+                  aria-label="热力图 GPU 筛选"
+                  value={heatmapGpu}
+                  onChange={handleGpuChange}
+                >
+                  <option value="ALL">全部 GPU</option>
+                  {HEATMAP_GPUS.map((g) => (
+                    <option key={g} value={g}>
+                      NVIDIA {g}
+                    </option>
+                  ))}
+                </SelectField>
+              </div>
+              {isRefreshing ? (
+                <span
+                  role="status"
+                  aria-live="polite"
+                  className="text-[11px] text-text-tertiary"
+                >
+                  更新中…
+                </span>
+              ) : null}
             </div>
             <HeatmapLegend />
           </div>

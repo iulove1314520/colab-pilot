@@ -39,7 +39,11 @@ export function PanelHeader({
           <p className="mt-0.5 text-xs text-text-tertiary">{description}</p>
         ) : null}
       </div>
-      {action ? <div className="flex items-center gap-2 shrink-0">{action}</div> : null}
+      {action ? (
+        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2 sm:shrink-0">
+          {action}
+        </div>
+      ) : null}
     </div>
   )
 }
