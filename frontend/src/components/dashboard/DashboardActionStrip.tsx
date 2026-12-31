@@ -1,0 +1,225 @@
+import { ArrowRight, Cpu, Link2, Pause, Play, Rocket, Square } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { toast } from 'sonner'
+import { Badge } from '@/components/ui/Badge'
+import { Button } from '@/components/ui/Button'
+import { useCancelTask, usePauseTask, useResumeTask } from '@/hooks'
+import { TASK_STATE_BADGE } from '@/lib/domainLabels'
+import { formatNumber, getErrorMessage } from '@/lib/utils'
+import type { Account, Session, Task, TaskState } from '@/types/api'
+
+const ACTIONABLE_TASK_STATES = new Set<TaskState>([
+  'queued',
+  'requesting',
+  'waiting',
+  'paused',
+])
+
+const DEPLOY_DISABLED_TOOLTIP = '需要先有运行中的 Pilot GPU 实例才能部署应用'
+
+function isActionableTask(task: Task | null): task is Task {
+  return task !== null && ACTIONABLE_TASK_STATES.has(task.status)
+}
+
+function DisconnectedHero({ account }: { account: Account | null }) {
+  const hasDisconnectedAccount = account !== null && account.status !== 'connected'
+  return (
+    <section
+      aria-label="首次使用引导"
+      className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-accent-border bg-accent-muted/35 px-4 py-3.5"
+    >
+      <div className="flex min-w-0 items-start gap-3">
+        <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-accent/15 text-accent">
+          <Link2 className="h-4 w-4" aria-hidden="true" />
+        </span>
+        <div className="min-w-0">
+          <h2 className="text-sm font-semibold text-text-primary">
+            {hasDisconnectedAccount
+              ? 'Google 账号授权已失效，请重新连接'
+              : '连接 Google 账号以开始调度 Colab GPU'}
+          </h2>
+          <p className="mt-0.5 text-xs text-text-secondary">
+            完成 Google OAuth 授权后即可查看算力余额 (CU)、自动申请 GPU 实例并部署应用。
+          </p>
+        </div>
+      </div>
+      <Button asChild variant="primary" size="md">
+        <Link to="/account">
+          {hasDisconnectedAccount ? '重新连接 Google 账号' : '连接 Google 账号'}
+          <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+        </Link>
+      </Button>
+    </section>
+  )
+}
+
+function InlineTaskControls({ task }: { task: Task }) {
+  const pauseMutation = usePauseTask({
+    onSuccess: () => toast.info('已暂停调度任务'),
+    onError: (err) => toast.error(getErrorMessage(err) ?? '暂停调度任务失败'),
+  })
+
+  const resumeMutation = useResumeTask({
+    onSuccess: () => toast.success('已恢复调度任务'),
+    onError: (err) => toast.error(getErrorMessage(err) ?? '恢复调度任务失败'),
+  })
+
+  const cancelMutation = useCancelTask({
+    onSuccess: () => toast.info('已取消调度任务'),
+    onError: (err) => toast.error(getErrorMessage(err) ?? '取消调度任务失败'),
+  })
+
+  const isBusy =
+    pauseMutation.isPending || resumeMutation.isPending || cancelMutation.isPending
+
+  return (
+    <div className="flex items-center gap-1.5">
+      {task.status === 'paused' ? (
+        <Button
+          variant="outline"
+          size="sm"
+          loading={resumeMutation.isPending}
+          disabled={isBusy}
+          onClick={() => resumeMutation.mutate(task.id)}
+        >
+          <Play className="h-3 w-3" aria-hidden="true" />
+          恢复
+        </Button>
+      ) : (
+        <Button
+          variant="outline"
+          size="sm"
+          loading={pauseMutation.isPending}
+          disabled={isBusy}
+          onClick={() => pauseMutation.mutate(task.id)}
+        >
+          <Pause className="h-3 w-3" aria-hidden="true" />
+          暂停
+        </Button>
+      )}
+      <Button
+        variant="outline"
+        size="sm"
+        loading={cancelMutation.isPending}
+        disabled={isBusy}
+        onClick={() => cancelMutation.mutate(task.id)}
+      >
+        <Square className="h-3 w-3" aria-hidden="true" />
+        取消
+      </Button>
+    </div>
+  )
+}
+
+function PrimarySessionSummary({
+  primarySession,
+  vramUsedGb,
+  vramTotalGb,
+}: {
+  primarySession: Session
+  vramUsedGb: number | null
+  vramTotalGb: number | null
+}) {
+  return (
+    <>
+      <span className="hidden text-border-strong sm:inline" aria-hidden="true">
+        |
+      </span>
+      <span className="text-text-secondary">
+        当前实例{' '}
+        <strong className="font-medium text-text-primary">
+          {primarySession.metrics.gpu_name ?? primarySession.gpu ?? '未知 GPU'}
+        </strong>
+      </span>
+      {vramTotalGb !== null ? (
+        <span className="mono-num text-text-tertiary">
+          显存 {vramUsedGb !== null ? formatNumber(vramUsedGb, 1) : '--'} /{' '}
+          {formatNumber(vramTotalGb, 1)} GB
+        </span>
+      ) : null}
+    </>
+  )
+}
+
+export interface DashboardActionStripProps {
+  account: Account | null
+  isAccountConnected: boolean
+  task: Task | null
+  primarySession: Session | null
+  vramUsedGb: number | null
+  vramTotalGb: number | null
+  hasActivePilotSession: boolean
+}
+
+export function DashboardActionStrip({
+  account,
+  isAccountConnected,
+  task,
+  primarySession,
+  vramUsedGb,
+  vramTotalGb,
+  hasActivePilotSession,
+}: DashboardActionStripProps) {
+  if (!isAccountConnected) {
+    return <DisconnectedHero account={account} />
+  }
+
+  const taskBadge = task
+    ? TASK_STATE_BADGE[task.status]
+    : { label: '空闲待命', tone: 'neutral' as const }
+
+  const showTaskControls = isActionableTask(task)
+
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border-subtle bg-bg-surface px-4 py-3">
+      <div className="flex flex-wrap items-center gap-2.5 text-xs">
+        <span className="text-text-tertiary">调度状态</span>
+        <Badge
+          tone={taskBadge.tone}
+          dot
+          pulse={task?.status === 'requesting' || task?.status === 'waiting'}
+        >
+          {taskBadge.label}
+        </Badge>
+        {showTaskControls ? <InlineTaskControls task={task} /> : null}
+        {primarySession ? (
+          <PrimarySessionSummary
+            primarySession={primarySession}
+            vramUsedGb={vramUsedGb}
+            vramTotalGb={vramTotalGb}
+          />
+        ) : null}
+      </div>
+
+      <div className="flex items-center gap-2">
+        <Button asChild variant="primary" size="md">
+          <Link to="/scheduler">
+            <Cpu className="h-3.5 w-3.5" aria-hidden="true" />
+            快速申请 GPU
+          </Link>
+        </Button>
+        {hasActivePilotSession ? (
+          <Button asChild variant="secondary" size="md">
+            <Link to="/deploy">
+              <Rocket className="h-3.5 w-3.5" aria-hidden="true" />
+              快速部署应用
+            </Link>
+          </Button>
+        ) : (
+          <span title={DEPLOY_DISABLED_TOOLTIP} className="inline-flex">
+            <Button
+              type="button"
+              variant="secondary"
+              size="md"
+              disabled
+              title={DEPLOY_DISABLED_TOOLTIP}
+            >
+              <Rocket className="h-3.5 w-3.5" aria-hidden="true" />
+              快速部署应用
+            </Button>
+          </span>
+        )}
+      </div>
+    </div>
+  )
+}

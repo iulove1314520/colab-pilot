@@ -3,9 +3,6 @@ import {
   AlertTriangle,
   ArrowRight,
   Clock,
-  Cpu,
-  Gauge,
-  Rocket,
   Server,
   Zap,
 } from 'lucide-react'
@@ -19,11 +16,11 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
+import { CurrentGpuStatusPanel } from '@/components/dashboard/CurrentGpuStatusPanel'
+import { DashboardActionStrip } from '@/components/dashboard/DashboardActionStrip'
 import { Badge } from '@/components/ui/Badge'
-import { Button } from '@/components/ui/Button'
 import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
 import { MetricCard } from '@/components/ui/MetricCard'
-import { ProgressBar } from '@/components/ui/Progress'
 import {
   EmptyState,
   ErrorState,
@@ -32,7 +29,7 @@ import {
   StaleDataBanner,
 } from '@/components/ui/StateViews'
 import { useAnalytics, useDashboard, useHistory, useSessions } from '@/hooks'
-import { RATE_SOURCE_LABEL, TASK_STATE_BADGE } from '@/lib/domainLabels'
+import { RATE_SOURCE_LABEL } from '@/lib/domainLabels'
 import {
   formatCu,
   formatCuRate,
@@ -182,10 +179,20 @@ export function DashboardPage() {
   }
 
   const { health, account, task, session } = dashboard
+  const isAccountConnected = Boolean(account && account.status === 'connected')
   const activeSessions = (sessionsPage?.items ?? []).filter(
     (s) => s.status === 'active' || s.status === 'unclaimed' || s.status === 'verifying',
   )
   const primarySession = session ?? activeSessions[0] ?? null
+  const hasActivePilotSession =
+    activeSessions.some(
+      (s) => s.ownership === 'pilot' && (s.status === 'active' || s.status === 'unclaimed'),
+    ) ||
+    Boolean(
+      session &&
+        session.ownership === 'pilot' &&
+        (session.status === 'active' || session.status === 'unclaimed'),
+    )
 
   const balanceCu = account?.balance_cu ?? null
   const currentRate =
@@ -199,10 +206,6 @@ export function DashboardPage() {
     balanceCu !== null && currentRate !== null && currentRate > 0
       ? balanceCu / currentRate
       : null
-
-  const taskBadge = task
-    ? TASK_STATE_BADGE[task.status]
-    : { label: '空闲待命', tone: 'neutral' as const }
 
   const vramTotalGb =
     primarySession?.metrics.vram_total_mib != null
@@ -242,50 +245,16 @@ export function DashboardPage() {
         </div>
       ) : null}
 
-      {/* Quick Action Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border-subtle bg-bg-surface px-4 py-3">
-        <div className="flex flex-wrap items-center gap-2.5 text-xs">
-          <span className="text-text-tertiary">调度状态</span>
-          <Badge
-            tone={taskBadge.tone}
-            dot
-            pulse={task?.status === 'requesting' || task?.status === 'waiting'}
-          >
-            {taskBadge.label}
-          </Badge>
-          {primarySession ? (
-            <>
-              <span className="hidden text-border-strong sm:inline">|</span>
-              <span className="text-text-secondary">
-                当前实例{' '}
-                <strong className="font-medium text-text-primary">
-                  {primarySession.metrics.gpu_name ?? primarySession.gpu ?? '未知 GPU'}
-                </strong>
-              </span>
-              {vramTotalGb !== null ? (
-                <span className="mono-num text-text-tertiary">
-                  显存 {vramUsedGb !== null ? formatNumber(vramUsedGb, 1) : '--'} /{' '}
-                  {formatNumber(vramTotalGb, 1)} GB
-                </span>
-              ) : null}
-            </>
-          ) : null}
-        </div>
-        <div className="flex items-center gap-2">
-          <Button asChild variant="primary" size="md">
-            <Link to="/scheduler">
-              <Cpu className="h-3.5 w-3.5" />
-              快速申请 GPU
-            </Link>
-          </Button>
-          <Button asChild variant="secondary" size="md">
-            <Link to="/deploy">
-              <Rocket className="h-3.5 w-3.5" />
-              快速部署应用
-            </Link>
-          </Button>
-        </div>
-      </div>
+      {/* Context-Aware Onboarding Hero / Quick Action Strip */}
+      <DashboardActionStrip
+        account={account}
+        isAccountConnected={isAccountConnected}
+        task={task}
+        primarySession={primarySession}
+        vramUsedGb={vramUsedGb}
+        vramTotalGb={vramTotalGb}
+        hasActivePilotSession={hasActivePilotSession}
+      />
 
       {/* Primary KPI Grid */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -295,9 +264,17 @@ export function DashboardPage() {
           value={balanceCu !== null ? formatNumber(balanceCu, 2) : '不可用'}
           icon={<Zap className="h-4 w-4 text-accent" />}
           subtext={
-            account
-              ? `账号 ${account.email ?? account.id}`
-              : '尚未连接 Google 账号'
+            isAccountConnected && account ? (
+              `账号 ${account.email ?? account.id}`
+            ) : (
+              <Link
+                to="/account"
+                className="inline-flex items-center gap-1 text-accent hover:underline"
+              >
+                连接 Google 账号
+                <ArrowRight className="h-3 w-3" />
+              </Link>
+            )
           }
         />
         <MetricCard
@@ -416,95 +393,17 @@ export function DashboardPage() {
           </PanelBody>
         </Panel>
 
-        <Panel>
-          <PanelHeader
-            title="当前 GPU 状态"
-            description={
-              primarySession
-                ? `来源：${primarySession.metrics.source ?? (health.provider === 'mock' ? 'legacy mock' : 'unavailable')}${primarySession.metrics.sampled_at ? ` · ${formatDateTime(primarySession.metrics.sampled_at)}` : ''}`
-                : '主运行实例硬件快照'
-            }
-            action={
-              <Link to="/sessions" className="text-xs text-accent hover:underline">
-                详情
-              </Link>
-            }
-          />
-          <PanelBody>
-            {primarySession ? (
-              <div className="space-y-4">
-                <div className="flex items-center justify-between rounded-md border border-border-subtle bg-bg-subtle/60 px-3 py-2.5">
-                  <div>
-                    <div className="text-sm font-semibold text-text-primary">
-                      {primarySession.metrics.gpu_name ?? primarySession.gpu ?? '未知型号'}
-                    </div>
-                    <div className="mono-num mt-0.5 text-xs text-text-tertiary">
-                      {vramTotalGb !== null
-                        ? `${formatNumber(vramTotalGb, 1)} GB VRAM`
-                        : '显存信息不可用'}
-                    </div>
-                  </div>
-                  <Badge tone={primarySession.status === 'active' ? 'active' : 'warn'} dot>
-                    {primarySession.status}
-                  </Badge>
-                </div>
-
-                <div className="space-y-3">
-                  <div>
-                    <div className="mb-1.5 flex items-center justify-between text-xs">
-                      <span className="flex items-center gap-1.5 text-text-secondary">
-                        <Gauge className="h-3.5 w-3.5 text-text-tertiary" />
-                        GPU 利用率
-                      </span>
-                      <span className="mono-num font-medium text-text-primary">
-                        {primarySession.metrics.gpu_percent !== null
-                          ? `${primarySession.metrics.gpu_percent}%`
-                          : '不可用'}
-                      </span>
-                    </div>
-                    <ProgressBar value={primarySession.metrics.gpu_percent ?? 0} />
-                  </div>
-
-                  <div>
-                    <div className="mb-1.5 flex items-center justify-between text-xs">
-                      <span className="text-text-secondary">显存占用</span>
-                      <span className="mono-num font-medium text-text-primary">
-                        {vramUsedGb !== null && vramTotalGb !== null
-                          ? `${formatNumber(vramUsedGb, 1)} / ${formatNumber(vramTotalGb, 1)} GB`
-                          : '不可用'}
-                      </span>
-                    </div>
-                    <ProgressBar
-                      value={
-                        vramUsedGb !== null && vramTotalGb
-                          ? (vramUsedGb / vramTotalGb) * 100
-                          : 0
-                      }
-                      tone="info"
-                    />
-                  </div>
-                </div>
-              </div>
-            ) : sessionsError ? (
-              <InlineErrorBanner
-                title="实例状态加载失败"
-                message={getErrorMessage(sessionsErr)}
-                onRetry={() => void refetchSessions()}
-                isRetrying={sessionsFetching}
-              />
-            ) : (
-              <EmptyState
-                title="暂无运行中的 GPU"
-                description="前往 GPU 调度页面申请新实例，或从部署模板启动。"
-                action={
-                  <Button asChild variant="primary" size="sm">
-                    <Link to="/scheduler">立即申请</Link>
-                  </Button>
-                }
-              />
-            )}
-          </PanelBody>
-        </Panel>
+        <CurrentGpuStatusPanel
+          primarySession={primarySession}
+          vramUsedGb={vramUsedGb}
+          vramTotalGb={vramTotalGb}
+          provider={health.provider}
+          isAccountConnected={isAccountConnected}
+          sessionsError={sessionsError}
+          sessionsErr={sessionsErr}
+          sessionsFetching={sessionsFetching}
+          onRetrySessions={() => void refetchSessions()}
+        />
       </div>
 
       {/* Recent History */}
