@@ -11,7 +11,7 @@ from uuid import uuid4
 from alembic import command
 from alembic.config import Config
 from pydantic import BaseModel
-from sqlalchemy import URL, create_engine, event, text
+from sqlalchemy import URL, bindparam, create_engine, event, text
 
 from models import AttemptRecord, Event, Log, Settings
 
@@ -168,18 +168,21 @@ class Store:
             raise Problem("not_found", 404)
         return None
 
+    def get_many(self, model, ids):
+        unique_ids = list(dict.fromkeys(ids))
+        if not unique_ids:
+            return {}
+        stmt = text(
+            "SELECT id, payload FROM records WHERE kind=:kind AND id IN :ids"
+        ).bindparams(bindparam("ids", expanding=True))
+        rows = self.conn.execute(stmt, {"kind": model.__name__, "ids": unique_ids})
+        return {row_id: model.model_validate_json(raw) for row_id, raw in rows}
+
     def delete(self, kind_or_model, id: str) -> None:
-        self._sql(
-            "DELETE FROM records WHERE kind=:kind AND id=:id",
-            kind=_kind_name(kind_or_model),
-            id=id,
-        )
+        self._sql("DELETE FROM records WHERE kind=:kind AND id=:id", kind=_kind_name(kind_or_model), id=id)
 
     def delete_by_kind(self, kind_or_model) -> None:
-        self._sql(
-            "DELETE FROM records WHERE kind=:kind",
-            kind=_kind_name(kind_or_model),
-        )
+        self._sql("DELETE FROM records WHERE kind=:kind", kind=_kind_name(kind_or_model))
 
     def delete_expired_web_sessions(self) -> None:
         self._sql(
@@ -279,16 +282,12 @@ class Store:
         clause = "FROM records WHERE kind='AttemptRecord' AND json_extract(payload,'$.task_id')=:id"
         total = self._sql("SELECT count(*) " + clause, id=task_id).scalar()
         rows = self._sql(
-            "SELECT payload "
-            + clause
-            + " ORDER BY rowid DESC LIMIT :limit OFFSET :offset",
+            f"SELECT payload {clause} ORDER BY rowid DESC LIMIT :limit OFFSET :offset",
             id=task_id,
             limit=limit,
             offset=offset,
         )
-        return total, [
-            AttemptRecord.model_validate_json(raw) for raw in rows.scalars()
-        ]
+        return total, [AttemptRecord.model_validate_json(raw) for raw in rows.scalars()]
 
     def logs_for_resource(
         self,

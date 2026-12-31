@@ -1,8 +1,13 @@
+from contextlib import contextmanager
+from datetime import UTC, datetime, timedelta
+
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import event
 
 from contract import paths
 from main import create_app
+from models import Candidate, Gpu, Metrics, Policy, Rate, Session, Task
 from test_contract import check
 from web_auth import PUBLIC_AUTH_PATHS
 
@@ -105,3 +110,192 @@ def test_query_validation_bounds_and_aliases(tmp_path):
         assert client.get("/api/v1/analytics?offset=-1").status_code == 422
         assert client.get("/api/v1/analytics?timezone=").status_code == 422
         assert client.get("/api/v1/analytics?timezone=" + "A" * 65).status_code == 422
+
+
+@contextmanager
+def _capture_non_tx_queries(engine):
+    statements: list[str] = []
+
+    def before_cursor_execute(_conn, _cursor, statement, _params, _context, _many):
+        upper = statement.lstrip().upper()
+        if not upper.startswith(("BEGIN", "COMMIT", "ROLLBACK", "SAVEPOINT", "RELEASE")):
+            statements.append(statement)
+
+    event.listen(engine, "before_cursor_execute", before_cursor_execute)
+    try:
+        yield statements
+    finally:
+        event.remove(engine, "before_cursor_execute", before_cursor_execute)
+
+
+def _seed_history_entry(
+    store,
+    index: int,
+    *,
+    gpu: Gpu,
+    status: str,
+    created_at: datetime,
+    session_id: str | None = None,
+    save_session: bool = True,
+):
+    finished_at = created_at + timedelta(seconds=30)
+    task = Task(
+        id=f"t-{index:03d}",
+        account_id="mock",
+        policy=Policy(priority=[Candidate(gpu=gpu)]),
+        template_id=None,
+        status=status,
+        created_at=created_at,
+        deadline=created_at + timedelta(hours=1),
+        next_attempt_at=None,
+        attempts=1,
+        current_gpu=gpu,
+        session_id=session_id,
+        error="timeout" if status == "failed" else None,
+        finished_at=finished_at,
+    )
+    store.save(task)
+    if session_id and save_session:
+        store.save(
+            Session(
+                id=session_id,
+                account_id="mock",
+                task_id=task.id,
+                ownership="pilot",
+                status="active",
+                gpu=gpu,
+                region=None,
+                metrics=Metrics(
+                    source="mock",
+                    sampled_at=finished_at,
+                    gpu_name=f"Mock {gpu}",
+                    vram_total_mib=15000,
+                    vram_used_mib=None,
+                    gpu_percent=None,
+                    cpu_percent=None,
+                    memory_percent=None,
+                    disk_percent=None,
+                ),
+                rate=Rate(source="estimated", cu_per_hour=10, observed_at=finished_at),
+                estimated_cu=0,
+                started_at=finished_at,
+                uptime_seconds=0,
+                claim_by=None,
+                stop_at=finished_at + timedelta(hours=2),
+                ended_at=None,
+                watchdog="unavailable",
+                access="unavailable",
+            )
+        )
+
+
+def test_history_paginates_before_batch_loading_sessions_query_count(tmp_path):
+    token = "a" * 32
+    app = create_app(token, mode="mock", data_dir=tmp_path / "mock", run_worker=False)
+    base = datetime(2026, 12, 30, 0, 0, 0, tzinfo=UTC)
+
+    with app.state.db.transaction(True) as store:
+        for i in range(60):
+            gpu = Gpu.G4 if i % 2 == 0 else Gpu.T4
+            status = "failed" if 50 <= i < 55 else "succeeded"
+            session_id = None if status == "failed" else f"s-{i:03d}"
+            _seed_history_entry(
+                store,
+                i,
+                gpu=gpu,
+                status=status,
+                created_at=base + timedelta(minutes=i),
+                session_id=session_id,
+            )
+
+    with TestClient(app, headers={"Authorization": "Bearer " + token}) as client:
+        with _capture_non_tx_queries(app.state.db.engine) as queries:
+            res = client.get("/api/v1/history?limit=20")
+        assert res.status_code == 200
+        assert len(queries) <= 2
+        body = res.json()
+        assert body["total"] == 60
+        assert [item["task"]["id"] for item in body["items"]] == [
+            f"t-{i:03d}" for i in range(59, 39, -1)
+        ]
+        first = body["items"][0]
+        assert first["session"]["id"] == "s-059"
+        assert first["session"]["uptime_seconds"] > 0
+        assert first["session"]["estimated_cu"] > 0
+        assert first["measured_cu"] is None
+        assert first["wait_seconds"] == 30
+
+        expected_g4 = [
+            f"t-{i:03d}"
+            for i in range(59, -1, -1)
+            if i % 2 == 0 and not (50 <= i < 55)
+        ]
+        with _capture_non_tx_queries(app.state.db.engine) as queries:
+            res = client.get("/api/v1/history?gpu=G4&status=succeeded&limit=10&offset=5")
+        assert res.status_code == 200
+        assert len(queries) <= 2
+        filtered = res.json()
+        assert filtered["total"] == len(expected_g4)
+        assert [item["task"]["id"] for item in filtered["items"]] == expected_g4[5:15]
+
+        start_iso = (base + timedelta(minutes=10)).isoformat().replace("+00:00", "Z")
+        end_iso = (base + timedelta(minutes=20)).isoformat().replace("+00:00", "Z")
+        with _capture_non_tx_queries(app.state.db.engine) as queries:
+            res = client.get(f"/api/v1/history?from={start_iso}&to={end_iso}&limit=5")
+        assert res.status_code == 200
+        assert len(queries) <= 2
+        windowed = res.json()
+        assert windowed["total"] == 10
+        assert [item["task"]["id"] for item in windowed["items"]] == [
+            f"t-{i:03d}" for i in range(19, 14, -1)
+        ]
+
+        with _capture_non_tx_queries(app.state.db.engine) as queries:
+            res = client.get("/api/v1/history?status=failed&limit=20")
+        assert res.status_code == 200
+        assert len(queries) == 1
+        assert res.json()["total"] == 5
+
+        with _capture_non_tx_queries(app.state.db.engine) as queries:
+            res = client.get("/api/v1/history?limit=20&offset=200")
+        assert res.status_code == 200
+        assert len(queries) == 1
+        assert res.json() == {"total": 60, "items": []}
+
+
+def test_history_missing_session_returns_404_only_when_on_requested_page(tmp_path):
+    token = "a" * 32
+    app = create_app(token, mode="mock", data_dir=tmp_path / "mock", run_worker=False)
+    base = datetime(2026, 12, 30, 0, 0, 0, tzinfo=UTC)
+
+    with app.state.db.transaction(True) as store:
+        _seed_history_entry(
+            store,
+            0,
+            gpu=Gpu.T4,
+            status="succeeded",
+            created_at=base,
+            session_id="missing-session",
+            save_session=False,
+        )
+        for i in range(1, 5):
+            _seed_history_entry(
+                store,
+                i,
+                gpu=Gpu.T4,
+                status="succeeded",
+                created_at=base + timedelta(minutes=i),
+                session_id=f"s-{i:03d}",
+            )
+
+    with TestClient(app, headers={"Authorization": "Bearer " + token}) as client:
+        with _capture_non_tx_queries(app.state.db.engine) as queries:
+            res = client.get("/api/v1/history?limit=2&offset=0")
+        assert res.status_code == 200
+        assert len(queries) <= 2
+        assert res.json()["total"] == 5
+        assert [item["task"]["id"] for item in res.json()["items"]] == ["t-004", "t-003"]
+
+        missing_res = client.get("/api/v1/history?limit=2&offset=4")
+        assert missing_res.status_code == 404
+        assert missing_res.json()["code"] == "not_found"
