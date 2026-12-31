@@ -20,7 +20,7 @@ from pydantic import BaseModel, ValidationError
 
 import runtime_common
 from colab_exec import parse_region
-from models import Account, Gpu, OAuth, Rate, Session
+from models import Account, Gpu, Hardware, OAuth, Rate, Session
 from storage import Problem, now
 
 SCOPES = [
@@ -207,3 +207,28 @@ def build_snapshot(account_id, email, usage, raw_assignments, *, remote_session_
         sampled_at=at,
     )
     return account, sessions, proxies
+
+
+def list_hardware(allow_allocate: bool):
+    return [
+        Hardware(
+            gpu=g,
+            selectable=allow_allocate,
+            vram_options_mib=[],
+            rate=runtime_common.unavailable_rate(),
+        )
+        for g in Gpu
+    ]
+
+
+def merged_sessions(access):
+    _, remote = access.read()
+    with access.db.transaction() as store:
+        local = {s.id: s for s in store.all(Session)}
+    by_id = {s.id: s for s in remote}
+    merged = [
+        item if item.status != "released" or sid not in by_id else by_id[sid]
+        for sid, item in local.items()
+    ]
+    merged.extend(item for sid, item in by_id.items() if sid not in local)
+    return merged

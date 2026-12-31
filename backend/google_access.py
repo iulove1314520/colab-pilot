@@ -30,6 +30,8 @@ from google_refresh import (
     build_snapshot,
     fetch_colab_snapshot,
     fetch_userinfo,
+    list_hardware,
+    merged_sessions,
     refresh_credentials,
     remote_session,
     start_flow,
@@ -37,7 +39,7 @@ from google_refresh import (
 )
 from google_refresh import SCOPES as SCOPES
 from http_security import command_context
-from models import Account, Ack, Exchange, Gpu, Hardware, Session, Task
+from models import Account, Ack, Exchange, Session, Task
 from storage import CommandContext, Problem, now
 from telemetry import enrich
 
@@ -307,31 +309,6 @@ class GoogleAccess:
             inflight.event.set()
 
 
-def _list_hardware(allow_allocate: bool):
-    return [
-        Hardware(
-            gpu=g,
-            selectable=allow_allocate,
-            vram_options_mib=[],
-            rate=runtime_common.unavailable_rate(),
-        )
-        for g in Gpu
-    ]
-
-
-def _merged_sessions(access):
-    _, remote = access.read()
-    with access.db.transaction() as store:
-        local = {s.id: s for s in store.all(Session)}
-    by_id = {s.id: s for s in remote}
-    merged = [
-        item if item.status != "released" or sid not in by_id else by_id[sid]
-        for sid, item in local.items()
-    ]
-    merged.extend(item for sid, item in by_id.items() if sid not in local)
-    return merged
-
-
 def router(access):
     api = APIRouter(prefix="/api/v1")
 
@@ -350,18 +327,27 @@ def router(access):
     def read_account():
         return access.read()[0]
 
-    def merged_sessions():
-        return _merged_sessions(access)
+    def get_session(id: str):
+        with access.db.transaction() as store:
+            local = store.get(Session, id, False)
+        if local is not None and local.status != "released":
+            return local
+        _, remote = access.read()
+        match = next((item for item in remote if item.id == id), local)
+        if match is None:
+            raise Problem("not_found", 404)
+        return match
 
     mount_provider_queries(
         api,
         get_account=read_account,
-        list_hardware=lambda: _list_hardware(access.allow_allocate),
+        list_hardware=lambda: list_hardware(access.allow_allocate),
         preflight=access.runtime.preflight,
     )
     mount_session_queries(
         api,
-        list_sessions=merged_sessions,
+        list_sessions=lambda: merged_sessions(access),
+        get_session=get_session,
         project_session=enrich,
     )
     if access.allow_allocate:
@@ -375,7 +361,7 @@ def router(access):
     mount_readonly(
         api,
         access.db,
-        session_exists=lambda sid: any(item.id == sid for item in merged_sessions()),
+        session_exists=lambda sid: any(item.id == sid for item in access.read()[1]),
     )
     templates.mount(
         api,

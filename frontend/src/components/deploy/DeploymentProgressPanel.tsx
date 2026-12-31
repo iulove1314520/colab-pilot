@@ -13,6 +13,7 @@ import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
+import { EMPTY_LOGS } from '@/components/ui/logConstants'
 import { LogViewer } from '@/components/ui/LogViewer'
 import { EmptyState } from '@/components/ui/StateViews'
 import { useDeploymentLogs } from '@/hooks'
@@ -175,7 +176,7 @@ export function DeploymentProgressPanel({
               ) : null}
 
               <LogViewer
-                logs={deployLogsPage?.items ?? []}
+                logs={deployLogsPage?.items ?? EMPTY_LOGS}
                 title={`部署日志 · ${deployment.id}`}
                 maxHeightClass="max-h-56"
               />

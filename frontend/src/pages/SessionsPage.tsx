@@ -15,6 +15,7 @@ import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
+import { EMPTY_LOGS } from '@/components/ui/logConstants'
 import { LogViewer } from '@/components/ui/LogViewer'
 import { PercentTelemetryBar, VramTelemetryBar } from '@/components/ui/TelemetryBar'
 import {
@@ -51,25 +52,29 @@ import {
   formatDurationSeconds,
   formatRelativeTime,
 } from '@/lib/utils'
-import type { Metrics, Session } from '@/types/api'
+import type { Session } from '@/types/api'
 
 const METRICS_STALE_SECONDS = 60
 
-function isMetricsStale(metrics: Metrics | null | undefined, nowMs: number): boolean {
-  if (!metrics?.sampled_at) return false
-  return Math.floor((nowMs - new Date(metrics.sampled_at).getTime()) / 1000) > METRICS_STALE_SECONDS
+function isMetricsStale(sampledAt: string | null | undefined, nowMs: number): boolean {
+  if (!sampledAt) return false
+  return Math.floor((nowMs - new Date(sampledAt).getTime()) / 1000) > METRICS_STALE_SECONDS
 }
 
-function getDeadlineCountdown(session: Session, nowMs: number): {
+function getDeadlineCountdown(
+  claimBy: string | null,
+  stopAt: string | null,
+  nowMs: number,
+): {
   label: string
   seconds: number | null
 } {
   const candidates: Array<{ label: string; ms: number }> = []
-  if (session.claim_by) {
-    candidates.push({ label: '接管截止', ms: new Date(session.claim_by).getTime() })
+  if (claimBy) {
+    candidates.push({ label: '接管截止', ms: new Date(claimBy).getTime() })
   }
-  if (session.stop_at) {
-    candidates.push({ label: '自动停止', ms: new Date(session.stop_at).getTime() })
+  if (stopAt) {
+    candidates.push({ label: '自动停止', ms: new Date(stopAt).getTime() })
   }
   if (candidates.length === 0) return { label: '自动停止', seconds: null }
   candidates.sort((a, b) => a.ms - b.ms)
@@ -80,15 +85,71 @@ function getDeadlineCountdown(session: Session, nowMs: number): {
   }
 }
 
-export function SessionsPage() {
-  const [selectedId, setSelectedId] = React.useState<string | null>(null)
-  const [stopTarget, setStopTarget] = React.useState<Session | null>(null)
+interface SessionDeadlineCountdownProps {
+  claimBy: string | null
+  stopAt: string | null
+}
+
+const SessionDeadlineCountdown = React.memo(function SessionDeadlineCountdown({
+  claimBy,
+  stopAt,
+}: SessionDeadlineCountdownProps) {
+  const hasDeadline = Boolean(claimBy || stopAt)
   const [nowMs, setNowMs] = React.useState(() => Date.now())
 
   React.useEffect(() => {
+    if (!hasDeadline) return
     const id = setInterval(() => setNowMs(Date.now()), 1000)
     return () => clearInterval(id)
-  }, [])
+  }, [hasDeadline])
+
+  const deadline = getDeadlineCountdown(claimBy, stopAt, nowMs)
+  return (
+    <>
+      {deadline.seconds !== null
+        ? `${deadline.label} ${formatCountdown(deadline.seconds)}`
+        : '--'}
+    </>
+  )
+})
+
+interface MetricsStaleBannerProps {
+  isError: boolean
+  sampledAt: string | null | undefined
+}
+
+const MetricsStaleBanner = React.memo(function MetricsStaleBanner({
+  isError,
+  sampledAt,
+}: MetricsStaleBannerProps) {
+  const [nowMs, setNowMs] = React.useState(() => Date.now())
+
+  React.useEffect(() => {
+    if (isError || !sampledAt) return
+    const id = setInterval(() => setNowMs(Date.now()), 1000)
+    return () => clearInterval(id)
+  }, [isError, sampledAt])
+
+  if (!isError && !isMetricsStale(sampledAt, nowMs)) return null
+
+  return (
+    <div
+      role="status"
+      className="flex items-start gap-2 rounded-md border border-status-warn/30 bg-status-warn-bg px-3 py-2 text-xs text-status-warn"
+    >
+      <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+      <span>
+        {isError
+          ? '监控刷新失败，以下读数为历史快照（已过期，非实时值）。'
+          : `以下读数为历史快照（采样时间已超过 ${METRICS_STALE_SECONDS} 秒，非实时值）。`}
+      </span>
+    </div>
+  )
+})
+
+export function SessionsPage() {
+  const [selectedId, setSelectedId] = React.useState<string | null>(null)
+  const [stopTarget, setStopTarget] = React.useState<Session | null>(null)
 
   const { data: health } = useHealth()
 
@@ -161,8 +222,6 @@ export function SessionsPage() {
 
   const liveMetrics = metricsQuery.data ?? activeSession?.metrics ?? null
   const metricsSourceInfo = getMetricsSourceBadge(liveMetrics?.source, health?.provider)
-  const metricsExpired =
-    metricsQuery.isError || isMetricsStale(liveMetrics, nowMs)
 
   const { vramUsedGb, vramTotalGb } = getVramUsageGb(liveMetrics)
 
@@ -199,7 +258,6 @@ export function SessionsPage() {
             <tbody className="divide-y divide-border-subtle">
               {sessions.map((session) => {
                 const isSelected = activeSession?.id === session.id
-                const deadline = getDeadlineCountdown(session, nowMs)
                 return (
                   <tr
                     key={session.id}
@@ -254,9 +312,10 @@ export function SessionsPage() {
                         : '不可用'}
                     </td>
                     <td className="mono-num px-4 py-2.5 text-right text-accent">
-                      {deadline.seconds !== null
-                        ? `${deadline.label} ${formatCountdown(deadline.seconds)}`
-                        : '--'}
+                      <SessionDeadlineCountdown
+                        claimBy={session.claim_by}
+                        stopAt={session.stop_at}
+                      />
                     </td>
                   </tr>
                 )
@@ -269,7 +328,6 @@ export function SessionsPage() {
         <div className="divide-y divide-border-subtle md:hidden">
           {sessions.map((session) => {
             const isSelected = activeSession?.id === session.id
-            const deadline = getDeadlineCountdown(session, nowMs)
             return (
               <button
                 key={session.id}
@@ -302,9 +360,10 @@ export function SessionsPage() {
                 <div className="mono-num mt-1 flex items-center justify-between text-[11px] text-text-tertiary">
                   <span>状态：{SESSION_STATE_BADGE[session.status].label}</span>
                   <span className="text-accent">
-                    {deadline.seconds !== null
-                      ? `${deadline.label} ${formatCountdown(deadline.seconds)}`
-                      : '--'}
+                    <SessionDeadlineCountdown
+                      claimBy={session.claim_by}
+                      stopAt={session.stop_at}
+                    />
                   </span>
                 </div>
               </button>
@@ -386,19 +445,10 @@ export function SessionsPage() {
                 }
               />
               <PanelBody className="space-y-4">
-                {metricsExpired ? (
-                  <div
-                    role="status"
-                    className="flex items-start gap-2 rounded-md border border-status-warn/30 bg-status-warn-bg px-3 py-2 text-xs text-status-warn"
-                  >
-                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                    <span>
-                      {metricsQuery.isError
-                        ? '监控刷新失败，以下读数为历史快照（已过期，非实时值）。'
-                        : `以下读数为历史快照（采样时间已超过 ${METRICS_STALE_SECONDS} 秒，非实时值）。`}
-                    </span>
-                  </div>
-                ) : null}
+                <MetricsStaleBanner
+                  isError={metricsQuery.isError}
+                  sampledAt={liveMetrics?.sampled_at}
+                />
 
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <PercentTelemetryBar
@@ -428,7 +478,7 @@ export function SessionsPage() {
             </Panel>
 
             <LogViewer
-              logs={logsPage?.items ?? []}
+              logs={logsPage?.items ?? EMPTY_LOGS}
               title={`实例日志 · ${activeSession.id}`}
               maxHeightClass="max-h-64"
             />
