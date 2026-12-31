@@ -1,5 +1,7 @@
 """FastAPI routes for operator session cookies and WebAuthn passkeys."""
 
+import os
+from ipaddress import ip_address, ip_network
 from secrets import compare_digest
 from typing import Literal
 
@@ -16,6 +18,49 @@ from auth_schemas import (
 from models import Ack
 from storage import Problem
 from web_auth import SessionCookie, WebAuth
+
+DEFAULT_TRUSTED_PROXIES = ("127.0.0.1", "::1")
+
+
+def _trusted_proxies() -> tuple[str, ...]:
+    raw = os.getenv("PILOT_TRUSTED_PROXIES", "")
+    entries = tuple(item.strip() for item in raw.split(",") if item.strip())
+    return entries or DEFAULT_TRUSTED_PROXIES
+
+
+def _is_trusted_proxy(host: str, allowlist: tuple[str, ...]) -> bool:
+    if host in allowlist:
+        return True
+    try:
+        addr = ip_address(host)
+    except ValueError:
+        return False
+    for entry in allowlist:
+        try:
+            if addr in ip_network(entry, strict=False):
+                return True
+        except ValueError:
+            continue
+    return False
+
+
+def _forwarded_client(header: str, allowlist: tuple[str, ...]) -> str | None:
+    hops = [part.strip() for part in header.split(",") if part.strip()]
+    for hop in reversed(hops):
+        if not _is_trusted_proxy(hop, allowlist):
+            return hop[:128]
+    return hops[0][:128] if hops else None
+
+
+def _client_key(request: Request) -> str:
+    peer = request.client.host.strip() if request.client and request.client.host else ""
+    if not peer:
+        return "unknown"
+    allowlist = _trusted_proxies()
+    if not _is_trusted_proxy(peer, allowlist):
+        return peer
+    forwarded = _forwarded_client(request.headers.get("x-forwarded-for", ""), allowlist)
+    return forwarded or peer
 
 
 def _apply_cookie(response: Response, cookie: SessionCookie) -> None:
@@ -65,8 +110,10 @@ def _mount_session_routes(api: APIRouter, auth: WebAuth) -> None:
         return _session_status(auth, request)
 
     @api.post("/auth/session/login")
-    def token_login(data: TokenLogin, response: Response) -> AuthSessionStatus:
-        auth.limit_login()
+    def token_login(
+        data: TokenLogin, request: Request, response: Response
+    ) -> AuthSessionStatus:
+        auth.limit_login(_client_key(request))
         if not compare_digest(data.token.encode(), auth.secret.encode()):
             raise Problem("unauthorized", 401)
         _apply_cookie(response, auth.issue_cookie())
@@ -87,13 +134,16 @@ def _mount_session_routes(api: APIRouter, auth: WebAuth) -> None:
 
 def _mount_passkey_routes(api: APIRouter, auth: WebAuth) -> None:
     @api.post("/auth/passkey/login/options")
-    def passkey_login_options():
-        auth.limit_login()
-        return auth.login_options()
+    def passkey_login_options(request: Request):
+        key = _client_key(request)
+        auth.limit_login(key)
+        return auth.login_options(key)
 
     @api.post("/auth/passkey/login/verify")
-    def passkey_login_verify(data: PasskeyLoginVerify, response: Response):
-        auth.limit_login()
+    def passkey_login_verify(
+        data: PasskeyLoginVerify, request: Request, response: Response
+    ):
+        auth.limit_login(_client_key(request))
         status, cookie = auth.login_verify(data)
         _apply_cookie(response, cookie)
         return status

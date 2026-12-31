@@ -175,3 +175,134 @@ def test_auth_contract_covers_all_routes():
             assert not any(
                 p["name"] == "Idempotency-Key" for p in operation["parameters"]
             )
+
+
+def test_login_rate_limit_isolated_per_client_ip(tmp_path, monkeypatch):
+    origin = "https://pilot.example.invalid"
+    monkeypatch.setenv("PILOT_ORIGIN", origin)
+    monkeypatch.delenv("PILOT_TRUSTED_PROXIES", raising=False)
+    app = create_app(TOKEN, mode="mock", data_dir=tmp_path, run_worker=False)
+    url = "/api/v1/auth/session/login"
+
+    with (
+        TestClient(app, base_url=origin, client=("198.51.100.10", 50001)) as attacker,
+        TestClient(app, base_url=origin, client=("203.0.113.20", 50002)) as operator,
+    ):
+        for _ in range(30):
+            assert attacker.post(url, json={"token": "wrong"}).status_code == 401
+        blocked = attacker.post(url, json={"token": "wrong"})
+        assert blocked.status_code == 429
+        assert blocked.headers["Retry-After"] == "60"
+
+        # Distinct client IP is unaffected and still signs in with HTTP 200.
+        ok = operator.post(url, json={"token": TOKEN})
+        assert ok.status_code == 200
+        assert ok.json()["authenticated"] is True
+
+
+def test_x_forwarded_for_ignored_for_untrusted_peer_and_trusted_for_proxy(
+    tmp_path, monkeypatch
+):
+    origin = "https://pilot.example.invalid"
+    monkeypatch.setenv("PILOT_ORIGIN", origin)
+    monkeypatch.delenv("PILOT_TRUSTED_PROXIES", raising=False)
+    app = create_app(TOKEN, mode="mock", data_dir=tmp_path, run_worker=False)
+    url = "/api/v1/auth/session/login"
+
+    # Untrusted peer cannot bypass its own rate limit by rotating X-Forwarded-For.
+    with TestClient(app, base_url=origin, client=("198.51.100.99", 50003)) as untrusted:
+        for idx in range(30):
+            res = untrusted.post(
+                url,
+                json={"token": "wrong"},
+                headers={"X-Forwarded-For": f"203.0.113.{idx + 1}"},
+            )
+            assert res.status_code == 401
+        blocked = untrusted.post(
+            url,
+            json={"token": "wrong"},
+            headers={"X-Forwarded-For": "203.0.113.250"},
+        )
+        assert blocked.status_code == 429
+        assert blocked.headers["Retry-After"] == "60"
+
+    # Trusted loopback proxy respects X-Forwarded-For to isolate distinct callers.
+    with TestClient(app, base_url=origin, client=("127.0.0.1", 50004)) as proxy:
+        for _ in range(30):
+            res = proxy.post(
+                url,
+                json={"token": "wrong"},
+                headers={"X-Forwarded-For": "198.51.100.10"},
+            )
+            assert res.status_code == 401
+        blocked = proxy.post(
+            url,
+            json={"token": "wrong"},
+            headers={"X-Forwarded-For": "198.51.100.10"},
+        )
+        assert blocked.status_code == 429
+        assert blocked.headers["Retry-After"] == "60"
+
+        ok = proxy.post(
+            url,
+            json={"token": TOKEN},
+            headers={"X-Forwarded-For": "203.0.113.20"},
+        )
+        assert ok.status_code == 200
+        assert ok.json()["authenticated"] is True
+
+
+def test_passkey_login_options_exhaustion_isolated_per_client(tmp_path, monkeypatch):
+    origin = "https://pilot.example.invalid"
+    monkeypatch.setenv("PILOT_ORIGIN", origin)
+    monkeypatch.delenv("PILOT_TRUSTED_PROXIES", raising=False)
+    monkeypatch.setattr(
+        web_auth,
+        "verify_registration_response",
+        lambda **kwargs: SimpleNamespace(
+            credential_id=b"cred-iso",
+            credential_public_key=b"pub-iso",
+            sign_count=1,
+        ),
+    )
+    monkeypatch.setattr(
+        web_auth,
+        "verify_authentication_response",
+        lambda **kwargs: SimpleNamespace(new_sign_count=2),
+    )
+    app = create_app(TOKEN, mode="mock", data_dir=tmp_path, run_worker=False)
+
+    with (
+        TestClient(app, base_url=origin, client=("203.0.113.20", 50010)) as operator,
+        TestClient(app, base_url=origin, client=("198.51.100.10", 50011)) as attacker,
+    ):
+        assert (
+            operator.post("/api/v1/auth/session/login", json={"token": TOKEN}).status_code
+            == 200
+        )
+        reg_opts = operator.post("/api/v1/auth/passkey/register/options")
+        assert reg_opts.status_code == 200
+        reg = operator.post(
+            "/api/v1/auth/passkey/register/verify",
+            json={"credential": credential(reg_opts, "Y3JlZC1pc28"), "label": "Op Key"},
+        )
+        assert reg.status_code == 200
+        cred_id = reg.json()["id"]
+        assert operator.post("/api/v1/auth/session/logout").status_code == 200
+
+        # Attacker exhausts per-client passkey challenge limit.
+        for _ in range(web_auth.MAX_CLIENT_CHALLENGES):
+            assert attacker.post("/api/v1/auth/passkey/login/options").status_code == 200
+        blocked = attacker.post("/api/v1/auth/passkey/login/options")
+        assert blocked.status_code == 429
+        assert blocked.headers["Retry-After"] == "60"
+
+        # Operator can still obtain passkey login options and sign in.
+        login_opts = operator.post("/api/v1/auth/passkey/login/options")
+        assert login_opts.status_code == 200
+        verified = operator.post(
+            "/api/v1/auth/passkey/login/verify",
+            json={"credential": credential(login_opts, cred_id)},
+        )
+        assert verified.status_code == 200
+        assert verified.json()["authenticated"] is True
