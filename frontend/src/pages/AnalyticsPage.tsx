@@ -1,17 +1,7 @@
 import * as React from 'react'
 import { BarChart3, CalendarClock, Clock, Cpu, TrendingUp } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Line,
-  LineChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts'
+import { MetricChart } from '@/components/charts/MetricChart'
 import {
   computeDefaultEndTime,
   type DailySchedulePrefill,
@@ -80,154 +70,6 @@ function getHeatCellStyle(bucket: Bucket | undefined): React.CSSProperties | und
     return { backgroundColor: 'var(--heat-mid-bg)', color: 'var(--heat-mid-fg)' }
   }
   return { backgroundColor: 'var(--heat-high-bg)', color: 'var(--heat-high-fg)' }
-}
-
-function DailyCuChartBody({
-  buckets,
-  isError,
-  error,
-  isFetching,
-  onRetry,
-}: {
-  buckets: Bucket[]
-  isError: boolean
-  error: unknown
-  isFetching: boolean
-  onRetry: () => void
-}) {
-  if (isError) {
-    return (
-      <InlineErrorBanner
-        title="每日消费趋势加载失败"
-        message={getErrorMessage(error)}
-        onRetry={onRetry}
-        isRetrying={isFetching}
-      />
-    )
-  }
-
-  return (
-    <div className="h-56 w-full">
-      <ResponsiveContainer width="100%" height="100%">
-        <LineChart
-          data={buckets.map((b) => ({
-            label: b.key.slice(5),
-            cu: b.measured_cu,
-          }))}
-          margin={{ top: 8, right: 12, left: -14, bottom: 0 }}
-        >
-          <CartesianGrid
-            stroke="var(--border-subtle)"
-            strokeDasharray="3 3"
-            vertical={false}
-          />
-          <XAxis
-            dataKey="label"
-            tick={{ fill: 'var(--text-tertiary)', fontSize: 11 }}
-            axisLine={{ stroke: 'var(--border-subtle)' }}
-            tickLine={false}
-          />
-          <YAxis
-            tick={{ fill: 'var(--text-tertiary)', fontSize: 11 }}
-            axisLine={false}
-            tickLine={false}
-          />
-          <Tooltip
-            contentStyle={{
-              backgroundColor: 'var(--bg-elevated)',
-              borderColor: 'var(--border-default)',
-              borderRadius: '6px',
-              fontSize: '12px',
-            }}
-            formatter={(v) => [
-              v !== null ? `${Number(v).toFixed(2)} CU` : '不可用',
-              '实测消费',
-            ]}
-          />
-          <Line
-            type="monotone"
-            dataKey="cu"
-            stroke="var(--accent)"
-            strokeWidth={2}
-            dot={{ r: 2.5, fill: 'var(--accent)' }}
-            isAnimationActive={false}
-            connectNulls={false}
-          />
-        </LineChart>
-      </ResponsiveContainer>
-    </div>
-  )
-}
-
-function MonthlyCuChartBody({
-  buckets,
-  isError,
-  error,
-  isFetching,
-  onRetry,
-}: {
-  buckets: Bucket[]
-  isError: boolean
-  error: unknown
-  isFetching: boolean
-  onRetry: () => void
-}) {
-  if (isError) {
-    return (
-      <InlineErrorBanner
-        title="每月消费统计加载失败"
-        message={getErrorMessage(error)}
-        onRetry={onRetry}
-        isRetrying={isFetching}
-      />
-    )
-  }
-
-  return (
-    <div className="h-56 w-full">
-      <ResponsiveContainer width="100%" height="100%">
-        <BarChart
-          data={buckets.map((b) => ({
-            month: b.key,
-            cu: b.measured_cu ?? 0,
-          }))}
-          margin={{ top: 8, right: 12, left: -14, bottom: 0 }}
-        >
-          <CartesianGrid
-            stroke="var(--border-subtle)"
-            strokeDasharray="3 3"
-            vertical={false}
-          />
-          <XAxis
-            dataKey="month"
-            tick={{ fill: 'var(--text-tertiary)', fontSize: 11 }}
-            axisLine={{ stroke: 'var(--border-subtle)' }}
-            tickLine={false}
-          />
-          <YAxis
-            tick={{ fill: 'var(--text-tertiary)', fontSize: 11 }}
-            axisLine={false}
-            tickLine={false}
-          />
-          <Tooltip
-            contentStyle={{
-              backgroundColor: 'var(--bg-elevated)',
-              borderColor: 'var(--border-default)',
-              borderRadius: '6px',
-              fontSize: '12px',
-            }}
-            formatter={(v) => [`${Number(v).toFixed(1)} CU`, '月消费']}
-          />
-          <Bar
-            dataKey="cu"
-            fill="var(--accent)"
-            radius={[3, 3, 0, 0]}
-            isAnimationActive={false}
-          />
-        </BarChart>
-      </ResponsiveContainer>
-    </div>
-  )
 }
 
 interface HeatmapCellSelection {
@@ -417,10 +259,21 @@ export function AnalyticsPage() {
         <Panel>
           <PanelHeader title="每日 CU 消费趋势 (UTC)" description="按日汇总近期算力消费" />
           <PanelBody>
-            <DailyCuChartBody
-              buckets={dayBuckets}
+            <MetricChart
+              variant="line"
+              data={dayBuckets.map((b) => ({
+                label: b.key.slice(5),
+                cu: b.measured_cu,
+              }))}
+              xDataKey="label"
+              yDataKey="cu"
+              tooltipFormatter={(v) => [
+                v != null ? `${Number(v).toFixed(2)} CU` : '不可用',
+                '实测消费',
+              ]}
               isError={dayQuery.isError}
               error={dayQuery.error}
+              errorTitle="每日消费趋势加载失败"
               isFetching={dayQuery.isFetching}
               onRetry={() => void dayQuery.refetch()}
             />
@@ -430,10 +283,18 @@ export function AnalyticsPage() {
         <Panel>
           <PanelHeader title="每月 CU 消费统计 (UTC)" description="按月汇总累计算力消费" />
           <PanelBody>
-            <MonthlyCuChartBody
-              buckets={monthBuckets}
+            <MetricChart
+              variant="bar"
+              data={monthBuckets.map((b) => ({
+                month: b.key,
+                cu: b.measured_cu ?? 0,
+              }))}
+              xDataKey="month"
+              yDataKey="cu"
+              tooltipFormatter={(v) => [`${Number(v).toFixed(1)} CU`, '月消费']}
               isError={monthQuery.isError}
               error={monthQuery.error}
+              errorTitle="每月消费统计加载失败"
               isFetching={monthQuery.isFetching}
               onRetry={() => void monthQuery.refetch()}
             />

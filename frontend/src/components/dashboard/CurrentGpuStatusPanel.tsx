@@ -6,7 +6,7 @@ import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
-import { ProgressBar } from '@/components/ui/Progress'
+import { PercentTelemetryBar, VramTelemetryBar } from '@/components/ui/TelemetryBar'
 import { EmptyState, InlineErrorBanner } from '@/components/ui/StateViews'
 import { useClaimSession, useExtendSession, useStopSession } from '@/hooks'
 import {
@@ -114,37 +114,19 @@ function SessionMetricsBars({
   vramUsedGb: number | null
   vramTotalGb: number | null
 }) {
-  const vramPercent =
-    vramUsedGb !== null && vramTotalGb ? (vramUsedGb / vramTotalGb) * 100 : 0
-
   return (
     <div className="space-y-3">
-      <div>
-        <div className="mb-1.5 flex items-center justify-between text-xs">
-          <span className="flex items-center gap-1.5 text-text-secondary">
-            <Gauge className="h-3.5 w-3.5 text-text-tertiary" aria-hidden="true" />
-            GPU 利用率
-          </span>
-          <span className="mono-num font-medium text-text-primary">
-            {session.metrics.gpu_percent !== null
-              ? `${session.metrics.gpu_percent}%`
-              : '不可用'}
-          </span>
-        </div>
-        <ProgressBar value={session.metrics.gpu_percent ?? 0} />
-      </div>
-
-      <div>
-        <div className="mb-1.5 flex items-center justify-between text-xs">
-          <span className="text-text-secondary">显存占用</span>
-          <span className="mono-num font-medium text-text-primary">
-            {vramUsedGb !== null && vramTotalGb !== null
-              ? `${formatNumber(vramUsedGb, 1)} / ${formatNumber(vramTotalGb, 1)} GB`
-              : '不可用'}
-          </span>
-        </div>
-        <ProgressBar value={vramPercent} tone="info" />
-      </div>
+      <PercentTelemetryBar
+        label="GPU 利用率"
+        icon={<Gauge className="h-3.5 w-3.5 text-text-tertiary" aria-hidden="true" />}
+        percent={session.metrics.gpu_percent}
+        headerSpacingClass="mb-1.5"
+      />
+      <VramTelemetryBar
+        vramUsedGb={vramUsedGb}
+        vramTotalGb={vramTotalGb}
+        headerSpacingClass="mb-1.5"
+      />
     </div>
   )
 }
