@@ -124,9 +124,19 @@ export type ScheduleRequest = Omit<Schemas['Schedule'], 'policy' | 'template_id'
 
 export type ConnectionState = 'connected' | 'reconnecting' | 'disconnected' | 'auth_failed'
 
+export type WsCloseReason =
+  | 'auth_expired'
+  | 'origin_rejected'
+  | 'heartbeat_timeout'
+  | 'connection_lost'
+
 export interface WsReadyFrame {
   type: 'ready'
   latest: number
+}
+
+export interface WsHeartbeatFrame {
+  type: 'heartbeat'
 }
 
 export type TelegramEventMap = Record<NotificationEvent, boolean>

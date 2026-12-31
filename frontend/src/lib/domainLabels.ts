@@ -19,6 +19,7 @@ import type {
   StageName,
   StageStatus,
   TaskState,
+  WsCloseReason,
 } from '@/types/api'
 
 export type BadgeTone = 'active' | 'info' | 'warn' | 'danger' | 'neutral'
@@ -191,6 +192,82 @@ export const WS_STATE_BADGE: Record<
     compactLabel: '离线',
     tone: 'danger',
   },
+}
+
+export interface WsConnectionDisplay {
+  label: string
+  headerLabel: string
+  compactLabel: string
+  tone: 'active' | 'warn' | 'danger'
+  bannerTitle: string
+  bannerDescription: string
+  actionLabel: string
+  actionKind: 'reconnect' | 'relogin'
+}
+
+export function getWsConnectionDisplay(
+  wsState: ConnectionState,
+  wsCloseReason: WsCloseReason | null = null,
+): WsConnectionDisplay {
+  if (wsState === 'connected') {
+    return {
+      ...WS_STATE_BADGE.connected,
+      bannerTitle: '实时连接正常',
+      bannerDescription: '当前展示的 GPU 与任务状态正通过实时通道同步。',
+      actionLabel: '立即重连',
+      actionKind: 'reconnect',
+    }
+  }
+  if (wsCloseReason === 'origin_rejected') {
+    return {
+      label: '来源校验失败',
+      headerLabel: '来源被拒',
+      compactLabel: '受限',
+      tone: 'danger',
+      bannerTitle: '实时连接被拒绝（来源校验未通过，4403）',
+      bannerDescription:
+        '服务端拒绝了当前页面访问来源，实时状态已暂停更新。请核对访问域名与服务端允许来源配置，或刷新页面后重试。',
+      actionLabel: '立即重试',
+      actionKind: 'reconnect',
+    }
+  }
+  if (wsCloseReason === 'auth_expired' || wsState === 'auth_failed') {
+    return {
+      ...WS_STATE_BADGE.auth_failed,
+      bannerTitle: '实时连接认证已失效（4401）',
+      bannerDescription:
+        '当前管理会话已过期或已被撤销，页面展示的数据可能已过时。请重新登录以恢复实时同步。',
+      actionLabel: '重新登录',
+      actionKind: 'relogin',
+    }
+  }
+  if (wsCloseReason === 'heartbeat_timeout') {
+    return {
+      ...WS_STATE_BADGE[wsState],
+      bannerTitle: '实时连接心跳超时，正在重新连接',
+      bannerDescription:
+        '长时间未收到服务端心跳，当前展示的 GPU 与调度数据可能已过时。可点击立即重连或等待自动恢复。',
+      actionLabel: '立即重连',
+      actionKind: 'reconnect',
+    }
+  }
+  if (wsState === 'reconnecting') {
+    return {
+      ...WS_STATE_BADGE.reconnecting,
+      bannerTitle: '实时连接已中断，正在自动重连',
+      bannerDescription:
+        '当前展示的 GPU 实例与调度数据可能不是最新状态，网络恢复后将自动同步。',
+      actionLabel: '立即重连',
+      actionKind: 'reconnect',
+    }
+  }
+  return {
+    ...WS_STATE_BADGE.disconnected,
+    bannerTitle: '实时连接已断开',
+    bannerDescription: '当前展示的数据可能已过时，请点击立即重连恢复实时状态推送。',
+    actionLabel: '立即重连',
+    actionKind: 'reconnect',
+  }
 }
 
 export const HEALTH_STATUS_LABEL: Record<HealthStatus, string> = {
