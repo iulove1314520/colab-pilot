@@ -120,6 +120,47 @@ async def _maybe_send_heartbeat(ws: WebSocket, last_activity: float) -> float:
     return loop.time()
 
 
+async def _poll_and_send(
+    ws: WebSocket,
+    db,
+    cursor: int,
+    *,
+    auth_svc,
+    raw_cookie: str | None,
+) -> tuple[bool, int, int]:
+    if await _cookie_invalid(auth_svc, raw_cookie):
+        await ws.close(4401)
+        return False, cursor, 0
+    latest, events = await asyncio.to_thread(batch, db, cursor)
+    if events is None:
+        if not latest:
+            await ws.close(4400)
+            return False, cursor, 0
+        events = [_resync_event(latest)]
+    if events and await _cookie_invalid(auth_svc, raw_cookie):
+        await ws.close(4401)
+        return False, cursor, 0
+    if events:
+        cursor = await _send_events(ws, events, cursor)
+    return True, cursor, len(events)
+
+
+async def _idle_wait_and_heartbeat(
+    ws: WebSocket,
+    incoming: asyncio.Task,
+    revoked: asyncio.Task | None,
+    last_activity: float,
+) -> float:
+    loop = asyncio.get_running_loop()
+    remaining = HEARTBEAT_INTERVAL_SECONDS - (loop.time() - last_activity)
+    await _wait_for_activity(
+        incoming, revoked, timeout=min(POLL_INTERVAL_SECONDS, remaining)
+    )
+    if not incoming.done() and (revoked is None or not revoked.done()):
+        return await _maybe_send_heartbeat(ws, last_activity)
+    return last_activity
+
+
 async def _pump_events(
     ws: WebSocket,
     db,
@@ -135,28 +176,17 @@ async def _pump_events(
     last_activity = loop.time()
     try:
         while not incoming.done():
-            if await _cookie_invalid(auth_svc, raw_cookie):
-                await ws.close(4401)
+            ok, cursor, sent_count = await _poll_and_send(
+                ws, db, cursor, auth_svc=auth_svc, raw_cookie=raw_cookie
+            )
+            if not ok:
                 return
-            latest, events = await asyncio.to_thread(batch, db, cursor)
-            if events is None:
-                if not latest:
-                    await ws.close(4400)
-                    return
-                events = [_resync_event(latest)]
-            if events and await _cookie_invalid(auth_svc, raw_cookie):
-                await ws.close(4401)
-                return
-            if events:
-                cursor = await _send_events(ws, events, cursor)
+            if sent_count:
                 last_activity = loop.time()
-            if len(events) < 100:
-                remaining = HEARTBEAT_INTERVAL_SECONDS - (loop.time() - last_activity)
-                await _wait_for_activity(
-                    incoming, revoked, timeout=min(POLL_INTERVAL_SECONDS, remaining)
+            if sent_count < 100:
+                last_activity = await _idle_wait_and_heartbeat(
+                    ws, incoming, revoked, last_activity
                 )
-                if not incoming.done() and (revoked is None or not revoked.done()):
-                    last_activity = await _maybe_send_heartbeat(ws, last_activity)
         if incoming.result()["type"] != "websocket.disconnect":
             await ws.close(4400)
     except (WebSocketDisconnect, RuntimeError, OSError):
