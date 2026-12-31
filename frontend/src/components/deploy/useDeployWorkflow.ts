@@ -21,7 +21,11 @@ import {
 } from '@/hooks'
 import { KIND_LABELS } from '@/lib/domainLabels'
 import { useDraftStore } from '@/stores/draftStore'
-import type { Kind, ScalarParamValue } from '@/types/api'
+import type { Deployment, Kind, ScalarParamValue } from '@/types/api'
+
+function isDeploymentStatusActive(deployment: Deployment | null | undefined): boolean {
+  return deployment != null && (deployment.status === 'pending' || deployment.status === 'running')
+}
 
 export function useDeployWorkflow() {
   const savedSessionId = useDraftStore((s) => s.deploySelectedSessionId)
@@ -47,8 +51,14 @@ export function useDeployWorkflow() {
 
   const { data: templatesPage } = useTemplates()
   const { data: sessionsPage } = useSessions()
-  const { data: deploymentsPage } = useDeployments()
-  const { data: lastDeployment } = useLastDeployment()
+  const { data: lastDeployment } = useLastDeployment({
+    refetchWhen: isDeploymentStatusActive,
+  })
+  const isLastDeploymentActive = isDeploymentStatusActive(lastDeployment)
+  const { data: deploymentsPage } = useDeployments({
+    refetchWhen: (page) =>
+      isLastDeploymentActive || isDeploymentStatusActive(page?.items[0]),
+  })
 
   const schemas = React.useMemo(() => schemasPage?.items ?? [], [schemasPage])
   const templates = React.useMemo(() => templatesPage?.items ?? [], [templatesPage])
@@ -123,9 +133,7 @@ export function useDeployWorkflow() {
   const isDirty = dirtyKeys.size > 0
 
   const currentDeployment = lastDeployment ?? deploymentsPage?.items[0] ?? null
-  const isDeploymentActive =
-    currentDeployment !== null &&
-    (currentDeployment.status === 'pending' || currentDeployment.status === 'running')
+  const isDeploymentActive = isDeploymentStatusActive(currentDeployment)
 
   const saveAsNewBase = useSaveTemplate({
     onSuccess: (created) => {

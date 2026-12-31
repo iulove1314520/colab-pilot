@@ -13,7 +13,7 @@ import {
   useTemplates,
 } from '@/hooks'
 import { useDraftStore } from '@/stores/draftStore'
-import type { Bucket, Gpu, Hardware, Preflight, TaskState } from '@/types/api'
+import type { Bucket, Gpu, Hardware, Page, Preflight, Task, TaskState } from '@/types/api'
 
 const IN_FLIGHT_TASK_STATUSES: ReadonlySet<TaskState> = new Set([
   'queued',
@@ -23,7 +23,12 @@ const IN_FLIGHT_TASK_STATUSES: ReadonlySet<TaskState> = new Set([
   'reconciling',
 ])
 
-export function useSchedulerWorkflow() {
+function hasInFlightTask(page: Page<Task> | undefined): boolean {
+  return Boolean(page?.items.some((t) => IN_FLIGHT_TASK_STATUSES.has(t.status)))
+}
+
+export function useSchedulerWorkflow(activeTab: 'immediate' | 'daily' = 'immediate') {
+  const isImmediateTab = activeTab === 'immediate'
   const draft = useDraftStore((s) => s.schedulerDraft)
   const lastSubmitted = useDraftStore((s) => s.lastSubmittedScheduler)
   const updateDraft = useDraftStore((s) => s.updateSchedulerDraft)
@@ -51,7 +56,14 @@ export function useSchedulerWorkflow() {
 
   const { data: gpuAnalytics } = useAnalytics({ group_by: 'gpu' })
 
-  const { data: tasksPage } = useTasks({ limit: 10, offset: 0 })
+  const { data: tasksPage } = useTasks(
+    { limit: 10, offset: 0 },
+    {
+      enabled: isImmediateTab,
+      refetchInterval: isImmediateTab ? undefined : false,
+      refetchWhen: hasInFlightTask,
+    },
+  )
 
   const { data: templatesPage } = useTemplates()
 

@@ -1,6 +1,7 @@
 import { queryOptions, useMutation, useQuery } from '@tanstack/react-query'
 import { api, queryKeys } from '@/api/endpoints'
 import type { Ack } from '@/types/api'
+import { useWsAwareRefetchInterval } from './polling'
 import type { MutationOverrides, QueryOverrides } from './types'
 
 export const HEALTH_POLL_INTERVAL_MS = 30_000
@@ -30,9 +31,14 @@ export function useHealth(options?: QueryOverrides) {
 }
 
 export function useDashboard(options?: QueryOverrides) {
+  const refetchInterval = useWsAwareRefetchInterval(
+    DASHBOARD_POLL_INTERVAL_MS,
+    options?.refetchInterval,
+  )
   return useQuery({
     ...dashboardQueryOptions(),
     ...options,
+    refetchInterval,
   })
 }
 

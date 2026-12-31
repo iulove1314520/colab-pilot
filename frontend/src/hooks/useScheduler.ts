@@ -4,11 +4,17 @@ import { api, queryKeys } from '@/api/endpoints'
 import type {
   AutoSchedule,
   AutoScheduleInput,
+  Page,
   Preflight,
   ScheduleRequest,
   Task,
 } from '@/types/api'
 import { invalidateAutoScheduleState, invalidateTaskState } from './invalidation'
+import {
+  resolveConditionalRefetchInterval,
+  useWsAwareRefetchInterval,
+  type RefetchWhen,
+} from './polling'
 import type { MutationOverrides, QueryOverrides } from './types'
 
 export const SCHEDULER_POLL_INTERVAL_MS = 4_000
@@ -66,11 +72,17 @@ export function useGpus(accountId?: string, options?: QueryOverrides) {
 
 export function useTasks(
   params?: { limit?: number; offset?: number },
-  options?: QueryOverrides,
+  options?: QueryOverrides & { refetchWhen?: RefetchWhen<Page<Task>> },
 ) {
+  const { refetchWhen, ...queryOverrides } = options ?? {}
+  const baseInterval = useWsAwareRefetchInterval(
+    SCHEDULER_POLL_INTERVAL_MS,
+    queryOverrides.refetchInterval,
+  )
   return useQuery({
     ...tasksQueryOptions(params?.limit, params?.offset),
-    ...options,
+    ...queryOverrides,
+    refetchInterval: resolveConditionalRefetchInterval(baseInterval, refetchWhen),
   })
 }
 
@@ -79,9 +91,14 @@ export function useTaskLogs(
   options?: QueryOverrides & { limit?: number },
 ) {
   const { limit, ...queryOverrides } = options ?? {}
+  const refetchInterval = useWsAwareRefetchInterval(
+    SCHEDULER_POLL_INTERVAL_MS,
+    queryOverrides.refetchInterval,
+  )
   return useQuery({
     ...taskLogsQueryOptions(id, limit),
     ...queryOverrides,
+    refetchInterval,
   })
 }
 
@@ -90,9 +107,14 @@ export function useTaskAttempts(
   params?: { limit?: number; offset?: number },
   options?: QueryOverrides,
 ) {
+  const refetchInterval = useWsAwareRefetchInterval(
+    SCHEDULER_POLL_INTERVAL_MS,
+    options?.refetchInterval,
+  )
   return useQuery({
     ...taskAttemptsQueryOptions(id, params?.limit, params?.offset),
     ...options,
+    refetchInterval,
   })
 }
 
