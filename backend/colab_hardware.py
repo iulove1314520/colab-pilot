@@ -33,10 +33,7 @@ class ColabHardwareVerifier:
     """Owns remote assignment reconciliation and post-allocation VRAM/hardware verification."""
 
     def __init__(
-        self,
-        access,
-        transport: TransportClient,
-        completer: AttemptCompleter | None = None,
+        self, access, transport: TransportClient, completer: AttemptCompleter | None = None
     ):
         self.access = access
         self.db = access.db
@@ -50,43 +47,79 @@ class ColabHardwareVerifier:
         with self.db.transaction(True) as store:
             current = store.active(Task)
             if (
-                current
-                and current.id == task.id
-                and current.status == "reconciling"
-                and current.error != code
+                current and current.id == task.id
+                and current.status == "reconciling" and current.error != code
             ):
                 current.error = code
                 store.transition(current, "task.updated", True)
 
-    async def reconcile(self, task):
-        # Match the original notebook hash, never infer ownership from a GPU name.
+    async def _lookup_reconcile_state(self, task):
         self.access.cache = None
         try:
             account, inventory = await asyncio.to_thread(self.access.read)
         except Problem as exc:
             if exc.code in ("auth_expired", "permission_denied"):
                 self._reconcile_error(task, exc.code)
-            return
+            return None
         if not account or account.id != task.account_id:
-            return
+            return None
         try:
             lookup = await asyncio.to_thread(self._transport.lookup_attempt, task)
         except (client.ColabRequestError, RefreshError) as exc:
             outcome = handle_colab_error(
-                exc,
-                account_id=task.account_id,
-                alert=self.access.alert,
-                db=self.db,
+                exc, account_id=task.account_id, alert=self.access.alert, db=self.db
             )
             if outcome == "auth_expired":
                 self._reconcile_error(task, "auth_expired")
             elif (
                 isinstance(exc, client.ColabRequestError)
-                and exc.response is not None
-                and exc.response.status_code == 403
+                and exc.response is not None and exc.response.status_code == 403
             ):
                 self._reconcile_error(task, "permission_denied")
+            return None
+        return account, inventory, lookup
+
+    @staticmethod
+    def _reconcile_unmatched(
+        store, task, current, record, account, inventory, lookup, previous_count, cancelling
+    ):
+        if (inventory or account.assignment_count) and not (
+            cancelling or storage.now() >= current.deadline
+        ):
+            if current.error != "ownership_unknown":
+                current.error = "ownership_unknown"
+                store.transition(current, "task.updated", True)
             return
+        if not (
+            (previous_count == len(inventory) == account.assignment_count)
+            and record.finished_at
+            and storage.now() >= add_seconds(record.finished_at, 60)
+            and lookup.token
+            and lookup.nbh == client.uuid_to_web_safe_base64(UUID(record.id))
+            and lookup.acc.upper() == task.current_gpu.value
+            and lookup.variant == client.Variant.GPU
+        ):
+            return
+        hint = store.get(ReconcileHint, record.id, False)
+        store.delete(ReconcileHint, record.id)
+        if cancelling:
+            finish_task(store, current, "cancelled", clear_cancel_intent=True)
+        elif storage.now() >= current.deadline:
+            finish_task(store, current, "timed_out", "timeout", clear_cancel_intent=True)
+        else:
+            delay = retry_delay(task.policy, task.attempts - 1, None, random())
+            current.status = "waiting"
+            current.error = hint.error if hint else "network_error"
+            current.next_attempt_at = min(current.deadline, add_seconds(storage.now(), delay))
+            store.transition(current, "task.updated", True)
+        record_result(store, current)
+
+    async def reconcile(self, task):
+        # Match the original notebook hash, never infer ownership from a GPU name.
+        state = await self._lookup_reconcile_state(task)
+        if not state:
+            return
+        account, inventory, lookup = state
         with self.db.transaction(True) as store:
             current = store.active(Task)
             if not current or current.id != task.id or current.status != "reconciling":
@@ -98,158 +131,113 @@ class ColabHardwareVerifier:
             previous_count = record.observed_count
             record.observed_count = len(inventory)
             store.save(record)
-            if isinstance(lookup, client.Assignment):
-                sid = session_id_for(task.account_id, lookup.endpoint)
-                remote = next((s for s in inventory if s.id == sid), None)
-                if not remote or not remote.gpu:
-                    return
-                store.delete(ReconcileHint, record.id)
-                pending = PendingHardware(
-                    id=record.id,
-                    endpoint=lookup.endpoint,
-                    gpu=remote.gpu,
-                    allocated_at=record.started_at,
-                    release_reason="cancelled" if cancelling else None,
-                    balance=account.balance_cu,
+            if not isinstance(lookup, client.Assignment):
+                self._reconcile_unmatched(
+                    store, task, current, record, account, inventory, lookup, previous_count, cancelling
                 )
-                store.save(pending)
-                current.status = "requesting"
-                current.error = None
-                current.next_attempt_at = None
-                store.transition(current, "task.updated", True)
-            elif (inventory or account.assignment_count) and not (
-                cancelling or storage.now() >= current.deadline
-            ):
-                if current.error != "ownership_unknown":
-                    current.error = "ownership_unknown"
-                    store.transition(current, "task.updated", True)
                 return
-            elif (
-                (previous_count == len(inventory) == account.assignment_count)
-                and record.finished_at
-                and storage.now() >= add_seconds(record.finished_at, 60)
-                and lookup.token
-                and lookup.nbh == client.uuid_to_web_safe_base64(UUID(record.id))
-                and lookup.acc.upper() == task.current_gpu.value
-                and lookup.variant == client.Variant.GPU
-            ):
-                hint = store.get(ReconcileHint, record.id, False)
-                store.delete(ReconcileHint, record.id)
-                if cancelling:
-                    finish_task(store, current, "cancelled", clear_cancel_intent=True)
-                elif storage.now() >= current.deadline:
-                    finish_task(
-                        store, current, "timed_out", "timeout", clear_cancel_intent=True
-                    )
-                else:
-                    delay = retry_delay(task.policy, task.attempts - 1, None, random())
-                    current.status = "waiting"
-                    current.error = hint.error if hint else "network_error"
-                    current.next_attempt_at = min(
-                        current.deadline, add_seconds(storage.now(), delay)
-                    )
-                    store.transition(current, "task.updated", True)
-                record_result(store, current)
+            sid = session_id_for(task.account_id, lookup.endpoint)
+            remote = next((s for s in inventory if s.id == sid), None)
+            if not remote or not remote.gpu:
                 return
-            else:
-                return
+            store.delete(ReconcileHint, record.id)
+            pending = PendingHardware(
+                id=record.id, endpoint=lookup.endpoint, gpu=remote.gpu,
+                allocated_at=record.started_at,
+                release_reason="cancelled" if cancelling else None,
+                balance=account.balance_cu,
+            )
+            store.save(pending)
+            current.status = "requesting"
+            current.error = None
+            current.next_attempt_at = None
+            store.transition(current, "task.updated", True)
         await self.verify_hardware(current, pending, lookup.runtime_proxy_info)
 
-    async def verify_hardware(self, task, pending, proxy=None):
-        target = task.policy.priority[(task.attempts - 1) % len(task.policy.priority)]
-        floor = max(target.min_vram_mib, task.policy.min_vram_mib)
-        sid = session_id_for(task.account_id, pending.endpoint)
-        with self.db.transaction() as store:
-            settings = store.settings()
-            cooldown = store.retry_at(task.account_id)
-            if store.get(CancelIntent, task.id, False):
-                pending.release_reason = "cancelled"
-        cutoff = min(
-            task.deadline,
-            add_seconds(
-                pending.allocated_at,
-                min(90, settings.run_minutes * 60, settings.claim_minutes * 60),
-            ),
-        )
-        # Allow a completed probe to renew the lease without racing the local watchdog.
-        lease_deadline = min(
-            task.deadline,
-            add_seconds(
-                pending.allocated_at,
-                min(120, settings.run_minutes * 60, settings.claim_minutes * 60),
-            ),
-        )
-        if not pending.release_reason and pending.gpu != target.gpu:
-            pending.release_reason = "hardware_mismatch"
+    async def _probe_hardware(self, pending, sid, proxy, settings, lease_deadline, cutoff):
         executor = None
-        if (
-            floor
-            and not pending.release_reason
-            and pending.vram_mib is None
-            and (not cooldown or proxy)
-            and storage.now() < cutoff
-        ):
-            try:
-                executor = (
-                    colab_exec.RuntimeExecutor(proxy.url, proxy.token)
-                    if proxy
-                    else await asyncio.to_thread(self._transport.executor, sid)
+        try:
+            executor = (
+                colab_exec.RuntimeExecutor(proxy.url, proxy.token)
+                if proxy
+                else await asyncio.to_thread(self._transport.executor, sid)
+            )
+            if not pending.protected:
+                run_end = add_seconds(pending.allocated_at, settings.run_minutes * 60)
+                pending.protected, _ = await asyncio.to_thread(
+                    colab_exec.arm_watchdog,
+                    executor, sid, lease_deadline.timestamp(), run_end.timestamp(),
                 )
-                if not pending.protected:
-                    pending.protected, _ = await asyncio.to_thread(
-                        colab_exec.arm_watchdog,
-                        executor,
-                        sid,
-                        lease_deadline.timestamp(),
-                        add_seconds(
-                            pending.allocated_at, settings.run_minutes * 60
-                        ).timestamp(),
-                    )
-                    with self.db.transaction(True) as store:
-                        store.save(pending)
-                if pending.protected and storage.now() < cutoff:
-                    pending.vram_mib = await asyncio.to_thread(
-                        colab_exec.probe_vram, executor, pending.gpu.value
-                    )
-            except Exception:  # noqa: BLE001 - kernel startup errors are transient
-                pass
-        allocation = Allocation(pending.endpoint, pending.gpu, pending.vram_mib)
-        if not pending.release_reason:
-            if storage.now() >= task.deadline:
-                pending.release_reason = "timeout"
-            elif storage.now() >= lease_deadline or (
-                storage.now() >= cutoff and pending.vram_mib is None
-            ):
-                pending.release_reason = "provider_unavailable"
-            elif floor and pending.vram_mib is None:
-                pending.retry_at = min(cutoff, add_seconds(storage.now(), 10))
                 with self.db.transaction(True) as store:
                     store.save(pending)
-                return
-            elif floor and pending.vram_mib < floor:
-                pending.release_reason = "hardware_mismatch"
-            elif pending.protected:
-                expires = add_seconds(
-                    pending.allocated_at,
-                    min(settings.claim_minutes, settings.run_minutes) * 60,
+            if pending.protected and storage.now() < cutoff:
+                pending.vram_mib = await asyncio.to_thread(
+                    colab_exec.probe_vram, executor, pending.gpu.value
                 )
-                try:
-                    ok, _ = await asyncio.to_thread(
-                        colab_exec.renew_watchdog, executor, sid, expires.timestamp()
-                    )
-                except Exception:  # noqa: BLE001 - do not accept an expiring runtime
-                    ok = False
-                if not ok or storage.now() >= lease_deadline:
-                    pending.release_reason = "provider_unavailable"
-            if not pending.release_reason:
-                self._completer.complete_attempt(
-                    task,
-                    Result("succeeded", allocation=allocation),
-                    pending.balance,
-                    pending,
-                )
-                return
+        except Exception:  # noqa: BLE001 - kernel startup errors are transient
+            pass
+        return executor
 
+    async def _evaluate_hardware(
+        self, task, pending, sid, floor, settings, cutoff, lease_deadline, executor
+    ):
+        if storage.now() >= task.deadline:
+            pending.release_reason = "timeout"
+        elif storage.now() >= lease_deadline or (
+            storage.now() >= cutoff and pending.vram_mib is None
+        ):
+            pending.release_reason = "provider_unavailable"
+        elif floor and pending.vram_mib is None:
+            pending.retry_at = min(cutoff, add_seconds(storage.now(), 10))
+            with self.db.transaction(True) as store:
+                store.save(pending)
+            return True
+        elif floor and pending.vram_mib < floor:
+            pending.release_reason = "hardware_mismatch"
+        elif pending.protected:
+            expires = add_seconds(
+                pending.allocated_at, min(settings.claim_minutes, settings.run_minutes) * 60
+            )
+            try:
+                ok, _ = await asyncio.to_thread(
+                    colab_exec.renew_watchdog, executor, sid, expires.timestamp()
+                )
+            except Exception:  # noqa: BLE001 - do not accept an expiring runtime
+                ok = False
+            if not ok or storage.now() >= lease_deadline:
+                pending.release_reason = "provider_unavailable"
+        return False
+
+    async def _confirm_unassigned(self, task, pending, sid):
+        try:
+            if not pending.release_acknowledged:
+                try:
+                    await asyncio.to_thread(
+                        self._transport.unassign_remote, pending.endpoint, task.account_id
+                    )
+                except client.ColabRequestError as exc:
+                    if exc.response is None or exc.response.status_code != 404:
+                        raise
+                pending.release_acknowledged = True
+                self._defer_hardware(pending, 30)
+            self.access.cache = None
+            account, inventory = await asyncio.to_thread(self.access.read)
+            if not account or account.id != task.account_id:
+                return False
+            if any(s.id == sid for s in inventory):
+                pending.release_acknowledged = False
+                self._defer_hardware(pending, 30)
+                return False
+        except (client.ColabRequestError, RefreshError) as exc:
+            handle_colab_error(
+                exc, account_id=task.account_id, alert=self.access.alert, db=self.db
+            )
+            return False
+        except (Problem, OSError, TransportError, ValueError):
+            return False
+        return True
+
+    async def _release_hardware(self, task, pending, sid, allocation):
         # Persist the decision before the remote side effect. Never re-admit this endpoint.
         with self.db.transaction(True) as store:
             until = store.retry_at(task.account_id)
@@ -261,36 +249,7 @@ class ColabHardwareVerifier:
                 store.transition(task, "task.updated", True)
                 return
         self._defer_hardware(pending, 30)
-        try:
-            if not pending.release_acknowledged:
-                try:
-                    await asyncio.to_thread(
-                        self._transport.unassign_remote,
-                        pending.endpoint,
-                        task.account_id,
-                    )
-                except client.ColabRequestError as exc:
-                    if exc.response is None or exc.response.status_code != 404:
-                        raise
-                pending.release_acknowledged = True
-                self._defer_hardware(pending, 30)
-            self.access.cache = None
-            account, inventory = await asyncio.to_thread(self.access.read)
-            if not account or account.id != task.account_id:
-                return
-            if any(s.id == sid for s in inventory):
-                pending.release_acknowledged = False
-                self._defer_hardware(pending, 30)
-                return
-        except (client.ColabRequestError, RefreshError) as exc:
-            handle_colab_error(
-                exc,
-                account_id=task.account_id,
-                alert=self.access.alert,
-                db=self.db,
-            )
-            return
-        except (Problem, OSError, TransportError, ValueError):
+        if not await self._confirm_unassigned(task, pending, sid):
             return
         reason = pending.release_reason
         if reason == "cancelled":
@@ -301,6 +260,42 @@ class ColabHardwareVerifier:
         else:
             result = Result("failed", reason, allocation=allocation)
         self._completer.complete_attempt(task, result, pending.balance, pending)
+
+    async def verify_hardware(self, task, pending, proxy=None):
+        target = task.policy.priority[(task.attempts - 1) % len(task.policy.priority)]
+        floor = max(target.min_vram_mib, task.policy.min_vram_mib)
+        sid = session_id_for(task.account_id, pending.endpoint)
+        with self.db.transaction() as store:
+            settings = store.settings()
+            cooldown = store.retry_at(task.account_id)
+            if store.get(CancelIntent, task.id, False):
+                pending.release_reason = "cancelled"
+        max_secs = min(settings.run_minutes * 60, settings.claim_minutes * 60)
+        cutoff = min(task.deadline, add_seconds(pending.allocated_at, min(90, max_secs)))
+        # Allow a completed probe to renew the lease without racing the local watchdog.
+        lease_deadline = min(task.deadline, add_seconds(pending.allocated_at, min(120, max_secs)))
+        if not pending.release_reason and pending.gpu != target.gpu:
+            pending.release_reason = "hardware_mismatch"
+        executor = None
+        if (
+            floor and not pending.release_reason and pending.vram_mib is None
+            and (not cooldown or proxy) and storage.now() < cutoff
+        ):
+            executor = await self._probe_hardware(
+                pending, sid, proxy, settings, lease_deadline, cutoff
+            )
+        allocation = Allocation(pending.endpoint, pending.gpu, pending.vram_mib)
+        if not pending.release_reason:
+            deferred = await self._evaluate_hardware(
+                task, pending, sid, floor, settings, cutoff, lease_deadline, executor
+            )
+            if deferred:
+                return
+            if not pending.release_reason:
+                result = Result("succeeded", allocation=allocation)
+                self._completer.complete_attempt(task, result, pending.balance, pending)
+                return
+        await self._release_hardware(task, pending, sid, allocation)
 
     def _defer_hardware(self, pending, seconds):
         pending.retry_at = add_seconds(storage.now(), seconds)
