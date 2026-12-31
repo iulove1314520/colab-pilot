@@ -1,8 +1,9 @@
-import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { queryOptions, useMutation, useQuery } from '@tanstack/react-query'
 import { api, queryKeys } from '@/api/endpoints'
 import type { Account, Ack, OAuthExchangeRequest, OAuthStartResponse } from '@/types/api'
 import { invalidateAccountState } from './invalidation'
 import type { MutationOverrides, QueryOverrides } from './types'
+import { useInvalidatingMutation } from './useInvalidatingMutation'
 
 export function accountsQueryOptions(limit = 20, offset = 0) {
   return queryOptions({
@@ -28,27 +29,17 @@ export function useStartGoogleOAuth(options?: MutationOverrides<OAuthStartRespon
 export function useCompleteGoogleOAuth(
   options?: MutationOverrides<Account, OAuthExchangeRequest>,
 ) {
-  const queryClient = useQueryClient()
-  const { onSuccess, ...rest } = options ?? {}
-  return useMutation({
-    ...rest,
-    mutationFn: (body: OAuthExchangeRequest) => api.completeGoogleOAuth(body),
-    onSuccess: (...args) => {
-      void invalidateAccountState(queryClient)
-      onSuccess?.(...args)
-    },
-  })
+  return useInvalidatingMutation(
+    (body: OAuthExchangeRequest) => api.completeGoogleOAuth(body),
+    (queryClient) => invalidateAccountState(queryClient),
+    options,
+  )
 }
 
 export function useLogoutAccount(options?: MutationOverrides<Ack, string>) {
-  const queryClient = useQueryClient()
-  const { onSuccess, ...rest } = options ?? {}
-  return useMutation({
-    ...rest,
-    mutationFn: (id: string) => api.logoutAccount(id),
-    onSuccess: (...args) => {
-      void invalidateAccountState(queryClient)
-      onSuccess?.(...args)
-    },
-  })
+  return useInvalidatingMutation(
+    (id: string) => api.logoutAccount(id),
+    (queryClient) => invalidateAccountState(queryClient),
+    options,
+  )
 }

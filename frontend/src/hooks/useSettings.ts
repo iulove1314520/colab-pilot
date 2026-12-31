@@ -1,8 +1,9 @@
-import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { queryOptions, useMutation, useQuery } from '@tanstack/react-query'
 import { api, queryKeys } from '@/api/endpoints'
 import type { Ack, PasskeySummary, Settings, WebAuthnOptionsJson } from '@/types/api'
 import { invalidatePasskeys, invalidateSettingsState } from './invalidation'
 import type { MutationOverrides, QueryOverrides } from './types'
+import { useInvalidatingMutation } from './useInvalidatingMutation'
 
 export function settingsQueryOptions() {
   return queryOptions({
@@ -33,30 +34,22 @@ export function usePasskeys(options?: QueryOverrides) {
 }
 
 export function useUpdateSettings(options?: MutationOverrides<Settings, Settings>) {
-  const queryClient = useQueryClient()
-  const { onSuccess, ...rest } = options ?? {}
-  return useMutation({
-    ...rest,
-    mutationFn: (payload: Settings) => api.updateSettings(payload),
-    onSuccess: (updated, ...restArgs) => {
+  return useInvalidatingMutation(
+    (payload: Settings) => api.updateSettings(payload),
+    (queryClient, updated) => {
       queryClient.setQueryData(queryKeys.settings, updated)
       void invalidateSettingsState(queryClient)
-      onSuccess?.(updated, ...restArgs)
     },
-  })
+    options,
+  )
 }
 
 export function useDeletePasskey(options?: MutationOverrides<Ack, string>) {
-  const queryClient = useQueryClient()
-  const { onSuccess, ...rest } = options ?? {}
-  return useMutation({
-    ...rest,
-    mutationFn: (id: string) => api.deletePasskey(id),
-    onSuccess: (...args) => {
-      void invalidatePasskeys(queryClient)
-      onSuccess?.(...args)
-    },
-  })
+  return useInvalidatingMutation(
+    (id: string) => api.deletePasskey(id),
+    (queryClient) => invalidatePasskeys(queryClient),
+    options,
+  )
 }
 
 export function usePasskeyRegisterOptions(
@@ -74,14 +67,10 @@ export function useVerifyPasskeyRegister(
     { credential: Record<string, unknown>; label: string }
   >,
 ) {
-  const queryClient = useQueryClient()
-  const { onSuccess, ...rest } = options ?? {}
-  return useMutation({
-    ...rest,
-    mutationFn: ({ credential, label }) => api.verifyPasskeyRegister(credential, label),
-    onSuccess: (...args) => {
-      void invalidatePasskeys(queryClient)
-      onSuccess?.(...args)
-    },
-  })
+  return useInvalidatingMutation(
+    ({ credential, label }: { credential: Record<string, unknown>; label: string }) =>
+      api.verifyPasskeyRegister(credential, label),
+    (queryClient) => invalidatePasskeys(queryClient),
+    options,
+  )
 }

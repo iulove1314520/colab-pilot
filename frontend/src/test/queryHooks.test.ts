@@ -3,6 +3,7 @@ import { keepPreviousData, QueryClient, QueryClientProvider } from '@tanstack/re
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api, queryKeys } from '@/api/endpoints'
+import * as hooksBarrel from '@/hooks'
 import {
   analyticsQueryOptions,
   DASHBOARD_POLL_INTERVAL_MS,
@@ -38,7 +39,9 @@ import {
   useTaskAttempts,
   useTaskLogs,
   useTasks,
+  useUpdateSettings,
 } from '@/hooks'
+import { useInvalidatingMutation } from '@/hooks/useInvalidatingMutation'
 import { useUiStore } from '@/stores/uiStore'
 
 function createPopulatedQueryClient() {
@@ -458,5 +461,201 @@ describe('WebSocket-aware query hook polling', () => {
     })
     expect(healthSpy.mock.calls.length).toBeGreaterThanOrEqual(2)
     expect(metricsSpy.mock.calls.length).toBeGreaterThanOrEqual(3)
+  })
+})
+
+describe('useInvalidatingMutation', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  function createMutationWrapper(qc: QueryClient) {
+    return function Wrapper({ children }: { children: React.ReactNode }) {
+      return React.createElement(QueryClientProvider, { client: qc }, children)
+    }
+  }
+
+  it('is kept internal and not re-exported from the public hooks barrel', () => {
+    expect('useInvalidatingMutation' in hooksBarrel).toBe(false)
+  })
+
+  it('invokes cache sync before options.onSuccess without awaiting async invalidation', async () => {
+    const qc = createPopulatedQueryClient()
+    const events: string[] = []
+    let resolveSync: (() => void) | undefined
+
+    const { result } = renderHook(
+      () =>
+        useInvalidatingMutation(
+          async (input: string) => `result:${input}`,
+          (queryClient, data) => {
+            events.push(`sync:${data}`)
+            expect(queryClient).toBe(qc)
+            return new Promise<void>((resolve) => {
+              resolveSync = () => {
+                events.push('sync:resolved')
+                resolve()
+              }
+            })
+          },
+          {
+            onSuccess: (data) => {
+              events.push(`onSuccess:${data}`)
+            },
+          },
+        ),
+      { wrapper: createMutationWrapper(qc) },
+    )
+
+    await act(async () => {
+      await result.current.mutateAsync('alpha')
+    })
+
+    // onSuccess must have run right after syncCache started, before the deferred promise resolved
+    expect(events).toEqual(['sync:result:alpha', 'onSuccess:result:alpha'])
+
+    resolveSync?.()
+    expect(events).toEqual(['sync:result:alpha', 'onSuccess:result:alpha', 'sync:resolved'])
+  })
+
+  it('runs setQueryData before invalidation in migrated cache-updating hooks', async () => {
+    const qc = createPopulatedQueryClient()
+    const updatedSettings = {
+      policy: {
+        priority: [{ gpu: 'A100' as const, min_vram_mib: 40960 }],
+        min_vram_mib: 40960,
+        max_cu_per_hour: 15,
+        max_wait_seconds: 3600,
+        retry: {
+          initial_seconds: 10,
+          cap_seconds: 300,
+          multiplier: 2,
+          jitter_fraction: 0.1,
+        },
+      },
+      max_concurrent_requests: 1 as const,
+      max_sessions: 1 as const,
+      run_minutes: 180,
+      max_session_cu: 40,
+      reserve_cu: 50,
+      claim_minutes: 15,
+      release_on_deploy_failure: true,
+    }
+    vi.spyOn(api, 'updateSettings').mockResolvedValue(updatedSettings)
+
+    const order: string[] = []
+    const origSetQueryData = qc.setQueryData.bind(qc)
+    const origInvalidateQueries = qc.invalidateQueries.bind(qc)
+    vi.spyOn(qc, 'setQueryData').mockImplementation(((...args: Parameters<typeof qc.setQueryData>) => {
+      order.push('setQueryData')
+      return origSetQueryData(...args)
+    }) as typeof qc.setQueryData)
+    vi.spyOn(qc, 'invalidateQueries').mockImplementation(
+      ((...args: Parameters<typeof qc.invalidateQueries>) => {
+        order.push('invalidateQueries')
+        return origInvalidateQueries(...args)
+      }) as typeof qc.invalidateQueries,
+    )
+
+    const onSuccess = vi.fn(() => {
+      order.push('onSuccess')
+    })
+
+    const { result } = renderHook(() => useUpdateSettings({ onSuccess }), {
+      wrapper: createMutationWrapper(qc),
+    })
+
+    await act(async () => {
+      await result.current.mutateAsync(updatedSettings)
+    })
+
+    expect(order).toEqual(['setQueryData', 'invalidateQueries', 'onSuccess'])
+    expect(qc.getQueryData(queryKeys.settings)).toEqual(updatedSettings)
+    expect(isInvalidated(qc, queryKeys.settings)).toBe(true)
+  })
+
+  it('forwards the full TanStack Query v5 onSuccess argument tuple and passes through onMutate/onSettled', async () => {
+    const qc = createPopulatedQueryClient()
+    const onMutate = vi.fn(() => ({ optimisticTag: 'ctx-123' }))
+    const onSuccess = vi.fn()
+    const onSettled = vi.fn()
+
+    const { result } = renderHook(
+      () =>
+        useInvalidatingMutation(
+          async (vars: { id: string }) => ({ ok: true, id: vars.id }),
+          (queryClient) => invalidateTaskState(queryClient),
+          {
+            onMutate,
+            onSuccess,
+            onSettled,
+          },
+        ),
+      { wrapper: createMutationWrapper(qc) },
+    )
+
+    const variables = { id: 'task-42' }
+    await act(async () => {
+      await result.current.mutateAsync(variables)
+    })
+
+    expect(onMutate).toHaveBeenCalledTimes(1)
+    expect(onSuccess).toHaveBeenCalledTimes(1)
+    const [data, forwardedVars, onMutateResult, context] = onSuccess.mock.calls[0]
+    expect(data).toEqual({ ok: true, id: 'task-42' })
+    expect(forwardedVars).toBe(variables)
+    expect(onMutateResult).toEqual({ optimisticTag: 'ctx-123' })
+    expect(context).toEqual(expect.objectContaining({ client: qc }))
+    expect(onSettled).toHaveBeenCalledTimes(1)
+    expect(isInvalidated(qc, queryKeys.tasks)).toBe(true)
+  })
+
+  it('preserves onError and onSettled on failure without invoking syncCache', async () => {
+    const qc = createPopulatedQueryClient()
+    const syncCache = vi.fn()
+    const onSuccess = vi.fn()
+    const onError = vi.fn()
+    const onSettled = vi.fn()
+    const boom = new Error('mutation failed')
+
+    const { result } = renderHook(
+      () =>
+        useInvalidatingMutation(
+          async () => {
+            throw boom
+          },
+          syncCache,
+          { onSuccess, onError, onSettled },
+        ),
+      { wrapper: createMutationWrapper(qc) },
+    )
+
+    await act(async () => {
+      await expect(result.current.mutateAsync()).rejects.toThrow('mutation failed')
+    })
+
+    expect(syncCache).not.toHaveBeenCalled()
+    expect(onSuccess).not.toHaveBeenCalled()
+    expect(onError).toHaveBeenCalledTimes(1)
+    expect(onError.mock.calls[0][0]).toBe(boom)
+    expect(onSettled).toHaveBeenCalledTimes(1)
+  })
+
+  it('handles options === undefined cleanly', async () => {
+    const qc = createPopulatedQueryClient()
+    const { result } = renderHook(
+      () =>
+        useInvalidatingMutation(
+          async () => ({ ok: true }),
+          (queryClient) => invalidatePasskeys(queryClient),
+        ),
+      { wrapper: createMutationWrapper(qc) },
+    )
+
+    await act(async () => {
+      await expect(result.current.mutateAsync()).resolves.toEqual({ ok: true })
+    })
+
+    expect(isInvalidated(qc, queryKeys.passkeys)).toBe(true)
   })
 })

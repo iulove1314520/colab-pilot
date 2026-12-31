@@ -1,9 +1,10 @@
-import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { queryOptions, useQuery } from '@tanstack/react-query'
 import { api, queryKeys } from '@/api/endpoints'
 import type { Session } from '@/types/api'
 import { invalidateSessionState } from './invalidation'
 import { useWsAwareRefetchInterval } from './polling'
 import type { MutationOverrides, QueryOverrides } from './types'
+import { useInvalidatingMutation } from './useInvalidatingMutation'
 
 export const SESSIONS_POLL_INTERVAL_MS = 15_000
 export const SESSION_LOGS_POLL_INTERVAL_MS = 8_000
@@ -70,43 +71,27 @@ export function useSessionLogs(
 }
 
 export function useClaimSession(options?: MutationOverrides<Session, string>) {
-  const queryClient = useQueryClient()
-  const { onSuccess, ...rest } = options ?? {}
-  return useMutation({
-    ...rest,
-    mutationFn: (id: string) => api.claimSession(id),
-    onSuccess: (...args) => {
-      void invalidateSessionState(queryClient)
-      onSuccess?.(...args)
-    },
-  })
+  return useInvalidatingMutation(
+    (id: string) => api.claimSession(id),
+    (queryClient) => invalidateSessionState(queryClient),
+    options,
+  )
 }
 
 export function useExtendSession(
   options?: MutationOverrides<Session, { id: string; minutes: number }>,
 ) {
-  const queryClient = useQueryClient()
-  const { onSuccess, ...rest } = options ?? {}
-  return useMutation({
-    ...rest,
-    mutationFn: ({ id, minutes }: { id: string; minutes: number }) =>
-      api.extendSession(id, { minutes }),
-    onSuccess: (...args) => {
-      void invalidateSessionState(queryClient)
-      onSuccess?.(...args)
-    },
-  })
+  return useInvalidatingMutation(
+    ({ id, minutes }: { id: string; minutes: number }) => api.extendSession(id, { minutes }),
+    (queryClient) => invalidateSessionState(queryClient),
+    options,
+  )
 }
 
 export function useStopSession(options?: MutationOverrides<Session, string>) {
-  const queryClient = useQueryClient()
-  const { onSuccess, ...rest } = options ?? {}
-  return useMutation({
-    ...rest,
-    mutationFn: (id: string) => api.stopSession(id),
-    onSuccess: (...args) => {
-      void invalidateSessionState(queryClient)
-      onSuccess?.(...args)
-    },
-  })
+  return useInvalidatingMutation(
+    (id: string) => api.stopSession(id),
+    (queryClient) => invalidateSessionState(queryClient),
+    options,
+  )
 }

@@ -1,4 +1,4 @@
-import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { queryOptions, useQuery } from '@tanstack/react-query'
 import { generateIdempotencyKey } from '@/api/client'
 import { api, queryKeys } from '@/api/endpoints'
 import type { DeployRequest, Deployment, Page } from '@/types/api'
@@ -9,6 +9,7 @@ import {
   type RefetchWhen,
 } from './polling'
 import type { MutationOverrides, QueryOverrides } from './types'
+import { useInvalidatingMutation } from './useInvalidatingMutation'
 
 export const DEPLOYMENT_POLL_INTERVAL_MS = 4_000
 
@@ -86,40 +87,25 @@ export function useDeploymentLogs(
 export function useCreateDeployment(
   options?: MutationOverrides<Deployment, DeployRequest>,
 ) {
-  const queryClient = useQueryClient()
-  const { onSuccess, ...rest } = options ?? {}
-  return useMutation({
-    ...rest,
-    mutationFn: (body: DeployRequest) => api.createDeployment(body),
-    onSuccess: (...args) => {
-      void invalidateDeploymentState(queryClient)
-      onSuccess?.(...args)
-    },
-  })
+  return useInvalidatingMutation(
+    (body: DeployRequest) => api.createDeployment(body),
+    (queryClient) => invalidateDeploymentState(queryClient),
+    options,
+  )
 }
 
 export function useRedeploy(options?: MutationOverrides<Deployment, string>) {
-  const queryClient = useQueryClient()
-  const { onSuccess, ...rest } = options ?? {}
-  return useMutation({
-    ...rest,
-    mutationFn: (id: string) => api.redeploy(id),
-    onSuccess: (...args) => {
-      void invalidateDeploymentState(queryClient)
-      onSuccess?.(...args)
-    },
-  })
+  return useInvalidatingMutation(
+    (id: string) => api.redeploy(id),
+    (queryClient) => invalidateDeploymentState(queryClient),
+    options,
+  )
 }
 
 export function useCancelDeployment(options?: MutationOverrides<Deployment, string>) {
-  const queryClient = useQueryClient()
-  const { onSuccess, ...rest } = options ?? {}
-  return useMutation({
-    ...rest,
-    mutationFn: (id: string) => api.cancelDeployment(id, generateIdempotencyKey()),
-    onSuccess: (...args) => {
-      void invalidateDeploymentState(queryClient, { includeSessions: true })
-      onSuccess?.(...args)
-    },
-  })
+  return useInvalidatingMutation(
+    (id: string) => api.cancelDeployment(id, generateIdempotencyKey()),
+    (queryClient) => invalidateDeploymentState(queryClient, { includeSessions: true }),
+    options,
+  )
 }

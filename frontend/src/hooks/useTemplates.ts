@@ -1,8 +1,9 @@
-import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { queryOptions, useMutation, useQuery } from '@tanstack/react-query'
 import { api, queryKeys } from '@/api/endpoints'
 import type { Ack, Kind, Page, Template, TemplateInput } from '@/types/api'
 import { invalidateTemplateState } from './invalidation'
 import type { MutationOverrides, QueryOverrides } from './types'
+import { useInvalidatingMutation } from './useInvalidatingMutation'
 
 export interface PluginSchemasParams {
   kind?: Kind
@@ -59,15 +60,12 @@ export function useTemplatePlan(id: string | undefined, options?: QueryOverrides
 export function useSaveTemplate(
   options?: MutationOverrides<Template, { id?: string; input: TemplateInput }>,
 ) {
-  const queryClient = useQueryClient()
-  const { onSuccess, ...rest } = options ?? {}
-  return useMutation({
-    ...rest,
-    mutationFn: (payload: { id?: string; input: TemplateInput }) =>
+  return useInvalidatingMutation(
+    (payload: { id?: string; input: TemplateInput }) =>
       payload.id
         ? api.updateTemplate(payload.id, payload.input)
         : api.createTemplate(payload.input),
-    onSuccess: (saved, ...restArgs) => {
+    (queryClient, saved) => {
       queryClient.setQueryData<Page<Template>>(queryKeys.templates, (prev) => {
         if (!prev) return prev
         const exists = prev.items.some((item) => item.id === saved.id)
@@ -80,61 +78,41 @@ export function useSaveTemplate(
         }
       })
       void invalidateTemplateState(queryClient)
-      onSuccess?.(saved, ...restArgs)
     },
-  })
+    options,
+  )
 }
 
 export function useCopyTemplate(options?: MutationOverrides<Template, string>) {
-  const queryClient = useQueryClient()
-  const { onSuccess, ...rest } = options ?? {}
-  return useMutation({
-    ...rest,
-    mutationFn: (id: string) => api.copyTemplate(id),
-    onSuccess: (...args) => {
-      void invalidateTemplateState(queryClient)
-      onSuccess?.(...args)
-    },
-  })
+  return useInvalidatingMutation(
+    (id: string) => api.copyTemplate(id),
+    (queryClient) => invalidateTemplateState(queryClient),
+    options,
+  )
 }
 
 export function useSetDefaultTemplate(options?: MutationOverrides<Template, string>) {
-  const queryClient = useQueryClient()
-  const { onSuccess, ...rest } = options ?? {}
-  return useMutation({
-    ...rest,
-    mutationFn: (id: string) => api.setDefaultTemplate(id),
-    onSuccess: (...args) => {
-      void invalidateTemplateState(queryClient)
-      onSuccess?.(...args)
-    },
-  })
+  return useInvalidatingMutation(
+    (id: string) => api.setDefaultTemplate(id),
+    (queryClient) => invalidateTemplateState(queryClient),
+    options,
+  )
 }
 
 export function useDeleteTemplate(options?: MutationOverrides<Ack, string>) {
-  const queryClient = useQueryClient()
-  const { onSuccess, ...rest } = options ?? {}
-  return useMutation({
-    ...rest,
-    mutationFn: (id: string) => api.deleteTemplate(id),
-    onSuccess: (...args) => {
-      void invalidateTemplateState(queryClient)
-      onSuccess?.(...args)
-    },
-  })
+  return useInvalidatingMutation(
+    (id: string) => api.deleteTemplate(id),
+    (queryClient) => invalidateTemplateState(queryClient),
+    options,
+  )
 }
 
 export function useImportTemplate(options?: MutationOverrides<Template, TemplateInput>) {
-  const queryClient = useQueryClient()
-  const { onSuccess, ...rest } = options ?? {}
-  return useMutation({
-    ...rest,
-    mutationFn: (body: TemplateInput) => api.importTemplate(body),
-    onSuccess: (...args) => {
-      void invalidateTemplateState(queryClient)
-      onSuccess?.(...args)
-    },
-  })
+  return useInvalidatingMutation(
+    (body: TemplateInput) => api.importTemplate(body),
+    (queryClient) => invalidateTemplateState(queryClient),
+    options,
+  )
 }
 
 export function useExportTemplate(options?: MutationOverrides<TemplateInput, string>) {

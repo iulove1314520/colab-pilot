@@ -1,4 +1,4 @@
-import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { queryOptions, useMutation, useQuery } from '@tanstack/react-query'
 import { generateIdempotencyKey } from '@/api/client'
 import { api, queryKeys } from '@/api/endpoints'
 import type {
@@ -17,6 +17,7 @@ import {
   type RefetchWhen,
 } from './polling'
 import type { MutationOverrides, QueryOverrides } from './types'
+import { useInvalidatingMutation } from './useInvalidatingMutation'
 
 export const SCHEDULER_POLL_INTERVAL_MS = 4_000
 
@@ -129,18 +130,14 @@ export function useAutoSchedule(options?: QueryOverrides) {
 export function useUpdateAutoSchedule(
   options?: MutationOverrides<AutoSchedule, AutoScheduleInput>,
 ) {
-  const queryClient = useQueryClient()
-  const { onSuccess, ...rest } = options ?? {}
-  return useMutation({
-    ...rest,
-    mutationFn: (body: AutoScheduleInput) =>
-      api.updateAutoSchedule(body, generateIdempotencyKey()),
-    onSuccess: (updated, ...restArgs) => {
+  return useInvalidatingMutation(
+    (body: AutoScheduleInput) => api.updateAutoSchedule(body, generateIdempotencyKey()),
+    (queryClient, updated) => {
       queryClient.setQueryData(queryKeys.autoSchedule, updated)
       void invalidateAutoScheduleState(queryClient)
-      onSuccess?.(updated, ...restArgs)
     },
-  })
+    options,
+  )
 }
 
 /**
@@ -157,68 +154,44 @@ export function usePreflightScheduler(
 }
 
 export function useCreateTask(options?: MutationOverrides<Task, ScheduleRequest>) {
-  const queryClient = useQueryClient()
-  const { onSuccess, ...rest } = options ?? {}
-  return useMutation({
-    ...rest,
-    mutationFn: (body: ScheduleRequest) =>
-      api.createTask(body, generateIdempotencyKey()),
-    onSuccess: (...args) => {
-      void invalidateTaskState(queryClient)
-      onSuccess?.(...args)
-    },
-  })
+  return useInvalidatingMutation(
+    (body: ScheduleRequest) => api.createTask(body, generateIdempotencyKey()),
+    (queryClient) => invalidateTaskState(queryClient),
+    options,
+  )
 }
 
 export function usePauseTask(options?: MutationOverrides<Task, string>) {
-  const queryClient = useQueryClient()
-  const { onSuccess, ...rest } = options ?? {}
-  return useMutation({
-    ...rest,
-    mutationFn: (id: string) => api.pauseTask(id),
-    onSuccess: (...args) => {
-      void invalidateTaskState(queryClient)
-      onSuccess?.(...args)
-    },
-  })
+  return useInvalidatingMutation(
+    (id: string) => api.pauseTask(id),
+    (queryClient) => invalidateTaskState(queryClient),
+    options,
+  )
 }
 
 export function useResumeTask(options?: MutationOverrides<Task, string>) {
-  const queryClient = useQueryClient()
-  const { onSuccess, ...rest } = options ?? {}
-  return useMutation({
-    ...rest,
-    mutationFn: (id: string) => api.resumeTask(id),
-    onSuccess: (...args) => {
-      void invalidateTaskState(queryClient)
-      onSuccess?.(...args)
-    },
-  })
+  return useInvalidatingMutation(
+    (id: string) => api.resumeTask(id),
+    (queryClient) => invalidateTaskState(queryClient),
+    options,
+  )
 }
 
 export function useCancelTask(options?: MutationOverrides<Task, string>) {
-  const queryClient = useQueryClient()
-  const { onSuccess, ...rest } = options ?? {}
-  return useMutation({
-    ...rest,
-    mutationFn: (id: string) => api.cancelTask(id),
-    onSuccess: (...args) => {
-      void invalidateTaskState(queryClient)
-      onSuccess?.(...args)
-    },
-  })
+  return useInvalidatingMutation(
+    (id: string) => api.cancelTask(id),
+    (queryClient) => invalidateTaskState(queryClient),
+    options,
+  )
 }
 
 export function useAdjustTaskWait(
   options?: MutationOverrides<Task, { id: string; body: AdjustWaitRequest }>,
 ) {
-  const queryClient = useQueryClient()
-  const { onSuccess, ...rest } = options ?? {}
-  return useMutation({
-    ...rest,
-    mutationFn: ({ id, body }: { id: string; body: AdjustWaitRequest }) =>
+  return useInvalidatingMutation(
+    ({ id, body }: { id: string; body: AdjustWaitRequest }) =>
       api.adjustTaskWait(id, body, generateIdempotencyKey()),
-    onSuccess: (updated, ...restArgs) => {
+    (queryClient, updated) => {
       queryClient.setQueryData<Page<Task>>(queryKeys.tasks, (prev) => {
         if (!prev) return prev
         return {
@@ -227,7 +200,7 @@ export function useAdjustTaskWait(
         }
       })
       void invalidateTaskState(queryClient)
-      onSuccess?.(updated, ...restArgs)
     },
-  })
+    options,
+  )
 }
