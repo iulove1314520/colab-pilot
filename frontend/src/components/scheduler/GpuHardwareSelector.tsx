@@ -81,29 +81,36 @@ export function GpuHardwareSelector({
                   : 'border-border-subtle bg-bg-subtle/30 hover:border-border-default',
               )}
             >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5">
-                  <span
-                    className={cn(
-                      'flex h-5 w-5 items-center justify-center rounded-[4px] border text-[11px] font-semibold mono-num',
-                      isSelected
-                        ? 'border-accent bg-accent text-white'
-                        : 'border-border-strong text-transparent',
-                    )}
-                  >
-                    {mode === 'priority' && isSelected ? (
-                      selectedIdx + 1
-                    ) : (
-                      <Check className="h-3 w-3" />
-                    )}
-                  </span>
-                  <span className="text-sm font-semibold text-text-primary">
-                    NVIDIA {hw.gpu}
-                  </span>
-                  <Badge tone="neutral">{vramLabel} VRAM</Badge>
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <span
+                      className={cn(
+                        'flex h-5 w-5 shrink-0 items-center justify-center rounded-[4px] border text-[11px] font-semibold mono-num',
+                        isSelected
+                          ? 'border-accent bg-accent text-white'
+                          : 'border-border-strong text-transparent',
+                      )}
+                    >
+                      {mode === 'priority' && isSelected ? (
+                        selectedIdx + 1
+                      ) : (
+                        <Check className="h-3 w-3" />
+                      )}
+                    </span>
+                    <span className="truncate text-sm font-semibold text-text-primary">
+                      NVIDIA {hw.gpu}
+                    </span>
+                  </div>
                   {!hw.selectable ? <Badge tone="danger">不可选</Badge> : null}
                 </div>
-                <Badge tone="neutral">{RATE_SOURCE_LABEL[hw.rate.source]}</Badge>
+                <div
+                  data-testid={`gpu-card-meta-${hw.gpu}`}
+                  className="flex flex-wrap items-center justify-between gap-1.5"
+                >
+                  <Badge tone="neutral">{vramLabel} VRAM</Badge>
+                  <Badge tone="neutral">{RATE_SOURCE_LABEL[hw.rate.source]}</Badge>
+                </div>
               </div>
 
               <div className="mt-3 grid grid-cols-3 gap-2 border-t border-border-subtle/70 pt-2.5 text-xs">

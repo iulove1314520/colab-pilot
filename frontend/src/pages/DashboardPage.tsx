@@ -385,6 +385,7 @@ export function DashboardPage() {
                       strokeWidth={2}
                       dot={{ r: 2.5, fill: 'var(--accent)' }}
                       connectNulls={false}
+                      isAnimationActive={false}
                     />
                   </LineChart>
                 </ResponsiveContainer>
