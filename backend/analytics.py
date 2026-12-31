@@ -1,10 +1,15 @@
 from collections import defaultdict
 from dataclasses import dataclass
-from datetime import UTC, timedelta
+from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from models import AttemptRecord, Bucket, Session, Task
+from models import Bucket
 from storage import now
+
+_HOUR_KEYS = tuple(f"{hour:02d}" for hour in range(24))
+_WEEKDAY_HOUR_KEYS = tuple(
+    f"{day}-{hour:02d}" for day in range(1, 8) for hour in range(24)
+)
 
 
 @dataclass
@@ -45,88 +50,157 @@ def resolve_timezone(zone: str):
         raise ValueError("invalid_timezone") from exc
 
 
-def _bucket_key(at, gpu, group, tz):
-    localized = at.astimezone(tz)
-    if group == "weekday_hour":
-        return f"{localized.isoweekday()}-{localized.hour:02d}"
+def _bucket_key(at: datetime, gpu: str | None, group: str, tz) -> str:
     if group == "gpu":
         return gpu
-    return localized.strftime({"hour": "%H", "day": "%Y-%m-%d", "month": "%Y-%m"}[group])
+    local = at.astimezone(tz)
+    if group == "weekday_hour":
+        return f"{local.isoweekday()}-{local.hour:02d}"
+    if group == "hour":
+        return f"{local.hour:02d}"
+    if group == "day":
+        return f"{local.year:04d}-{local.month:02d}-{local.day:02d}"
+    return f"{local.year:04d}-{local.month:02d}"
 
 
-def _record_sample(record, attempts):
-    if attempts:
-        counted = (
-            record.status == "succeeded"
-            or record.error == "capacity_exhausted"
-            or (
-                record.status == "waiting"
-                and record.error == "provider_unavailable"
-                and record.allocated_gpu is None
-            )
+def _add_runtime(
+    item: Totals, seconds: float, price: float | None, rate_source: str | None
+) -> None:
+    item.runtime += seconds
+    if price is None or rate_source == "unavailable":
+        item.estimated = None
+    elif item.estimated is not None:
+        item.estimated += seconds * price / 3600
+
+
+def _next_calendar_boundary(local: datetime, group: str, tz) -> datetime:
+    if group == "day":
+        nxt = local.date() + timedelta(days=1)
+        return datetime(nxt.year, nxt.month, nxt.day, tzinfo=tz, fold=0).astimezone(UTC)
+    year = local.year + (1 if local.month == 12 else 0)
+    month = 1 if local.month == 12 else local.month + 1
+    return datetime(year, month, 1, tzinfo=tz, fold=0).astimezone(UTC)
+
+
+def _accumulate_calendar(totals, cur, end, group, tz, price, rate_source):
+    while cur < end:
+        local = cur.astimezone(tz)
+        key = (
+            f"{local.year:04d}-{local.month:02d}-{local.day:02d}"
+            if group == "day"
+            else f"{local.year:04d}-{local.month:02d}"
         )
-        return (record.started_at, record.gpu) if counted else None
-    if record.status not in ("succeeded", "failed", "timed_out"):
-        return None
-    return record.created_at, record.policy.priority[0].gpu
+        next_utc = _next_calendar_boundary(local, group, tz)
+        if next_utc <= cur:
+            next_utc = cur.replace(minute=0, second=0, microsecond=0) + timedelta(
+                hours=1
+            )
+        stop = min(end, next_utc)
+        _add_runtime(totals[key], (stop - cur).total_seconds(), price, rate_source)
+        cur = stop
+
+
+def _step_hourly(totals, cur, end, group, tz, price, rate_source):
+    while cur < end:
+        stop = min(
+            end,
+            cur.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1),
+        )
+        local = cur.astimezone(tz)
+        key = (
+            f"{local.isoweekday()}-{local.hour:02d}"
+            if group == "weekday_hour"
+            else f"{local.hour:02d}"
+        )
+        _add_runtime(totals[key], (stop - cur).total_seconds(), price, rate_source)
+        cur = stop
+    return cur
+
+
+def _fold_full_blocks(totals, cur, end, group, tz, block, price, rate_source):
+    if tz is UTC:
+        full_blocks = int((end - cur) // block)
+        return full_blocks, cur + full_blocks * block
+    full_blocks = 0
+    while cur + block <= end:
+        nxt = cur + block
+        if cur.astimezone(tz).utcoffset() == nxt.astimezone(tz).utcoffset():
+            full_blocks += 1
+            cur = nxt
+        else:
+            cur = _step_hourly(totals, cur, nxt, group, tz, price, rate_source)
+    return full_blocks, cur
+
+
+def _accumulate_periodic(totals, cur, end, group, tz, price, rate_source):
+    block = timedelta(days=7) if group == "weekday_hour" else timedelta(hours=24)
+    full_blocks, cur = _fold_full_blocks(
+        totals, cur, end, group, tz, block, price, rate_source
+    )
+    if full_blocks:
+        seconds = full_blocks * 3600.0
+        keys = _WEEKDAY_HOUR_KEYS if group == "weekday_hour" else _HOUR_KEYS
+        for key in keys:
+            _add_runtime(totals[key], seconds, price, rate_source)
+    if cur < end:
+        _step_hourly(totals, cur, end, group, tz, price, rate_source)
 
 
 def _accumulate_requests(store, totals, period, group, tz, metric, gpu):
-    attempts = metric == "attempts"
-    for record in store.all(AttemptRecord if attempts else Task):
-        sample = _record_sample(record, attempts)
-        if sample is None:
+    rows = (
+        store.analytics_attempts(start=period.start, end=period.end, gpu=gpu)
+        if metric == "attempts"
+        else store.analytics_tasks(start=period.start, end=period.end, gpu=gpu)
+    )
+    for row in rows:
+        if not period(row.started_at) or (gpu and row.gpu != gpu):
             continue
-        start, requested = sample
-        if not record.finished_at or not period(start) or (gpu and requested != gpu):
-            continue
-        item = totals[_bucket_key(start, requested, group, tz)]
+        item = totals[_bucket_key(row.started_at, row.gpu, group, tz)]
         item.requests += 1
-        if record.status == "succeeded":
+        if row.status == "succeeded":
             item.successes += 1
-            item.wait += (record.finished_at - start).total_seconds()
+            item.wait += (row.finished_at - row.started_at).total_seconds()
 
 
 def _accumulate_sessions(store, totals, period, group, tz, gpu, at):
-    for session in store.all(Session):
-        if (
-            not session.started_at
-            or (group == "gpu" and not session.gpu)
-            or (gpu and session.gpu != gpu)
-        ):
+    sessions = store.analytics_sessions(
+        start=period.start,
+        end=period.end or at,
+        gpu=gpu,
+        require_gpu=group == "gpu",
+    )
+    for session in sessions:
+        if (group == "gpu" and not session.gpu) or (gpu and session.gpu != gpu):
             continue
         start = max(session.started_at, period.start or session.started_at).astimezone(
             UTC
         )
-        end = min(session.ended_at or at, period.end or at)
-        while start < end:
-            stop = (
-                end
-                if group == "gpu"
-                else min(
-                    end,
-                    start.replace(minute=0, second=0, microsecond=0)
-                    + timedelta(hours=1),
-                )
+        end = min(session.ended_at or at, period.end or at).astimezone(UTC)
+        if start >= end:
+            continue
+        if group == "gpu":
+            _add_runtime(
+                totals[session.gpu],
+                (end - start).total_seconds(),
+                session.cu_per_hour,
+                session.rate_source,
             )
-            item = totals[_bucket_key(start, session.gpu, group, tz)]
-            seconds = (stop - start).total_seconds()
-            item.runtime += seconds
-            price = session.rate.cu_per_hour
-            if price is None or session.rate.source == "unavailable":
-                item.estimated = None
-            elif item.estimated is not None:
-                item.estimated += seconds * price / 3600
-            start = stop
+        elif group in ("day", "month"):
+            _accumulate_calendar(
+                totals, start, end, group, tz, session.cu_per_hour, session.rate_source
+            )
+        else:
+            _accumulate_periodic(
+                totals, start, end, group, tz, session.cu_per_hour, session.rate_source
+            )
 
 
 def aggregate(store, period, group, metric="tasks", zone="UTC", gpu=None):
     totals = defaultdict(Totals)
     tz = resolve_timezone(zone)
     if group == "weekday_hour":
-        for day in range(1, 8):
-            for hour in range(24):
-                totals[f"{day}-{hour:02d}"] = Totals()
+        for key in _WEEKDAY_HOUR_KEYS:
+            totals[key] = Totals()
     _accumulate_requests(store, totals, period, group, tz, metric, gpu)
     _accumulate_sessions(store, totals, period, group, tz, gpu, now())
     return [
