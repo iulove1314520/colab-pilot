@@ -402,10 +402,6 @@ export function isKnownErrorCode(value: string): value is ErrorCode {
   return value in ERROR_CODE_LABELS
 }
 
-export function isRawErrorCodeToken(value: string): boolean {
-  return isKnownErrorCode(value) || RAW_SNAKE_CASE_CODE_RE.test(value)
-}
-
 export function formatErrorCode(
   code: ErrorCode | string | null | undefined,
   options?: { retryAfterSeconds?: number | null; fallback?: string },
