@@ -24,7 +24,9 @@ from storage import Problem, now
 
 class Page:
     def __init__(
-        self, limit: int = Query(20, ge=1, le=100), offset: int = Query(0, ge=0)
+        self,
+        limit: Annotated[int, Query(ge=1, le=100)] = 20,
+        offset: Annotated[int, Query(ge=0)] = 0,
     ):
         self.limit = limit
         self.offset = offset
@@ -39,10 +41,19 @@ class Page:
 Pagination = Annotated[Page, Depends()]
 
 
+class AnalyticsPage(Page):
+    def __init__(
+        self,
+        limit: Annotated[int, Query(ge=1, le=168)] = 20,
+        offset: Annotated[int, Query(ge=0)] = 0,
+    ):
+        super().__init__(limit, offset)
+
+
 class Period:
     def __init__(
         self,
-        start: AwareDatetime | None = Query(None, alias="from"),
+        start: Annotated[AwareDatetime | None, Query(alias="from")] = None,
         to: AwareDatetime | None = None,
     ):
         if start and to and start >= to:
@@ -222,19 +233,13 @@ def mount_readonly(api, db, *, session_exists=None):
                 )
             return page(items)
 
-    class AnalyticsPage(Page):
-        def __init__(
-            self, limit: int = Query(20, ge=1, le=168), offset: int = Query(0, ge=0)
-        ):
-            super().__init__(limit, offset)
-
     @api.get("/analytics")
     def analytics(
         page: Annotated[AnalyticsPage, Depends()],
         period: Window,
         group_by: Literal["gpu", "day", "hour", "month", "weekday_hour"] = "gpu",
         metric: Literal["tasks", "attempts"] = "tasks",
-        timezone: str = Query("UTC", min_length=1, max_length=64),
+        timezone: Annotated[str, Query(min_length=1, max_length=64)] = "UTC",
         gpu: Gpu | None = None,
     ):
         try:

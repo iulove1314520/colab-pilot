@@ -3,7 +3,7 @@ import { Input } from '@/components/ui/Input'
 
 export interface NumberInputProps
   extends Omit<
-    React.InputHTMLAttributes<HTMLInputElement>,
+    React.ComponentProps<'input'>,
     'type' | 'value' | 'defaultValue' | 'onChange' | 'min' | 'max'
   > {
   value: number
@@ -63,98 +63,93 @@ function resolveNumericDraft(
   return clampNumericValue(base, min, max, integer)
 }
 
-export const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(
-  (
-    {
-      value,
-      onValueChange,
+export function NumberInput({
+  value,
+  onValueChange,
+  min,
+  max,
+  fallback,
+  integer = false,
+  zeroAsEmpty = false,
+  onFocus,
+  onBlur,
+  onKeyDown,
+  ref,
+  ...rest
+}: NumberInputProps) {
+  const [editingDraft, setEditingDraft] = React.useState<string | null>(null)
+  const displayValue = editingDraft ?? formatNumericValue(value, zeroAsEmpty)
+  const resolvedFallback = fallback ?? value
+
+  const commitDraft = (raw: string): number => {
+    const committed = resolveNumericDraft(
+      raw,
+      resolvedFallback,
       min,
       max,
-      fallback,
-      integer = false,
-      zeroAsEmpty = false,
-      onFocus,
-      onBlur,
-      onKeyDown,
-      ...rest
-    },
-    ref,
-  ) => {
-    const [editingDraft, setEditingDraft] = React.useState<string | null>(null)
-    const displayValue = editingDraft ?? formatNumericValue(value, zeroAsEmpty)
-    const resolvedFallback = fallback ?? value
-
-    const commitDraft = (raw: string): number => {
-      const committed = resolveNumericDraft(
-        raw,
-        resolvedFallback,
-        min,
-        max,
-        integer,
-        zeroAsEmpty,
-      )
-      if (committed !== value) {
-        onValueChange(committed)
-      }
-      return committed
-    }
-
-    const handleFocus = (e: React.FocusEvent<HTMLInputElement>) => {
-      setEditingDraft(formatNumericValue(value, zeroAsEmpty))
-      onFocus?.(e)
-    }
-
-    const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-      const raw = e.target.value
-      setEditingDraft(raw)
-
-      const trimmed = raw.trim()
-      if (trimmed === '') {
-        if (zeroAsEmpty && value !== 0) {
-          onValueChange(0)
-        }
-        return
-      }
-
-      const parsed = Number(trimmed)
-      if (isInRangeFinite(parsed, min, max)) {
-        const next = clampNumericValue(parsed, min, max, integer)
-        if (next !== value) {
-          onValueChange(next)
-        }
-      }
-    }
-
-    const handleBlur = (e: React.FocusEvent<HTMLInputElement>) => {
-      if (editingDraft !== null) {
-        commitDraft(editingDraft)
-        setEditingDraft(null)
-      }
-      onBlur?.(e)
-    }
-
-    const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-      if (e.key === 'Enter' && editingDraft !== null) {
-        const committed = commitDraft(editingDraft)
-        setEditingDraft(formatNumericValue(committed, zeroAsEmpty))
-      }
-      onKeyDown?.(e)
-    }
-
-    return (
-      <Input
-        ref={ref}
-        type="number"
-        min={min}
-        max={max}
-        value={displayValue}
-        onFocus={handleFocus}
-        onChange={handleChange}
-        onBlur={handleBlur}
-        onKeyDown={handleKeyDown}
-        {...rest}
-      />
+      integer,
+      zeroAsEmpty,
     )
-  },
-)
-NumberInput.displayName = 'NumberInput'
+    if (committed !== value) {
+      onValueChange(committed)
+    }
+    return committed
+  }
+
+  const handleFocus = (e: React.FocusEvent<HTMLInputElement>) => {
+    setEditingDraft(formatNumericValue(value, zeroAsEmpty))
+    onFocus?.(e)
+  }
+
+  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const raw = e.target.value
+    setEditingDraft(raw)
+
+    const trimmed = raw.trim()
+    if (trimmed === '') {
+      if (zeroAsEmpty && value !== 0) {
+        onValueChange(0)
+      }
+      return
+    }
+
+    const parsed = Number(trimmed)
+    if (isInRangeFinite(parsed, min, max)) {
+      const next = clampNumericValue(parsed, min, max, integer)
+      if (next !== value) {
+        onValueChange(next)
+      }
+    }
+  }
+
+  const handleBlur = (e: React.FocusEvent<HTMLInputElement>) => {
+    if (editingDraft !== null) {
+      commitDraft(editingDraft)
+      setEditingDraft(null)
+    }
+    onBlur?.(e)
+  }
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter' && editingDraft !== null) {
+      const committed = commitDraft(editingDraft)
+      setEditingDraft(formatNumericValue(committed, zeroAsEmpty))
+    }
+    onKeyDown?.(e)
+  }
+
+  return (
+    <Input
+      ref={ref}
+      type="number"
+      min={min}
+      max={max}
+      value={displayValue}
+      onFocus={handleFocus}
+      onChange={handleChange}
+      onBlur={handleBlur}
+      onKeyDown={handleKeyDown}
+      {...rest}
+    />
+  )
+}

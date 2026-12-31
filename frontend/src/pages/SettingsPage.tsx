@@ -18,7 +18,7 @@ import {
   useUpdateSettings,
   useVerifyPasskeyRegister,
 } from '@/hooks'
-import { HEALTH_PROVIDER_BADGE, HEALTH_STATUS_LABEL } from '@/lib/domainLabels'
+import { HEALTH_PROVIDER_BADGE, HEALTH_STATUS_LABEL, WS_STATE_BADGE } from '@/lib/domainLabels'
 import { API_BASE_URL } from '@/lib/env'
 import { formatDateTime, getErrorMessage } from '@/lib/utils'
 import {
@@ -324,23 +324,8 @@ export function SettingsPage() {
         <PanelHeader
           title="系统信息与后端连接状态"
           action={
-            <Badge
-              tone={
-                wsState === 'connected'
-                  ? 'active'
-                  : wsState === 'reconnecting'
-                    ? 'warn'
-                    : 'danger'
-              }
-              dot
-            >
-              {wsState === 'connected'
-                ? 'WebSocket 已连接'
-                : wsState === 'reconnecting'
-                  ? '正在重连'
-                  : wsState === 'auth_failed'
-                    ? '认证失败'
-                    : '已断开'}
+            <Badge tone={WS_STATE_BADGE[wsState].tone} dot>
+              {WS_STATE_BADGE[wsState].label}
             </Badge>
           }
         />
@@ -368,7 +353,7 @@ export function SettingsPage() {
           </div>
           <div className="flex items-center justify-between rounded-md border border-border-subtle px-3 py-2.5">
             <span className="text-text-secondary">后端数据源</span>
-            <Badge tone={health?.provider === 'mock' ? 'warn' : 'active'}>
+            <Badge tone={HEALTH_PROVIDER_BADGE[health?.provider ?? 'colab'].tone}>
               {health?.provider === 'mock' ? '模拟运行环境' : '真实后端服务'}
             </Badge>
           </div>

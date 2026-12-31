@@ -32,6 +32,7 @@ MODULE_LAYERS: dict[str, str] = {
     # Layer 1: storage_and_primitives
     "auth_store": "storage_and_primitives",
     "colab_attempt": "storage_and_primitives",
+    "colab_errors": "storage_and_primitives",
     "colab_exec": "storage_and_primitives",
     "colab_transport": "storage_and_primitives",
     "contract": "storage_and_primitives",

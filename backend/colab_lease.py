@@ -11,8 +11,8 @@ from google.auth.exceptions import RefreshError, TransportError
 import billing
 import deployments
 import storage
-from colab_attempt import retry_seconds
 from colab_deployments import ColabDeploymentRunner
+from colab_errors import handle_colab_error
 from colab_transport import OwnedEndpoint, TransportClient
 from colab_watchdog import ColabWatchdogProbe
 from models import Session
@@ -143,23 +143,12 @@ class ColabLeaseManager:
             ):
                 pass
             else:
-                if isinstance(exc, RefreshError) or (
-                    isinstance(exc, client.ColabRequestError)
-                    and exc.response is not None
-                    and exc.response.status_code == 401
-                ):
-                    self.access.alert(owned.account_id, "account.auth_expired", True)
-                if (
-                    isinstance(exc, client.ColabRequestError)
-                    and exc.response is not None
-                    and exc.response.status_code == 429
-                ):
-                    with self.db.transaction(True) as store:
-                        store.defer(
-                            owned.account_id,
-                            retry_seconds(exc.response.headers.get("Retry-After"))
-                            or 60,
-                        )
+                handle_colab_error(
+                    exc,
+                    account_id=owned.account_id,
+                    alert=self.access.alert,
+                    db=self.db,
+                )
                 raise Problem("provider_unavailable", 503) from None
 
         with self.db.transaction(True) as store:

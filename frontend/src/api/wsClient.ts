@@ -92,7 +92,6 @@ class RealtimeClient {
           if ('type' in parsed && parsed.type === 'ready') {
             this.reconnectAttempt = 0
             useUiStore.getState().setWsState('connected')
-            useUiStore.getState().markSynced()
             if (this.lastSequence === null || this.lastSequence > parsed.latest) {
               this.lastSequence = parsed.latest
               void this.queryClient?.invalidateQueries()
@@ -155,7 +154,6 @@ class RealtimeClient {
       }
     }
     this.lastSequence = event.sequence
-    useUiStore.getState().markSynced(event.at)
 
     const { type, resource_id, log } = event
 

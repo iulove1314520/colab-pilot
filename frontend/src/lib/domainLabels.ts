@@ -1,6 +1,7 @@
 import type {
   AccountStatus,
   AutoScheduleOutcome,
+  ConnectionState,
   DeploymentState,
   HealthProvider,
   HealthStatus,
@@ -158,6 +159,36 @@ export const HEALTH_PROVIDER_BADGE: Record<
   colab: { label: 'Colab 生产模式', headerLabel: '运行模式：Colab', tone: 'active' },
   mock: { label: '模拟模式', headerLabel: '运行模式：模拟', tone: 'warn' },
   disabled: { label: '已禁用', headerLabel: '运行模式：已禁用', tone: 'danger' },
+}
+
+export const WS_STATE_BADGE: Record<
+  ConnectionState,
+  { label: string; headerLabel: string; compactLabel: string; tone: 'active' | 'warn' | 'danger' }
+> = {
+  connected: {
+    label: 'WebSocket 已连接',
+    headerLabel: '后端已连接',
+    compactLabel: '在线',
+    tone: 'active',
+  },
+  reconnecting: {
+    label: '正在重连',
+    headerLabel: '重连中',
+    compactLabel: '离线',
+    tone: 'warn',
+  },
+  auth_failed: {
+    label: '认证失败',
+    headerLabel: '认证失败',
+    compactLabel: '离线',
+    tone: 'danger',
+  },
+  disconnected: {
+    label: '已断开',
+    headerLabel: '未连接',
+    compactLabel: '离线',
+    tone: 'danger',
+  },
 }
 
 export const HEALTH_STATUS_LABEL: Record<HealthStatus, string> = {

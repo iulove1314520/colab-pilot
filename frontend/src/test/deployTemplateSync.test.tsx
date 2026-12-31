@@ -32,7 +32,6 @@ describe('Deploy template state sync and inline edits', () => {
       deploySelectedSessionId: '',
       deploySelectedTemplateId: '',
       deploySelectedKind: '',
-      draftUpdatedAt: null,
     })
     fetchHandle = installApiFetchMock({
       extraTemplates: [

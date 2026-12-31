@@ -19,7 +19,7 @@ import { realtimeClient } from '@/api/wsClient'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { useAccounts, useHealth, useLogoutSession } from '@/hooks'
-import { HEALTH_PROVIDER_BADGE } from '@/lib/domainLabels'
+import { HEALTH_PROVIDER_BADGE, WS_STATE_BADGE } from '@/lib/domainLabels'
 import { cn, formatRelativeTime } from '@/lib/utils'
 import { useAuthStore } from '@/stores/authStore'
 import { useUiStore } from '@/stores/uiStore'
@@ -123,16 +123,8 @@ export function TopHeader() {
   const primaryAccount = accountsPage?.items[0] ?? null
   const googleAccount = getGoogleAccountDisplay(primaryAccount)
 
-  const connBadge =
-    wsState === 'connected'
-      ? { tone: 'active' as const, label: '后端已连接', icon: Wifi }
-      : wsState === 'reconnecting'
-        ? { tone: 'warn' as const, label: '重连中', icon: Wifi }
-        : wsState === 'auth_failed'
-          ? { tone: 'danger' as const, label: '认证失败', icon: WifiOff }
-          : { tone: 'danger' as const, label: '未连接', icon: WifiOff }
-
-  const ConnIcon = connBadge.icon
+  const wsBadge = WS_STATE_BADGE[wsState]
+  const ConnIcon = wsState === 'connected' || wsState === 'reconnecting' ? Wifi : WifiOff
 
   const providerBadge = health?.provider
     ? {
@@ -165,10 +157,10 @@ export function TopHeader() {
 
         <div className="flex items-center gap-1.5 sm:gap-2">
           {/* Backend / WS status */}
-          <Badge tone={connBadge.tone} dot pulse={wsState === 'reconnecting'}>
+          <Badge tone={wsBadge.tone} dot pulse={wsState === 'reconnecting'}>
             <ConnIcon className="hidden h-3 w-3 sm:inline" aria-hidden="true" />
-            <span className="hidden sm:inline">{connBadge.label}</span>
-            <span className="sm:hidden">{wsState === 'connected' ? '在线' : '离线'}</span>
+            <span className="hidden sm:inline">{wsBadge.headerLabel}</span>
+            <span className="sm:hidden">{wsBadge.compactLabel}</span>
           </Badge>
 
           {/* Notifications */}

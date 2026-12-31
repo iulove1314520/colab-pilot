@@ -39,7 +39,6 @@ import type {
 } from '@/types/api'
 
 export const queryKeys = {
-  authSession: ['auth-session'] as const,
   passkeys: ['auth-passkeys'] as const,
   health: ['system-health'] as const,
   dashboard: ['dashboard'] as const,
