@@ -109,14 +109,27 @@ else
 fi
 
 # Populate optional Telegram token securely without echoing it
+if [[ -L "${ROOT}/secrets" ]]; then
+  echo "Error: refusing a symlinked secrets directory" >&2
+  exit 1
+fi
+if [[ -L "${ROOT}/secrets/telegram.key" ]]; then
+  echo "Error: refusing a symlinked secrets/telegram.key" >&2
+  exit 1
+fi
+
 if [[ -n "${TELEGRAM_TOKEN_FILE}" ]]; then
   if [[ ! -f "${TELEGRAM_TOKEN_FILE}" ]]; then
     echo "Error: --telegram-token-file not found: ${TELEGRAM_TOKEN_FILE}" >&2
     exit 1
   fi
-  mkdir -p "${ROOT}/secrets"
-  tr -d '\r\n' < "${TELEGRAM_TOKEN_FILE}" > "${ROOT}/secrets/telegram.key"
-  printf '\n' >> "${ROOT}/secrets/telegram.key"
+  (
+    umask 077
+    install -d -m 700 "${ROOT}/secrets"
+    install -m 600 /dev/null "${ROOT}/secrets/telegram.key"
+    tr -d '\r\n' < "${TELEGRAM_TOKEN_FILE}" > "${ROOT}/secrets/telegram.key"
+    printf '\n' >> "${ROOT}/secrets/telegram.key"
+  )
   chmod 600 "${ROOT}/secrets/telegram.key"
 elif [[ -n "${TELEGRAM_USER_ID}" && ! -s "${ROOT}/secrets/telegram.key" ]]; then
   if [[ "${NON_INTERACTIVE}" == "true" ]]; then
@@ -129,7 +142,12 @@ elif [[ -n "${TELEGRAM_USER_ID}" && ! -s "${ROOT}/secrets/telegram.key" ]]; then
     echo "Error: empty Telegram token." >&2
     exit 1
   fi
-  printf '%s\n' "${TG_TOKEN}" > "${ROOT}/secrets/telegram.key"
+  (
+    umask 077
+    install -d -m 700 "${ROOT}/secrets"
+    install -m 600 /dev/null "${ROOT}/secrets/telegram.key"
+    printf '%s\n' "${TG_TOKEN}" > "${ROOT}/secrets/telegram.key"
+  )
   unset TG_TOKEN
   chmod 600 "${ROOT}/secrets/telegram.key"
 fi
