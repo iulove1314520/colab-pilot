@@ -50,3 +50,58 @@ def test_disabled_mode():
                         res.status_code == 501 and res.json()["code"] == "unsupported"
                     )
         assert client.get("/api/v1/system/health").json()["provider"] == "disabled"
+
+
+def test_query_dependency_direct_instantiation_defaults():
+    from api_common import AnalyticsPage, Page, Period
+
+    page = Page()
+    assert page.limit == 20
+    assert isinstance(page.limit, int)
+    assert page.offset == 0
+    assert isinstance(page.offset, int)
+    assert page(list(range(25))) == {"total": 25, "items": list(range(20))}
+
+    analytics_page = AnalyticsPage()
+    assert analytics_page.limit == 20
+    assert isinstance(analytics_page.limit, int)
+    assert analytics_page.offset == 0
+    assert isinstance(analytics_page.offset, int)
+
+    period = Period()
+    assert period.start is None
+    assert period.end is None
+
+
+def test_query_validation_bounds_and_aliases(tmp_path):
+    token = "a" * 32
+    app = create_app(token, mode="mock", data_dir=tmp_path / "mock", run_worker=False)
+    with TestClient(app, headers={"Authorization": "Bearer " + token}) as client:
+        # Page bounds: limit in [1, 100], offset >= 0
+        assert client.get("/api/v1/history?limit=1&offset=0").status_code == 200
+        assert client.get("/api/v1/history?limit=100").status_code == 200
+        assert client.get("/api/v1/history?limit=0").status_code == 422
+        assert client.get("/api/v1/history?limit=101").status_code == 422
+        assert client.get("/api/v1/history?offset=-1").status_code == 422
+
+        # Period alias ("from") and range validation
+        assert (
+            client.get(
+                "/api/v1/history?from=2026-01-01T00:00:00Z&to=2026-01-02T00:00:00Z"
+            ).status_code
+            == 200
+        )
+        assert (
+            client.get(
+                "/api/v1/history?from=2026-01-02T00:00:00Z&to=2026-01-01T00:00:00Z"
+            ).status_code
+            == 422
+        )
+
+        # AnalyticsPage bounds (limit in [1, 168], offset >= 0) and timezone length [1, 64]
+        assert client.get("/api/v1/analytics?limit=168&offset=0").status_code == 200
+        assert client.get("/api/v1/analytics?limit=0").status_code == 422
+        assert client.get("/api/v1/analytics?limit=169").status_code == 422
+        assert client.get("/api/v1/analytics?offset=-1").status_code == 422
+        assert client.get("/api/v1/analytics?timezone=").status_code == 422
+        assert client.get("/api/v1/analytics?timezone=" + "A" * 65).status_code == 422
