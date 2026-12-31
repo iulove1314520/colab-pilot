@@ -338,7 +338,7 @@ def test_region_parsing_and_real_deploy_and_watchdog(tmp_path, monkeypatch):
             {"template_id": tpl["id"], "session_id": session["id"]},
         )
         assert dep["status"] == "running"
-        access.runtime._execute_deployment_sync(dep["id"])
+        access.runtime._deployments.execute_deployment_sync(dep["id"])
         final = c.get(f"/api/v1/deployments/{dep['id']}").json()
         assert final["status"] == "succeeded"
         assert any(
