@@ -1,5 +1,8 @@
 import * as React from 'react'
+import { useLocation, useSearchParams } from 'react-router-dom'
 import { ActiveTaskPanel } from '@/components/scheduler/ActiveTaskPanel'
+import { DailyAutoScheduleView } from '@/components/scheduler/DailyAutoScheduleView'
+import type { DailySchedulePrefill } from '@/components/scheduler/dailyScheduleUtils'
 import { FinishedTaskBanner } from '@/components/scheduler/FinishedTaskBanner'
 import { FinishedTaskDiagnosticsDrawer } from '@/components/scheduler/FinishedTaskDiagnosticsDrawer'
 import { GpuHardwareSelector } from '@/components/scheduler/GpuHardwareSelector'
@@ -7,8 +10,68 @@ import { GpuPriorityQueuePanel } from '@/components/scheduler/GpuPriorityQueuePa
 import { SchedulerPolicyPanel } from '@/components/scheduler/SchedulerPolicyPanel'
 import { useSchedulerWorkflow } from '@/components/scheduler/useSchedulerWorkflow'
 import { ErrorState, PageLoadingSkeleton } from '@/components/ui/StateViews'
+import { cn } from '@/lib/utils'
 
-export function SchedulerPage() {
+type SchedulerModeTab = 'immediate' | 'daily'
+
+interface SchedulerLocationState {
+  dailySchedulePrefill?: DailySchedulePrefill
+}
+
+function SchedulerModeSwitcher({
+  activeTab,
+  onChange,
+}: {
+  activeTab: SchedulerModeTab
+  onChange: (tab: SchedulerModeTab) => void
+}) {
+  return (
+    <div
+      role="tablist"
+      aria-label="调度模式切换"
+      className="inline-flex items-center rounded-lg border border-border-subtle bg-bg-surface p-1"
+    >
+      <button
+        type="button"
+        role="tab"
+        id="scheduler-tab-immediate"
+        aria-selected={activeTab === 'immediate'}
+        aria-controls="scheduler-panel-immediate"
+        onClick={() => onChange('immediate')}
+        className={cn(
+          'cursor-pointer rounded-md px-4 py-1.5 text-xs font-medium transition-colors sm:text-sm',
+          activeTab === 'immediate'
+            ? 'bg-accent text-white shadow-xs'
+            : 'text-text-secondary hover:text-text-primary',
+        )}
+      >
+        立即申请任务
+      </button>
+      <button
+        type="button"
+        role="tab"
+        id="scheduler-tab-daily"
+        aria-selected={activeTab === 'daily'}
+        aria-controls="scheduler-panel-daily"
+        onClick={() => onChange('daily')}
+        className={cn(
+          'cursor-pointer rounded-md px-4 py-1.5 text-xs font-medium transition-colors sm:text-sm',
+          activeTab === 'daily'
+            ? 'bg-accent text-white shadow-xs'
+            : 'text-text-secondary hover:text-text-primary',
+        )}
+      >
+        每日自动定时
+      </button>
+    </div>
+  )
+}
+
+function ImmediateTaskWorkspace({
+  workflow,
+}: {
+  workflow: ReturnType<typeof useSchedulerWorkflow>
+}) {
   const [diagnosticsDrawerOpen, setDiagnosticsDrawerOpen] = React.useState(false)
   const [dismissedTaskId, setDismissedTaskId] = React.useState<string | null>(null)
 
@@ -41,7 +104,7 @@ export function SchedulerPage() {
     pauseMutation,
     resumeMutation,
     cancelMutation,
-  } = useSchedulerWorkflow()
+  } = workflow
 
   if (gpusLoading) return <PageLoadingSkeleton cards={5} />
   if (gpusError || !gpusPage) return <ErrorState onRetry={() => void refetchGpus()} />
@@ -49,7 +112,12 @@ export function SchedulerPage() {
   const finishedTask = activeTask && !isTaskInFlight ? activeTask : null
 
   return (
-    <div className="space-y-4">
+    <div
+      role="tabpanel"
+      id="scheduler-panel-immediate"
+      aria-labelledby="scheduler-tab-immediate"
+      className="space-y-4"
+    >
       {/* Live Scheduler Task Panel (only inline while task is in flight) */}
       {activeTask && isTaskInFlight ? (
         <ActiveTaskPanel
@@ -128,6 +196,54 @@ export function SchedulerPage() {
           />
         </div>
       </div>
+    </div>
+  )
+}
+
+export function SchedulerPage() {
+  const location = useLocation()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const locationPrefill =
+    (location.state as SchedulerLocationState | null)?.dailySchedulePrefill ?? null
+
+  const tabParam = searchParams.get('tab')
+  const activeTab: SchedulerModeTab =
+    tabParam === 'daily' || (tabParam !== 'immediate' && locationPrefill !== null)
+      ? 'daily'
+      : 'immediate'
+
+  const handleTabChange = React.useCallback(
+    (next: SchedulerModeTab) => {
+      const nextParams = new URLSearchParams(searchParams)
+      if (next === 'daily') {
+        nextParams.set('tab', 'daily')
+      } else if (locationPrefill !== null) {
+        nextParams.set('tab', 'immediate')
+      } else {
+        nextParams.delete('tab')
+      }
+      setSearchParams(nextParams, { replace: true })
+    },
+    [locationPrefill, searchParams, setSearchParams],
+  )
+
+  const workflow = useSchedulerWorkflow()
+
+  return (
+    <div className="space-y-4">
+      <SchedulerModeSwitcher activeTab={activeTab} onChange={handleTabChange} />
+
+      {activeTab === 'daily' ? (
+        <div role="tabpanel" id="scheduler-panel-daily" aria-labelledby="scheduler-tab-daily">
+          <DailyAutoScheduleView
+            draftPolicy={workflow.draft.policy}
+            templates={workflow.templates}
+            initialPrefill={locationPrefill}
+          />
+        </div>
+      ) : (
+        <ImmediateTaskWorkspace workflow={workflow} />
+      )}
     </div>
   )
 }

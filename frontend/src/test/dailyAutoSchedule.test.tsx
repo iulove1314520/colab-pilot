@@ -1,0 +1,362 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ApiError } from '@/api/client'
+import { api, queryKeys } from '@/api/endpoints'
+import { realtimeClient } from '@/api/wsClient'
+import {
+  computeDefaultEndTime,
+  isOvernightWindow,
+  validateDailyScheduleForm,
+} from '@/components/scheduler/dailyScheduleUtils'
+import { AnalyticsPage } from '@/pages/AnalyticsPage'
+import { SchedulerPage } from '@/pages/SchedulerPage'
+import { useAuthStore } from '@/stores/authStore'
+import { DEFAULT_SCHEDULER_DRAFT, useDraftStore } from '@/stores/draftStore'
+import type { AutoSchedule } from '@/types/api'
+import { installApiFetchMock, type ApiFetchMockHandle } from './fixtures/apiFetchMock'
+
+function makeAutoSchedule(overrides: Partial<AutoSchedule> = {}): AutoSchedule {
+  return {
+    enabled: true,
+    timezone: 'Asia/Shanghai',
+    start_time: '02:00',
+    end_time: '04:00',
+    weekdays: [1, 2, 3, 4, 5],
+    policy: null,
+    template_id: null,
+    active_now: false,
+    current_window_start: null,
+    current_window_end: null,
+    next_window_start: '2026-01-02T18:00:00Z',
+    next_window_end: '2026-01-02T20:00:00Z',
+    last_window_key: '2026-01-01T18:00Z/2026-01-01T20:00Z',
+    last_triggered_at: '2026-01-01T18:01:00Z',
+    last_task_id: 'task_daily_88',
+    last_checked_at: '2026-01-01T18:01:00Z',
+    last_outcome: 'triggered',
+    last_error: null,
+    updated_at: '2026-01-01T18:01:00Z',
+    ...overrides,
+  }
+}
+
+function renderRoutes(initialEntries: string[] = ['/scheduler']) {
+  const queryClient = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false },
+    },
+  })
+  const view = render(
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter initialEntries={initialEntries}>
+        <Routes>
+          <Route path="/scheduler" element={<SchedulerPage />} />
+          <Route path="/analytics" element={<AnalyticsPage />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+  return { ...view, queryClient }
+}
+
+describe('Daily Auto-Schedule pure helpers', () => {
+  it('validates equal start/end times, empty weekdays, and detects overnight windows', () => {
+    expect(computeDefaultEndTime(2, 2)).toBe('04:00')
+    expect(computeDefaultEndTime(23, 2)).toBe('01:00')
+    expect(isOvernightWindow('23:00', '02:00')).toBe(true)
+    expect(isOvernightWindow('02:00', '04:00')).toBe(false)
+
+    const equalRes = validateDailyScheduleForm({
+      timezone: 'UTC',
+      start_time: '03:00',
+      end_time: '03:00',
+      weekdays: [1, 2],
+    })
+    expect(equalRes.valid).toBe(false)
+    expect(equalRes.startEndError).toContain('不能相同')
+
+    const emptyDaysRes = validateDailyScheduleForm({
+      timezone: 'UTC',
+      start_time: '02:00',
+      end_time: '04:00',
+      weekdays: [],
+    })
+    expect(emptyDaysRes.valid).toBe(false)
+    expect(emptyDaysRes.weekdaysError).toContain('至少选择')
+
+    const overnightRes = validateDailyScheduleForm({
+      timezone: 'Asia/Shanghai',
+      start_time: '23:00',
+      end_time: '01:00',
+      weekdays: [1, 5],
+    })
+    expect(overnightRes.valid).toBe(true)
+  })
+})
+
+describe('Daily Auto-Schedule UI & Analytics heatmap handoff', () => {
+  let fetchHandle: ApiFetchMockHandle
+
+  beforeEach(() => {
+    fetchHandle = installApiFetchMock()
+    useDraftStore.setState({
+      schedulerDraft: DEFAULT_SCHEDULER_DRAFT,
+      lastSubmittedScheduler: null,
+      draftUpdatedAt: null,
+    })
+  })
+
+  afterEach(() => {
+    fetchHandle.restore()
+    vi.restoreAllMocks()
+  })
+
+  it('switches between Immediate Task and Daily Auto-Schedule tabs and displays schedule status', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(api, 'getAutoSchedule').mockResolvedValue(
+      makeAutoSchedule({
+        active_now: true,
+        current_window_start: '2026-01-01T18:00:00Z',
+        current_window_end: '2026-01-01T20:00:00Z',
+        last_outcome: 'skipped_error',
+        last_error: 'provider_unavailable',
+        last_task_id: 'task_daily_99',
+      }),
+    )
+
+    renderRoutes(['/scheduler'])
+
+    // Default tab is Immediate Task with existing controls intact
+    const immediateTab = await screen.findByRole('tab', { name: '立即申请任务' })
+    const dailyTab = screen.getByRole('tab', { name: '每日自动定时' })
+    expect(immediateTab).toHaveAttribute('aria-selected', 'true')
+    expect(dailyTab).toHaveAttribute('aria-selected', 'false')
+    expect(await screen.findByRole('button', { name: /开始自动调度申请 GPU/ })).toBeInTheDocument()
+
+    // Switch to Daily Auto-Schedule tab
+    await user.click(dailyTab)
+    expect(dailyTab).toHaveAttribute('aria-selected', 'true')
+    expect(await screen.findByText('每日定时调度窗口')).toBeInTheDocument()
+    expect(screen.getByText('窗口生效中')).toBeInTheDocument()
+    expect(screen.getByText(/task_daily_99/)).toBeInTheDocument()
+    expect(screen.getByText(/provider_unavailable/)).toBeInTheDocument()
+
+    // Switch back to Immediate Task tab
+    await user.click(immediateTab)
+    expect(immediateTab).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('button', { name: /开始自动调度申请 GPU/ })).toBeInTheDocument()
+  })
+
+  it('submits PUT /api/v1/scheduler/schedule with Idempotency-Key and supports policy override vs default null', async () => {
+    const user = userEvent.setup()
+    renderRoutes(['/scheduler?tab=daily'])
+
+    const enableSwitch = await screen.findByRole('switch', { name: '启用每日自动定时调度' })
+    await user.click(enableSwitch)
+
+    // Choose Asia/Shanghai, 23:00 - 01:00 (overnight window), and verify indicator
+    const tzSelect = screen.getByLabelText('时区')
+    await user.selectOptions(tzSelect, 'Asia/Shanghai')
+
+    const startInput = screen.getByLabelText('开始时间')
+    const endInput = screen.getByLabelText('结束时间')
+    await user.clear(startInput)
+    await user.type(startInput, '23:00')
+    await user.clear(endInput)
+    await user.type(endInput, '01:00')
+
+    expect(screen.getByText(/跨午夜窗口/)).toBeInTheDocument()
+
+    // First save with policy left unchecked (policy: null)
+    await user.click(screen.getByRole('button', { name: /保存每日定时调度/ }))
+
+    await waitFor(() => {
+      const putReqs = fetchHandle.requests.filter(
+        (r) => r.method === 'PUT' && r.path === '/scheduler/schedule',
+      )
+      expect(putReqs).toHaveLength(1)
+      expect(putReqs[0].headers.get('Idempotency-Key')).toBeTruthy()
+      expect(putReqs[0].body).toMatchObject({
+        enabled: true,
+        timezone: 'Asia/Shanghai',
+        start_time: '23:00',
+        end_time: '01:00',
+        policy: null,
+      })
+    })
+
+    // Enable custom policy override and save again -> submits non-null policy with fresh Idempotency-Key
+    const overrideCheckbox = screen.getByLabelText(/使用当前 GPU 顺位与策略覆盖默认设置/)
+    await user.click(overrideCheckbox)
+    await user.click(screen.getByRole('button', { name: /保存每日定时调度/ }))
+
+    await waitFor(() => {
+      const putReqs = fetchHandle.requests.filter(
+        (r) => r.method === 'PUT' && r.path === '/scheduler/schedule',
+      )
+      expect(putReqs).toHaveLength(2)
+      expect(putReqs[1].headers.get('Idempotency-Key')).toBeTruthy()
+      expect(putReqs[1].headers.get('Idempotency-Key')).not.toBe(
+        putReqs[0].headers.get('Idempotency-Key'),
+      )
+      expect((putReqs[1].body as { policy: unknown }).policy).not.toBeNull()
+    })
+  })
+
+  it('blocks submission on equal start/end times or empty weekdays without sending PUT', async () => {
+    const user = userEvent.setup()
+    renderRoutes(['/scheduler?tab=daily'])
+
+    const startInput = await screen.findByLabelText('开始时间')
+    const endInput = screen.getByLabelText('结束时间')
+    await user.clear(startInput)
+    await user.type(startInput, '05:00')
+    await user.clear(endInput)
+    await user.type(endInput, '05:00')
+
+    await user.click(screen.getByRole('button', { name: /保存每日定时调度/ }))
+    expect(screen.getByText('开始时间与结束时间不能相同')).toBeInTheDocument()
+
+    // Fix end time, then uncheck all 7 weekdays
+    await user.clear(endInput)
+    await user.type(endInput, '07:00')
+    for (const label of ['周一', '周二', '周三', '周四', '周五', '周六', '周日']) {
+      await user.click(screen.getByRole('button', { name: label }))
+    }
+
+    await user.click(screen.getByRole('button', { name: /保存每日定时调度/ }))
+    expect(screen.getByText('请至少选择一个生效星期')).toBeInTheDocument()
+
+    const putReqs = fetchHandle.requests.filter(
+      (r) => r.method === 'PUT' && r.path === '/scheduler/schedule',
+    )
+    expect(putReqs).toHaveLength(0)
+  })
+
+  it('shows an actionable inline warning on HTTP 501 read-only response without losing form edits', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(api, 'updateAutoSchedule').mockRejectedValue(
+      new ApiError('Read-only mode', 501, 'unsupported', 'req_501', null),
+    )
+
+    renderRoutes(['/scheduler?tab=daily'])
+
+    const enableSwitch = await screen.findByRole('switch', { name: '启用每日自动定时调度' })
+    await user.click(enableSwitch)
+
+    const startInput = screen.getByLabelText('开始时间')
+    await user.clear(startInput)
+    await user.type(startInput, '03:30')
+
+    await user.click(screen.getByRole('button', { name: /保存每日定时调度/ }))
+
+    const alert = await screen.findByRole('alert')
+    expect(within(alert).getByText(/后端只读模式限制/)).toBeInTheDocument()
+    expect(within(alert).getByText(/不允许启用每日自动定时调度/)).toBeInTheDocument()
+
+    // Form edits remain intact after 501 failure
+    expect(enableSwitch).toHaveAttribute('aria-checked', 'true')
+    expect(startInput).toHaveValue('03:30')
+  })
+
+  it('invalidates autoSchedule, tasks, and dashboard queries on WebSocket auto_schedule.updated', async () => {
+    class MockWebSocket {
+      static instances: MockWebSocket[] = []
+      onopen: (() => void) | null = null
+      onmessage: ((ev: { data: string }) => void) | null = null
+      onclose: ((ev: { code: number }) => void) | null = null
+      onerror: (() => void) | null = null
+      sent: string[] = []
+      constructor() {
+        MockWebSocket.instances.push(this)
+      }
+      send(data: string) {
+        this.sent.push(data)
+      }
+      close() {}
+    }
+
+    const originalWs = globalThis.WebSocket
+    globalThis.WebSocket = MockWebSocket as unknown as typeof WebSocket
+    useAuthStore.setState({ operatorToken: 'test-token', authenticated: true })
+
+    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } })
+    qc.setQueryData(queryKeys.autoSchedule, makeAutoSchedule())
+    qc.setQueryData(queryKeys.tasks, { items: [], total: 0 })
+    qc.setQueryData(queryKeys.dashboard, { ok: true })
+    qc.setQueryData(queryKeys.sessions, { items: [], total: 0 })
+
+    try {
+      realtimeClient.connect(qc)
+      const ws = MockWebSocket.instances[0]
+      expect(ws).toBeDefined()
+      ws.onopen?.()
+      ws.onmessage?.({ data: JSON.stringify({ type: 'ready', latest: 10 }) })
+
+      // Clear invalidation flags caused by initial ready frame
+      qc.setQueryData(queryKeys.autoSchedule, makeAutoSchedule())
+      qc.setQueryData(queryKeys.tasks, { items: [], total: 0 })
+      qc.setQueryData(queryKeys.dashboard, { ok: true })
+      qc.setQueryData(queryKeys.sessions, { items: [], total: 0 })
+
+      ws.onmessage?.({
+        data: JSON.stringify({
+          sequence: 11,
+          type: 'auto_schedule.updated',
+          resource_id: 'settings',
+          at: '2026-01-01T00:00:00Z',
+          log: null,
+        }),
+      })
+
+      await waitFor(() => {
+        expect(qc.getQueryState(queryKeys.autoSchedule)?.isInvalidated).toBe(true)
+        expect(qc.getQueryState(queryKeys.tasks)?.isInvalidated).toBe(true)
+        expect(qc.getQueryState(queryKeys.dashboard)?.isInvalidated).toBe(true)
+      })
+      expect(qc.getQueryState(queryKeys.sessions)?.isInvalidated).toBe(false)
+    } finally {
+      realtimeClient.disconnect()
+      globalThis.WebSocket = originalWs
+    }
+  })
+
+  it('hands off selected 7x24 heatmap cell from /analytics to /scheduler Daily Auto-Schedule with prefill banner', async () => {
+    const user = userEvent.setup()
+    renderRoutes(['/analytics'])
+
+    // Filter heatmap to L4 GPU
+    const gpuSelect = await screen.findByLabelText('热力图 GPU 筛选')
+    await user.selectOptions(gpuSelect, 'L4')
+
+    // Click Wednesday (周三) 23:00 cell -> should prefill start=23:00, end=01:00 (overnight +2h), weekday=3, gpu=L4
+    const targetCell = await screen.findByRole('button', { name: /周三 .* 23:00/ })
+    await user.click(targetCell)
+    expect(targetCell).toHaveAttribute('aria-pressed', 'true')
+
+    const scheduleActionBtn = await screen.findByRole('button', { name: /设为每日定时窗口/ })
+    await user.click(scheduleActionBtn)
+
+    // Lands on /scheduler in Daily Auto-Schedule mode with prefilled values & dismissible banner
+    const dailyTab = await screen.findByRole('tab', { name: '每日自动定时' })
+    expect(dailyTab).toHaveAttribute('aria-selected', 'true')
+
+    const prefillBanner = await screen.findByRole('status', { name: '热力图预填提示' })
+    expect(prefillBanner).toHaveTextContent(/周三 23:00 - 01:00/)
+    expect(prefillBanner).toHaveTextContent(/NVIDIA L4/)
+
+    expect(screen.getByLabelText('开始时间')).toHaveValue('23:00')
+    expect(screen.getByLabelText('结束时间')).toHaveValue('01:00')
+    expect(screen.getByRole('button', { name: '周三' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: '周一' })).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.getByLabelText(/使用当前 GPU 顺位与策略覆盖默认设置/)).toBeChecked()
+    expect(screen.getByText(/跨午夜窗口/)).toBeInTheDocument()
+
+    // Dismiss banner
+    await user.click(screen.getByRole('button', { name: '关闭预填提示' }))
+    expect(screen.queryByRole('status', { name: '热力图预填提示' })).not.toBeInTheDocument()
+  })
+})
