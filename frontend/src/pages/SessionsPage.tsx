@@ -16,7 +16,7 @@ import { Button } from '@/components/ui/Button'
 import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { LogViewer } from '@/components/ui/LogViewer'
-import { ProgressBar } from '@/components/ui/Progress'
+import { PercentTelemetryBar, VramTelemetryBar } from '@/components/ui/TelemetryBar'
 import {
   EmptyState,
   ErrorState,
@@ -41,6 +41,7 @@ import {
   SESSION_STATE_BADGE,
   SESSION_WATCHDOG_LABEL,
 } from '@/lib/domainLabels'
+import { getVramUsageGb } from '@/lib/telemetry'
 import {
   cn,
   formatCountdown,
@@ -48,7 +49,6 @@ import {
   formatCuRate,
   formatDateTime,
   formatDurationSeconds,
-  formatNumber,
   formatRelativeTime,
 } from '@/lib/utils'
 import type { Metrics, Session } from '@/types/api'
@@ -164,14 +164,7 @@ export function SessionsPage() {
   const metricsExpired =
     metricsQuery.isError || isMetricsStale(liveMetrics, nowMs)
 
-  const vramTotalGb =
-    liveMetrics?.vram_total_mib != null
-      ? liveMetrics.vram_total_mib / 1024
-      : null
-  const vramUsedGb =
-    liveMetrics?.vram_used_mib != null
-      ? liveMetrics.vram_used_mib / 1024
-      : null
+  const { vramUsedGb, vramTotalGb } = getVramUsageGb(liveMetrics)
 
   return (
     <div className="space-y-4">
@@ -408,71 +401,28 @@ export function SessionsPage() {
                 ) : null}
 
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <div>
-                    <div className="mb-1 flex justify-between text-xs">
-                      <span className="text-text-secondary">GPU 使用率</span>
-                      <span className="mono-num font-medium text-text-primary">
-                        {liveMetrics?.gpu_percent != null
-                          ? `${liveMetrics.gpu_percent}%`
-                          : '不可用'}
-                      </span>
-                    </div>
-                    <ProgressBar value={liveMetrics?.gpu_percent ?? 0} />
-                  </div>
-                  <div>
-                    <div className="mb-1 flex justify-between text-xs">
-                      <span className="text-text-secondary">显存占用</span>
-                      <span className="mono-num font-medium text-text-primary">
-                        {vramUsedGb !== null && vramTotalGb !== null
-                          ? `${formatNumber(vramUsedGb, 1)} / ${formatNumber(vramTotalGb, 1)} GB`
-                          : '不可用'}
-                      </span>
-                    </div>
-                    <ProgressBar
-                      value={
-                        vramUsedGb !== null && vramTotalGb
-                          ? (vramUsedGb / vramTotalGb) * 100
-                          : 0
-                      }
-                      tone="info"
-                    />
-                  </div>
-                  <div>
-                    <div className="mb-1 flex justify-between text-xs">
-                      <span className="text-text-secondary">CPU 使用率</span>
-                      <span className="mono-num font-medium text-text-primary">
-                        {liveMetrics?.cpu_percent != null
-                          ? `${liveMetrics.cpu_percent}%`
-                          : '不可用'}
-                      </span>
-                    </div>
-                    <ProgressBar value={liveMetrics?.cpu_percent ?? 0} />
-                  </div>
-                  <div>
-                    <div className="mb-1 flex justify-between text-xs">
-                      <span className="text-text-secondary">内存占用</span>
-                      <span className="mono-num font-medium text-text-primary">
-                        {liveMetrics?.memory_percent != null
-                          ? `${liveMetrics.memory_percent}%`
-                          : '不可用'}
-                      </span>
-                    </div>
-                    <ProgressBar
-                      value={liveMetrics?.memory_percent ?? 0}
-                      tone="info"
-                    />
-                  </div>
-                  <div className="sm:col-span-2">
-                    <div className="mb-1 flex justify-between text-xs">
-                      <span className="text-text-secondary">磁盘占用</span>
-                      <span className="mono-num font-medium text-text-primary">
-                        {liveMetrics?.disk_percent != null
-                          ? `${liveMetrics.disk_percent}%`
-                          : '不可用'}
-                      </span>
-                    </div>
-                    <ProgressBar value={liveMetrics?.disk_percent ?? 0} />
-                  </div>
+                  <PercentTelemetryBar
+                    label="GPU 使用率"
+                    percent={liveMetrics?.gpu_percent}
+                  />
+                  <VramTelemetryBar
+                    vramUsedGb={vramUsedGb}
+                    vramTotalGb={vramTotalGb}
+                  />
+                  <PercentTelemetryBar
+                    label="CPU 使用率"
+                    percent={liveMetrics?.cpu_percent}
+                  />
+                  <PercentTelemetryBar
+                    label="内存占用"
+                    percent={liveMetrics?.memory_percent}
+                    tone="info"
+                  />
+                  <PercentTelemetryBar
+                    label="磁盘占用"
+                    percent={liveMetrics?.disk_percent}
+                    className="sm:col-span-2"
+                  />
                 </div>
               </PanelBody>
             </Panel>

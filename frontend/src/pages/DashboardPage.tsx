@@ -7,15 +7,7 @@ import {
   Zap,
 } from 'lucide-react'
 import { Link } from 'react-router-dom'
-import {
-  CartesianGrid,
-  Line,
-  LineChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts'
+import { MetricChart } from '@/components/charts/MetricChart'
 import { CurrentGpuStatusPanel } from '@/components/dashboard/CurrentGpuStatusPanel'
 import { DashboardActionStrip } from '@/components/dashboard/DashboardActionStrip'
 import { Badge } from '@/components/ui/Badge'
@@ -34,6 +26,7 @@ import {
   HEALTH_PROVIDER_BADGE,
   RATE_SOURCE_LABEL,
 } from '@/lib/domainLabels'
+import { getVramUsageGb } from '@/lib/telemetry'
 import {
   formatCu,
   formatCuRate,
@@ -199,14 +192,7 @@ export function DashboardPage() {
       ? balanceCu / currentRate
       : null
 
-  const vramTotalGb =
-    primarySession?.metrics.vram_total_mib != null
-      ? primarySession.metrics.vram_total_mib / 1024
-      : null
-  const vramUsedGb =
-    primarySession?.metrics.vram_used_mib != null
-      ? primarySession.metrics.vram_used_mib / 1024
-      : null
+  const { vramUsedGb, vramTotalGb } = getVramUsageGb(primarySession?.metrics)
 
   const chartData = (dayAnalytics?.items ?? []).map((b) => ({
     label: b.key.slice(5),
@@ -320,69 +306,27 @@ export function DashboardPage() {
             }
           />
           <PanelBody className="pt-3">
-            {dayAnalyticsError ? (
-              <InlineErrorBanner
-                title="近期算力消费曲线加载失败"
-                message={getErrorMessage(dayAnalyticsErr)}
-                onRetry={() => void refetchDayAnalytics()}
-                isRetrying={dayAnalyticsFetching}
-              />
-            ) : chartData.length === 0 ? (
-              <EmptyState
-                title="暂无算力消费采样"
-                description="产生运行实例并完成计费采样后，此处将展示消费趋势。"
-              />
-            ) : (
-              <div className="h-60 w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <LineChart
-                    data={chartData}
-                    margin={{ top: 8, right: 12, left: -12, bottom: 0 }}
-                  >
-                    <CartesianGrid
-                      stroke="var(--border-subtle)"
-                      strokeDasharray="3 3"
-                      vertical={false}
-                    />
-                    <XAxis
-                      dataKey="label"
-                      tick={{ fill: 'var(--text-tertiary)', fontSize: 11 }}
-                      axisLine={{ stroke: 'var(--border-subtle)' }}
-                      tickLine={false}
-                    />
-                    <YAxis
-                      tick={{ fill: 'var(--text-tertiary)', fontSize: 11 }}
-                      axisLine={false}
-                      tickLine={false}
-                      unit=" CU"
-                      width={56}
-                    />
-                    <Tooltip
-                      contentStyle={{
-                        backgroundColor: 'var(--bg-elevated)',
-                        borderColor: 'var(--border-default)',
-                        borderRadius: '6px',
-                        fontSize: '12px',
-                        color: 'var(--text-primary)',
-                      }}
-                      formatter={(value) => [
-                        value !== null ? `${Number(value).toFixed(2)} CU` : '不可用',
-                        '日消费',
-                      ]}
-                    />
-                    <Line
-                      type="monotone"
-                      dataKey="cu"
-                      stroke="var(--accent)"
-                      strokeWidth={2}
-                      dot={{ r: 2.5, fill: 'var(--accent)' }}
-                      connectNulls={false}
-                      isAnimationActive={false}
-                    />
-                  </LineChart>
-                </ResponsiveContainer>
-              </div>
-            )}
+            <MetricChart
+              variant="line"
+              data={chartData}
+              xDataKey="label"
+              yDataKey="cu"
+              heightClass="h-60"
+              margin={{ top: 8, right: 12, left: -12, bottom: 0 }}
+              yAxisUnit=" CU"
+              yAxisWidth={56}
+              tooltipFormatter={(value) => [
+                value != null ? `${Number(value).toFixed(2)} CU` : '不可用',
+                '日消费',
+              ]}
+              isError={dayAnalyticsError}
+              error={dayAnalyticsErr}
+              errorTitle="近期算力消费曲线加载失败"
+              isFetching={dayAnalyticsFetching}
+              onRetry={() => void refetchDayAnalytics()}
+              emptyTitle="暂无算力消费采样"
+              emptyDescription="产生运行实例并完成计费采样后，此处将展示消费趋势。"
+            />
           </PanelBody>
         </Panel>
 
