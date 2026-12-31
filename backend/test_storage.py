@@ -2,7 +2,7 @@
 
 from contextlib import contextmanager
 from dataclasses import FrozenInstanceError
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -11,7 +11,17 @@ from alembic.config import Config
 from sqlalchemy import URL, create_engine, event, text
 
 from auth_store import WebSession
-from models import Ack, AttemptRecord, Gpu, Log, Settings
+from models import (
+    Ack,
+    AttemptRecord,
+    Candidate,
+    Gpu,
+    Log,
+    Policy,
+    Settings,
+    Task,
+    TaskState,
+)
 from storage import CommandContext, Database, Problem, Warning
 
 
@@ -427,3 +437,167 @@ def test_migration_002_upgrades_legacy_001_db_with_non_json_warning(tmp_path):
             assert expected_indexes.isdisjoint(remaining_indexes)
     finally:
         db.engine.dispose()
+
+
+def _make_task(
+    index: int,
+    *,
+    status: TaskState,
+    gpu: Gpu,
+    created_at: datetime,
+    fallback_gpu: Gpu | None = None,
+) -> Task:
+    candidates = [Candidate(gpu=gpu)]
+    if fallback_gpu is not None:
+        candidates.append(Candidate(gpu=fallback_gpu))
+    return Task(
+        id=f"task-{index:03d}",
+        account_id="mock",
+        policy=Policy(priority=candidates),
+        template_id=None,
+        status=status,
+        created_at=created_at,
+        deadline=created_at + timedelta(hours=1),
+        next_attempt_at=None,
+        attempts=1,
+        current_gpu=gpu,
+        session_id=None,
+        error="timeout" if status == TaskState.FAILED else None,
+        finished_at=created_at + timedelta(seconds=10),
+    )
+
+
+def test_tasks_page_filters_pagination_and_single_query(tmp_path, monkeypatch):
+    db = Database(tmp_path / "tasks_page.sqlite")
+    base = datetime(2026, 12, 30, 0, 0, 0, tzinfo=UTC)
+    statuses = [TaskState.SUCCEEDED, TaskState.FAILED, TaskState.CANCELLED]
+    gpus = [Gpu.T4, Gpu.L4, Gpu.G4]
+    seeded: list[Task] = []
+
+    with db.transaction(True) as store:
+        for i in range(30):
+            # Include a secondary fallback GPU to verify only priority[0].gpu matches.
+            primary = gpus[i % len(gpus)]
+            secondary = gpus[(i + 1) % len(gpus)]
+            task = _make_task(
+                i,
+                status=statuses[i % len(statuses)],
+                gpu=primary,
+                fallback_gpu=secondary,
+                created_at=base + timedelta(minutes=i),
+            )
+            store.save(task)
+            seeded.append(task)
+
+    # Reverse insertion order matches ORDER BY rowid DESC.
+    all_desc = list(reversed(seeded))
+
+    orig_validate = Task.model_validate_json
+    deserialized = 0
+
+    def counting_validate(raw, *args, **kwargs):
+        nonlocal deserialized
+        deserialized += 1
+        return orig_validate(raw, *args, **kwargs)
+
+    monkeypatch.setattr(Task, "model_validate_json", counting_validate)
+
+    tz_plus_8 = timezone(timedelta(hours=8))
+    cases = [
+        {"limit": 5, "offset": 0},
+        {"limit": 5, "offset": 10},
+        {"limit": 5, "offset": 100},
+        {"limit": 10, "offset": 0, "status": TaskState.FAILED},
+        {"limit": 10, "offset": 2, "status": "succeeded"},
+        {"limit": 10, "offset": 0, "gpu": Gpu.G4},
+        {"limit": 10, "offset": 0, "gpu": "L4"},
+        # Exact Period boundary semantics: >= start, < end (including non-UTC offset).
+        {
+            "limit": 10,
+            "offset": 0,
+            "start": (base + timedelta(minutes=10)).astimezone(tz_plus_8),
+            "end": (base + timedelta(minutes=20)).astimezone(tz_plus_8),
+        },
+        {
+            "limit": 4,
+            "offset": 1,
+            "status": TaskState.SUCCEEDED,
+            "gpu": Gpu.T4,
+            "start": base + timedelta(minutes=3),
+            "end": base + timedelta(minutes=27),
+        },
+        {"limit": 10, "offset": 0, "status": TaskState.TIMED_OUT},
+    ]
+
+    with db.transaction() as store:
+        for params in cases:
+            expected_all = [
+                t
+                for t in all_desc
+                if (not params.get("status") or t.status == params["status"])
+                and (not params.get("gpu") or t.policy.priority[0].gpu == params["gpu"])
+                and (not params.get("start") or t.created_at >= params["start"])
+                and (not params.get("end") or t.created_at < params["end"])
+            ]
+            offset = params["offset"]
+            limit = params["limit"]
+            expected_page = expected_all[offset : offset + limit]
+
+            deserialized = 0
+            with _capture_sql(db.engine) as queries:
+                total, items = store.tasks_page(**params)
+            assert len(queries) == 1
+            assert total == len(expected_all)
+            assert [t.id for t in items] == [t.id for t in expected_page]
+            assert deserialized == len(expected_page)
+            assert deserialized <= limit
+
+
+def test_recent_logs_bounds_deserialization_and_ordering(tmp_path, monkeypatch):
+    db = Database(tmp_path / "recent_logs.sqlite")
+    t0 = datetime(2026, 12, 31, 8, 0, 0, tzinfo=UTC)
+
+    orig_validate = Log.model_validate_json
+    deserialized = 0
+
+    def counting_validate(raw, *args, **kwargs):
+        nonlocal deserialized
+        deserialized += 1
+        return orig_validate(raw, *args, **kwargs)
+
+    monkeypatch.setattr(Log, "model_validate_json", counting_validate)
+
+    with db.transaction() as store:
+        assert store.recent_logs() == []
+        assert deserialized == 0
+
+    with db.transaction(True) as store:
+        for i in range(25):
+            store.save(
+                Log(
+                    id=f"log-{i:03d}",
+                    resource_id="task-1",
+                    at=t0 + timedelta(seconds=i),
+                    level="info",
+                    message=f"msg-{i:03d}",
+                    gpu=None,
+                    code=None,
+                )
+            )
+
+    with db.transaction() as store:
+        deserialized = 0
+        with _capture_sql(db.engine) as queries:
+            latest8 = store.recent_logs()
+        assert len(queries) == 1
+        assert [item.id for item in latest8] == [
+            f"log-{i:03d}" for i in range(24, 16, -1)
+        ]
+        assert deserialized == 8
+
+        deserialized = 0
+        with _capture_sql(db.engine) as queries:
+            latest3 = store.recent_logs(3)
+        assert len(queries) == 1
+        assert [item.id for item in latest3] == ["log-024", "log-023", "log-022"]
+        assert deserialized == 3

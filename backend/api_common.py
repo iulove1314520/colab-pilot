@@ -186,14 +186,14 @@ def _query_history_page(
     gpu: Gpu | None,
     status: TaskState | None,
 ) -> dict:
-    matched = [
-        t
-        for t in store.all(Task)
-        if period(t.created_at)
-        and (not gpu or t.policy.priority[0].gpu == gpu)
-        and (not status or t.status == status)
-    ]
-    page_tasks = matched[page.offset : page.offset + page.limit]
+    total, page_tasks = store.tasks_page(
+        limit=page.limit,
+        offset=page.offset,
+        status=status,
+        gpu=gpu,
+        start=period.start,
+        end=period.end,
+    )
     session_ids = [t.session_id for t in page_tasks if t.session_id]
     sessions = store.get_many(Session, session_ids)
     at = now()
@@ -216,7 +216,7 @@ def _query_history_page(
                 ),
             )
         )
-    return {"total": len(matched), "items": items}
+    return {"total": total, "items": items}
 
 
 def _mount_task_readonly(api, db):
@@ -232,9 +232,10 @@ def _mount_task_readonly(api, db):
     @api.get("/scheduler/tasks")
     def tasks(page: Pagination, status: TaskState | None = None):
         with db.transaction() as store:
-            return page(
-                [t for t in store.all(Task) if not status or t.status == status]
+            total, items = store.tasks_page(
+                limit=page.limit, offset=page.offset, status=status
             )
+            return {"total": total, "items": items}
 
     @api.get("/scheduler/tasks/{id}")
     def task(id: str):

@@ -8,6 +8,7 @@ from sqlalchemy import event
 from contract import paths
 from main import create_app
 from models import Candidate, Gpu, Metrics, Policy, Rate, Session, Task
+from storage import Store
 from test_contract import check
 from web_auth import PUBLIC_AUTH_PATHS
 
@@ -304,3 +305,94 @@ def test_history_missing_session_returns_404_only_when_on_requested_page(tmp_pat
         missing_res = client.get("/api/v1/history?limit=2&offset=4")
         assert missing_res.status_code == 404
         assert missing_res.json()["code"] == "not_found"
+
+
+def test_history_and_scheduler_tasks_500_row_bounded_deserialization(
+    tmp_path, monkeypatch
+):
+    token = "a" * 32
+    app = create_app(token, mode="mock", data_dir=tmp_path / "mock", run_worker=False)
+    base = datetime(2026, 12, 20, 0, 0, 0, tzinfo=UTC)
+
+    with app.state.db.transaction(True) as store:
+        for i in range(500):
+            gpu = Gpu.G4 if i % 2 == 0 else Gpu.T4
+            status = "failed" if i % 10 == 0 else "succeeded"
+            session_id = None if status == "failed" else f"s-{i:03d}"
+            _seed_history_entry(
+                store,
+                i,
+                gpu=gpu,
+                status=status,
+                created_at=base + timedelta(minutes=i),
+                session_id=session_id,
+            )
+
+    orig_all = Store.all
+
+    def guarded_all(self, model):
+        if model is Task:
+            raise AssertionError("store.all(Task) must not be called")
+        return orig_all(self, model)
+
+    orig_validate = Task.model_validate_json
+    task_deserializations = 0
+
+    def counting_validate(raw, *args, **kwargs):
+        nonlocal task_deserializations
+        task_deserializations += 1
+        return orig_validate(raw, *args, **kwargs)
+
+    monkeypatch.setattr(Store, "all", guarded_all)
+    monkeypatch.setattr(Task, "model_validate_json", counting_validate)
+
+    with TestClient(app, headers={"Authorization": "Bearer " + token}) as client:
+        task_deserializations = 0
+        with _capture_non_tx_queries(app.state.db.engine) as queries:
+            res = client.get("/api/v1/history?limit=20")
+        assert res.status_code == 200
+        assert len(queries) <= 2
+        assert task_deserializations <= 20
+        body = res.json()
+        assert body["total"] == 500
+        assert [item["task"]["id"] for item in body["items"]] == [
+            f"t-{i:03d}" for i in range(499, 479, -1)
+        ]
+
+        task_deserializations = 0
+        with _capture_non_tx_queries(app.state.db.engine) as queries:
+            res = client.get("/api/v1/history?limit=20&offset=600")
+        assert res.status_code == 200
+        assert len(queries) == 1
+        assert task_deserializations == 0
+        assert res.json() == {"total": 500, "items": []}
+
+        task_deserializations = 0
+        with _capture_non_tx_queries(app.state.db.engine) as queries:
+            res = client.get("/api/v1/scheduler/tasks?limit=20")
+        assert res.status_code == 200
+        assert len(queries) == 1
+        assert task_deserializations <= 20
+        tasks_body = res.json()
+        assert tasks_body["total"] == 500
+        assert [item["id"] for item in tasks_body["items"]] == [
+            f"t-{i:03d}" for i in range(499, 479, -1)
+        ]
+
+        task_deserializations = 0
+        with _capture_non_tx_queries(app.state.db.engine) as queries:
+            res = client.get("/api/v1/scheduler/tasks?status=failed&limit=10&offset=5")
+        assert res.status_code == 200
+        assert len(queries) == 1
+        assert task_deserializations <= 10
+        failed_ids = [f"t-{i:03d}" for i in range(490, -1, -10)]
+        assert res.json()["total"] == 50
+        assert [item["id"] for item in res.json()["items"]] == failed_ids[5:15]
+
+        task_deserializations = 0
+        with _capture_non_tx_queries(app.state.db.engine) as queries:
+            res = client.get("/api/v1/scheduler/tasks?limit=20&offset=600")
+        assert res.status_code == 200
+        assert len(queries) == 1
+        assert task_deserializations == 0
+        assert res.json() == {"total": 500, "items": []}

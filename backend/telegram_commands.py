@@ -10,7 +10,7 @@ import auto_schedule
 import deployments
 import runtime as rt
 import storage
-from models import Extend, Log, Schedule, Session, Task, Template
+from models import Extend, Schedule, Session, Task, Template
 from runtime_common import adjust_task_wait
 from storage import CommandContext, Problem
 from telegram_daily import format_daily_summary, handle_daily, handle_readonly_daily
@@ -87,7 +87,7 @@ def _mock_query_command(store, action, task, session, current_time):
         return f"{rt.account(store).balance_cu:.3f} CU", None
     if action == "logs":
         text = "\n".join(
-            f"{log.at.isoformat()} {log.message}" for log in store.all(Log)[:8]
+            f"{log.at.isoformat()} {log.message}" for log in store.recent_logs(8)
         )
         return text or "-", None
     return None
