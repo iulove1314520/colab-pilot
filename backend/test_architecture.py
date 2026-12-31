@@ -41,6 +41,7 @@ MODULE_LAYERS: dict[str, str] = {
     "runtime_common": "storage_and_primitives",
     "scheduler": "storage_and_primitives",
     "storage": "storage_and_primitives",
+    "storage_events": "storage_and_primitives",
     "storage_queries": "storage_and_primitives",
     # Layer 2: domain_policies
     "analytics": "domain_policies",
