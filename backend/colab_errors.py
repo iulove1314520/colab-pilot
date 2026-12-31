@@ -1,10 +1,11 @@
-"""Shared HTTP 401 / RefreshError and HTTP 429 error policy for Colab API calls."""
+"""Shared HTTP 401 / RefreshError / OAuth2Error and HTTP 429 error policy for Colab API calls."""
 
 from collections.abc import Callable
 from typing import Literal
 
 from colab_cli import client
 from google.auth.exceptions import RefreshError
+from oauthlib.oauth2 import OAuth2Error
 
 from colab_attempt import retry_seconds
 
@@ -21,13 +22,13 @@ def handle_colab_error(
 ) -> Literal["auth_expired", "rate_limited"] | None:
     """Apply shared auth-expiry alerting and rate-limit deferral for Colab errors.
 
-    Returns ``"auth_expired"`` if a ``RefreshError`` or HTTP 401 was handled,
-    ``"rate_limited"`` if an HTTP 429 was handled, or ``None`` otherwise.
+    Returns ``"auth_expired"`` if a ``RefreshError``, ``OAuth2Error``, or HTTP 401
+    was handled, ``"rate_limited"`` if an HTTP 429 was handled, or ``None`` otherwise.
     """
     response = exc.response if isinstance(exc, client.ColabRequestError) else None
     status = response.status_code if response is not None else None
 
-    if isinstance(exc, RefreshError) or status == 401:
+    if isinstance(exc, (RefreshError, OAuth2Error)) or status == 401:
         alert(account_id, "account.auth_expired", True)
         return "auth_expired"
 

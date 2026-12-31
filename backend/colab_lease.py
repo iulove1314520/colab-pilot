@@ -3,7 +3,6 @@
 import asyncio
 import threading
 from dataclasses import dataclass, field
-from datetime import timedelta
 
 from colab_cli import client
 from google.auth.exceptions import RefreshError, TransportError
@@ -16,7 +15,7 @@ from colab_errors import handle_colab_error
 from colab_transport import OwnedEndpoint, TransportClient
 from colab_watchdog import ColabWatchdogProbe
 from models import Session
-from runtime_common import add_seconds, unavailable_rate
+from runtime_common import add_seconds, unavailable_rate, warn_if_stopping
 from storage import Problem
 
 
@@ -345,10 +344,8 @@ class ColabLeaseManager:
             ):
                 probe_task_id = owned.task_id
             store.save(current, True)
-            deadline = min(current.stop_at, current.claim_by or current.stop_at)
-            if not should_release and deadline <= at + timedelta(minutes=5):
-                if store.record_warning(current.id, deadline):
-                    store.emit("session.stopping", current.id)
+            if not should_release:
+                warn_if_stopping(store, current, at)
         if should_release:
             await asyncio.to_thread(self.release_owned, session.id)
             return

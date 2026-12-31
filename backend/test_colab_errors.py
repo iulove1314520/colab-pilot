@@ -6,6 +6,7 @@ import pytest
 import requests
 from colab_cli import client
 from google.auth.exceptions import RefreshError
+from oauthlib.oauth2 import OAuth2Error
 
 from colab_errors import DEFAULT_RATE_LIMIT_SECONDS, handle_colab_error
 
@@ -69,6 +70,23 @@ def test_refresh_error_emits_auth_expired_alert():
 
     assert outcome == "auth_expired"
     assert alerts == [("acct-2", "account.auth_expired", True)]
+    assert db.store.deferred == []
+    assert db.write_flags == []
+
+
+def test_oauth2_error_emits_auth_expired_alert():
+    alerts: list[tuple[str, str, bool]] = []
+    db = FakeDB()
+
+    outcome = handle_colab_error(
+        OAuth2Error("invalid_grant"),
+        account_id="acct-2b",
+        alert=lambda acc, event, active: alerts.append((acc, event, active)),
+        db=db,
+    )
+
+    assert outcome == "auth_expired"
+    assert alerts == [("acct-2b", "account.auth_expired", True)]
     assert db.store.deferred == []
     assert db.write_flags == []
 

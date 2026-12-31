@@ -1,8 +1,6 @@
 """Local simulation only. No credentials, subprocesses or remote connections."""
 
 import asyncio
-from datetime import timedelta
-from math import ceil
 from uuid import uuid4
 
 import auto_schedule
@@ -10,7 +8,6 @@ import billing
 import deployments
 from models import (
     Account,
-    AttemptRecord,
     Gpu,
     Hardware,
     Metrics,
@@ -23,9 +20,13 @@ from models import (
 from runtime_common import (
     add_seconds,
     attempt_id,
+    control_task,
+    create_task,
     finish_task,
     record_result,
+    reserve_attempt,
     validate_policy,
+    warn_if_stopping,
 )
 from scheduler import Allocation, attempt
 from storage import Problem, now
@@ -107,28 +108,13 @@ def schedule(store, data, *, deadline=None):
     report = preflight(store, data)
     if not report.allowed:
         raise Problem(report.blockers[0])
-    policy = (data.policy or store.settings().policy).model_copy(deep=True)
-    at = now()
-    if deadline is not None:
-        if deadline <= at:
-            raise Problem("timeout")
-        policy.max_wait_seconds = ceil((deadline - at).total_seconds())
-    task = Task(
-        id=uuid4().hex,
-        account_id="mock",
-        policy=policy,
+    return create_task(
+        store,
+        "mock",
+        data.policy,
         template_id=data.template_id,
-        status="queued",
-        created_at=at,
-        deadline=deadline or add_seconds(at, policy.max_wait_seconds),
-        next_attempt_at=at,
-        attempts=0,
-        current_gpu=None,
-        session_id=None,
-        error=None,
-        finished_at=None,
+        deadline=deadline,
     )
-    return store.transition(task, "task.started", True)
 
 
 def control(store, id, action):
@@ -136,23 +122,7 @@ def control(store, id, action):
     if task.status == "reconciling" and action == "cancel":
         # The local simulator has no external resources to orphan.
         return finish_task(store, task, "cancelled")
-    if task.status not in ("queued", "waiting", "paused"):
-        raise Problem()
-    if now() >= task.deadline:
-        return finish_task(store, task, "timed_out", "timeout")
-    if action == "cancel":
-        return finish_task(store, task, "cancelled")
-    if action == "pause" and task.status != "paused":
-        task.status = "paused"
-    elif action == "resume" and task.status == "paused":
-        task.status = (
-            "queued"
-            if not task.next_attempt_at or task.next_attempt_at <= now()
-            else "waiting"
-        )
-    else:
-        raise Problem()
-    return store.transition(task, "task.updated", True)
+    return control_task(store, task, action)
 
 
 def budget_stop(store, session):
@@ -220,10 +190,7 @@ def reserve(db):
                 ):
                     release(store, session)
                     return
-            deadline = min(session.stop_at, session.claim_by or session.stop_at)
-            if deadline <= at + timedelta(minutes=5):
-                if store.record_warning(session.id, deadline):
-                    store.emit("session.stopping", session.id)
+            warn_if_stopping(store, session, at)
             return
         task = store.active(Task)
         if not task:
@@ -318,23 +285,7 @@ def reserve(db):
                 store.emit("account.low_balance", "mock")
             finish_task(store, task, "failed", report.blockers[0])
             return
-        choices = task.policy.priority
-        task.current_gpu = choices[task.attempts % len(choices)].gpu
-        task.attempts += 1
-        task.next_attempt_at = None
-        task.error = None
-        task.status = "requesting"
-        store.save(
-            AttemptRecord(
-                id=attempt_id(task),
-                task_id=task.id,
-                number=task.attempts,
-                gpu=task.current_gpu,
-                status=task.status,
-                started_at=at,
-            )
-        )
-        return store.transition(task, "task.updated", True)
+        return reserve_attempt(store, task, at)
 
 
 def complete(db, task, result):

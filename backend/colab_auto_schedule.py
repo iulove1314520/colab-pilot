@@ -1,15 +1,13 @@
 """Colab auto-schedule window reservation and task triggering."""
 
 import asyncio
-from math import ceil
-from uuid import uuid4
 
 import auto_schedule
 import billing
 import deployments
 import storage
 from models import Session, Task, Template
-from runtime_common import add_seconds, validate_policy
+from runtime_common import add_seconds, create_task, validate_policy
 from storage import Problem
 
 
@@ -211,23 +209,15 @@ class ColabAutoScheduler:
                     consume_window=not transient,
                 )
             else:
-                policy.max_wait_seconds = ceil((window.end - at).total_seconds())
-                task = Task(
-                    id=uuid4().hex,
-                    account_id=account.id,
-                    policy=policy,
+                created = create_task(
+                    store,
+                    account.id,
+                    policy,
                     template_id=sched.template_id,
-                    status="queued",
-                    created_at=at,
                     deadline=window.end,
-                    next_attempt_at=at,
-                    attempts=0,
-                    current_gpu=None,
-                    session_id=None,
-                    error=None,
-                    finished_at=None,
+                    at=at,
+                    message="auto_schedule",
                 )
-                created = store.transition(task, "task.started", True, "auto_schedule")
                 auto_schedule.record_outcome(
                     store,
                     window,

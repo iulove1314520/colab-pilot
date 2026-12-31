@@ -1,8 +1,6 @@
 """Colab task HTTP mutations, tick reservation, dispatch, and attempt completion."""
 
 import asyncio
-from math import ceil
-from uuid import uuid4
 
 from colab_cli import client
 
@@ -21,15 +19,18 @@ from colab_transport import (
     PendingHardware,
     ReconcileHint,
     TransportClient,
-    empty_metrics,
 )
-from models import AttemptRecord, ErrorCode, Session, Task, Template
+from models import ErrorCode, Session, Task, Template
 from runtime_common import (
     SILENT_LOGGER,
     add_seconds,
     attempt_id,
+    control_task,
+    create_task,
+    empty_metrics,
     finish_task,
     record_result,
+    reserve_attempt,
     session_id_for,
     unavailable_rate,
     validate_policy,
@@ -91,20 +92,13 @@ class ColabAllocator:
             store.check_throttle(data.account_id)
             if not report.allowed:
                 raise Problem(report.blockers[0])
-            policy = (data.policy or store.settings().policy).model_copy(deep=True)
-            at = storage.now()
-            if deadline is not None:
-                if deadline <= at:
-                    raise Problem("timeout")
-                policy.max_wait_seconds = ceil((deadline - at).total_seconds())
-            task = Task(
-                id=uuid4().hex, account_id=data.account_id, policy=policy,
-                template_id=data.template_id, status="queued", created_at=at,
-                deadline=deadline or add_seconds(at, policy.max_wait_seconds),
-                next_attempt_at=at, attempts=0, current_gpu=None,
-                session_id=None, error=None, finished_at=None,
+            return create_task(
+                store,
+                data.account_id,
+                data.policy,
+                template_id=data.template_id,
+                deadline=deadline,
             )
-            return store.transition(task, "task.started", True)
 
         return self.db.mutate(ctx, data, create)
 
@@ -118,23 +112,7 @@ class ColabAllocator:
                 # Keep the slot until a delayed assignment is accounted for.
                 store.save(CancelIntent(id=task.id))
                 return task
-            if task.status not in ("queued", "waiting", "paused"):
-                raise Problem()
-            if storage.now() >= task.deadline:
-                return finish_task(store, task, "timed_out", "timeout", clear_cancel_intent=True)
-            if action == "cancel":
-                return finish_task(store, task, "cancelled", clear_cancel_intent=True)
-            if action == "pause" and task.status != "paused":
-                task.status = "paused"
-            elif action == "resume" and task.status == "paused":
-                task.status = (
-                    "queued"
-                    if not task.next_attempt_at or task.next_attempt_at <= storage.now()
-                    else "waiting"
-                )
-            else:
-                raise Problem()
-            return store.transition(task, "task.updated", True)
+            return control_task(store, task, action, clear_cancel_intent=True)
 
         return self.db.mutate(ctx, None, change)
 
@@ -242,19 +220,7 @@ class ColabAllocator:
                 except Problem as exc:
                     finish_task(store, current, "failed", exc.code, clear_cancel_intent=True)
                     return
-            choices = current.policy.priority
-            current.current_gpu = choices[current.attempts % len(choices)].gpu
-            current.attempts += 1
-            current.next_attempt_at = None
-            current.error = None
-            current.status = "requesting"
-            store.save(
-                AttemptRecord(
-                    id=attempt_id(current), task_id=current.id, number=current.attempts,
-                    gpu=current.current_gpu, status=current.status, started_at=at,
-                )
-            )
-            reserved = store.transition(current, "task.updated", True)
+            reserved = reserve_attempt(store, current, at)
 
         vault_id, email, raw, creds = await asyncio.to_thread(self._transport.credentials)
         with LiveSession(creds) as http:
