@@ -7,7 +7,7 @@
     "colab_hardware.py": 303,
     "colab_lease.py": 351,
     "contract.py": 395,
-    "google_access.py": 420,
+    "google_access.py": 393,
     "models.py": 408,
     "runtime.py": 369,
     "storage.py": 378,

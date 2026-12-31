@@ -194,7 +194,7 @@ class ColabAutoScheduler:
     async def trigger_auto_schedule(self, window, vault_id):
         if not self.access.allow_allocate:
             return
-        self.access.cache = None
+        self.access.invalidate_cache()
         try:
             account, inventory = await asyncio.to_thread(self.access.read)
         except Problem as exc:

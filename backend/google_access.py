@@ -1,25 +1,15 @@
 """Read-only Colab integration. No assignment, execution or release methods."""
 
-import hashlib
 import json
 import logging
 import threading
-from datetime import timedelta
-from importlib.resources import files
 from pathlib import Path
 from time import monotonic
-from uuid import uuid4
 
-import requests
-from colab_cli import auth, client
 from cryptography.fernet import Fernet, InvalidToken
 from fastapi import APIRouter, Request
-from google.auth.exceptions import RefreshError, TransportError
 from google.auth.transport.requests import AuthorizedSession
 from google.oauth2.credentials import Credentials
-from google_auth_oauthlib.flow import InstalledAppFlow
-from oauthlib.oauth2 import OAuth2Error
-from pydantic import BaseModel, ValidationError
 
 import runtime_common
 import templates
@@ -31,57 +21,25 @@ from api_common import (
     mount_session_queries,
 )
 from colab_errors import handle_colab_error
-from colab_exec import parse_region
 from colab_runtime import ColabRuntime
-from http_security import command_context
-from models import (
-    Account,
-    Ack,
-    Exchange,
-    Gpu,
-    Hardware,
-    OAuth,
-    Rate,
-    Session,
-    Task,
+from google_refresh import (
+    COMPLETE_ERRORS,
+    READ_ERRORS,
+    InflightRead,
+    Vault,
+    build_snapshot,
+    fetch_colab_snapshot,
+    fetch_userinfo,
+    refresh_credentials,
+    remote_session,
+    start_flow,
+    translate,
 )
+from google_refresh import SCOPES as SCOPES
+from http_security import command_context
+from models import Account, Ack, Exchange, Gpu, Hardware, Session, Task
 from storage import CommandContext, Problem, now
 from telemetry import enrich
-
-SCOPES = [
-    s
-    for s in auth.PUBLIC_SCOPES
-    if s == "openid" or s.endswith(("/userinfo.email", "/colaboratory"))
-]
-
-
-class Vault(BaseModel):
-    id: str
-    ciphertext: str
-
-
-def remote_session(account_id, item):
-    identifier = runtime_common.session_id_for(account_id, item.endpoint)
-    gpu = item.accelerator.value
-    return Session(
-        id=identifier,
-        account_id=account_id,
-        task_id=None,
-        ownership="external",
-        status="unknown",
-        gpu=gpu if gpu in Gpu else None,
-        region=parse_region(getattr(item.runtime_proxy_info, "url", None)),
-        metrics=runtime_common.empty_metrics(),
-        rate=runtime_common.unavailable_rate(),
-        estimated_cu=None,
-        started_at=None,
-        uptime_seconds=None,
-        claim_by=None,
-        stop_at=None,
-        ended_at=None,
-        watchdog="unavailable",
-        access="unavailable",
-    )
 
 
 class ReadSession(AuthorizedSession):
@@ -95,21 +53,13 @@ class ReadSession(AuthorizedSession):
         kwargs.update(timeout=15, allow_redirects=False)
         return super().request(method, url, **kwargs)
 
+    @classmethod
+    def ensure_fresh(cls, creds):
+        if cls.request is _BASE_READ_REQUEST:
+            refresh_credentials(creds)
 
-def start_flow():
-    config = json.loads(
-        files("colab_cli").joinpath("oauth_config.json").read_text(encoding="utf8")
-    )
-    flow = InstalledAppFlow.from_client_config(
-        config, SCOPES, autogenerate_code_verifier=True
-    )
-    flow.redirect_uri = auth.REMOTE_REDIRECT_URI
-    url, _ = flow.authorization_url(prompt="consent", token_usage="remote")
-    return flow, OAuth(
-        flow_id=uuid4().hex,
-        authorization_url=url,
-        expires_at=now() + timedelta(minutes=5),
-    )
+
+_BASE_READ_REQUEST = ReadSession.request
 
 
 def exchange(flow, code):
@@ -120,24 +70,6 @@ def exchange(flow, code):
     if not creds.refresh_token:
         raise Problem("auth_expired", 403)
     return creds
-
-
-def translate(exc):
-    if isinstance(exc, (RefreshError, OAuth2Error)):
-        return Problem("auth_expired", 403)
-    if isinstance(exc, client.ColabRequestError):
-        status = exc.response.status_code
-        if status == 401:
-            return Problem("auth_expired", 403)
-        if status == 403:
-            return Problem("permission_denied", 403)
-        if status == 429:
-            problem = Problem("rate_limited", 429)
-            problem.retry_after = exc.response.headers.get("Retry-After", "60")
-            return problem
-    if isinstance(exc, (requests.RequestException, TransportError)):
-        return Problem("network_error", 503)
-    return Problem("provider_unavailable", 503)
 
 
 class GoogleAccess:
@@ -157,8 +89,10 @@ class GoogleAccess:
         self.runtime = ColabRuntime(self)
         self.lock = threading.RLock()
         self.flow = None
-        self.cache = None
+        self._cache = None
         self._proxies: dict[str, tuple[str, str]] = {}
+        self._cache_epoch = 0
+        self._inflight: InflightRead | None = None
 
         self.alerts = set()
         saved = self.vault()
@@ -179,6 +113,29 @@ class GoogleAccess:
         data = json.dumps([creds.to_json(), email]).encode()
         return Vault(id=id, ciphertext=self.cipher.encrypt(data).decode())
 
+    @property
+    def cache(self):
+        with self.lock:
+            return self._cache
+
+    @cache.setter
+    def cache(self, value):
+        if value is None:
+            self.invalidate_cache()
+            return
+        with self.lock:
+            self._cache = value
+
+    def invalidate_cache(self):
+        with self.lock:
+            self._cache = None
+            self._cache_epoch += 1
+            self._inflight = None
+
+    def _epoch_matches(self, epoch: int) -> bool:
+        with self.lock:
+            return self._cache_epoch == epoch
+
     def start(self, ctx: CommandContext):
         with self.lock:
             key = ctx.idempotency_key
@@ -189,59 +146,54 @@ class GoogleAccess:
             self.flow = (key, flow, auth_info)
             return auth_info
 
-    def complete(self, ctx: CommandContext, data):
+    def _claim_flow(self, ctx: CommandContext, data):
         with self.lock:
             if not self.flow or self.flow[2].flow_id != data.flow_id:
-
-                def reject(_):
-                    raise Problem("invalid_request", 422)
-
-                return self.db.mutate(ctx, data, reject)
+                return None, None
             cached = self.db.reserve(ctx, data)
             if cached is not None:
-                return cached
+                return "cached", cached
             _, flow, info = self.flow
             self.flow = None
-            if info.expires_at <= now():
-                raise Problem("auth_expired", 403)
-            try:
-                creds = exchange(flow, data.code)
-                with ReadSession(creds) as session:
-                    result = session.get(
-                        "https://openidconnect.googleapis.com/v1/userinfo"
-                    )
-                    result.raise_for_status()
-                    profile = result.json()
-                    identifier = hashlib.sha256(profile["sub"].encode()).hexdigest()[
-                        :32
-                    ]
-                    email = profile.get("email")
-            except (
-                OAuth2Error,
-                requests.RequestException,
-                RefreshError,
-                TransportError,
-                ValueError,
-                KeyError,
-            ) as e:
-                raise translate(e) from None
+            return "flow", (flow, info)
 
-            def save(s):
-                if any(v.id != identifier for v in s.all(Vault)):
-                    raise Problem()
-                s.save(self.seal(identifier, creds, email))
-                return Account(
-                    id=identifier,
-                    email=None,
-                    status="connected",
-                    balance_cu=None,
-                    rate=runtime_common.unavailable_rate(),
-                    assignment_count=None,
-                    sampled_at=None,
-                )
+    def complete(self, ctx: CommandContext, data):
+        status, payload = self._claim_flow(ctx, data)
+        if status is None:
 
-            self.cache = None
-            return self.db.mutate(ctx, data, save, finalize=True)
+            def reject(_):
+                raise Problem("invalid_request", 422)
+
+            return self.db.mutate(ctx, data, reject)
+        if status == "cached":
+            return payload
+        flow, info = payload
+        if info.expires_at <= now():
+            raise Problem("auth_expired", 403)
+        try:
+            creds = exchange(flow, data.code)
+            identifier, email = fetch_userinfo(creds, ReadSession)
+        except COMPLETE_ERRORS as e:
+            raise translate(e) from None
+
+        sealed = self.seal(identifier, creds, email)
+
+        def save(s):
+            if any(v.id != identifier for v in s.all(Vault)):
+                raise Problem()
+            s.save(sealed)
+            return Account(
+                id=identifier,
+                email=None,
+                status="connected",
+                balance_cu=None,
+                rate=runtime_common.unavailable_rate(),
+                assignment_count=None,
+                sampled_at=None,
+            )
+
+        self.invalidate_cache()
+        return self.db.mutate(ctx, data, save, finalize=True)
 
     def logout(self, ctx: CommandContext, id):
         with self.lock:
@@ -254,84 +206,105 @@ class GoogleAccess:
                 return Ack(id=id, ok=True)
 
             result = self.db.mutate(ctx, None, remove)
-            self.cache = self.flow = None
+            self._cache = self.flow = None
+            self._proxies = {}
+            self._cache_epoch += 1
+            self._inflight = None
             self.alerts.clear()
             return result
 
     def alert(self, identifier, event, active):
-        if not active:
-            self.alerts.discard(event)
-        elif event not in self.alerts:
+        with self.lock:
+            if not active:
+                self.alerts.discard(event)
+                return
+            if event in self.alerts:
+                return
+            self.alerts.add(event)
+        try:
             with self.db.transaction(True) as store:
                 store.emit(event, identifier)
-            self.alerts.add(event)
+        except BaseException:
+            with self.lock:
+                self.alerts.discard(event)
+            raise
 
     def proxy_for(self, session_id):
         with self.lock:
             return self._proxies.get(session_id)
 
-    def read(self):
+    def _publish_snapshot(self, epoch, vault_id, account, sessions, proxies, sealed):
+        with self.db.transaction() as store:
+            reserve = store.settings().reserve_cu
         with self.lock:
-            if self.cache and monotonic() < self.cache[0]:
-                return self.cache[1]
-            vault = self.vault()
-            if not vault:
-                return None, []
-            with self.db.transaction() as store:
-                store.check_throttle(vault.id)
-            try:
-                raw, email = json.loads(self.cipher.decrypt(vault.ciphertext.encode()))
-                creds = Credentials.from_authorized_user_info(json.loads(raw))
-                with ReadSession(creds) as session:
-                    api = client.Client(client.Prod(), session, logger=runtime_common.SILENT_LOGGER)
-                    usage = api.get_consumption_user_info()
-                    raw_assignments = api.list_assignments()
-                    sessions = [remote_session(vault.id, a) for a in raw_assignments]
-                    proxies = {}
-                    for a, s in zip(raw_assignments, sessions, strict=True):
-                        info = getattr(a, "runtime_proxy_info", None)
-                        if info and info.url and info.token:
-                            proxies[s.id] = (info.url, info.token)
-                    self._proxies = proxies
-                at = now()
-                account = Account(
-                    id=vault.id,
-                    email=email,
-                    status="connected",
-                    balance_cu=usage.paid_compute_units_balance,
-                    rate=Rate(
-                        source="provider_reported",
-                        cu_per_hour=usage.consumption_rate_hourly,
-                        observed_at=at,
-                    ),
-                    assignment_count=usage.assignments_count,
-                    sampled_at=at,
-                )
-                if creds.to_json() != raw:
-                    with self.db.transaction(True) as s:
-                        s.save(self.seal(vault.id, creds, email))
-            except (
-                InvalidToken,
-                ValueError,
-                ValidationError,
-                client.ColabRequestError,
-                requests.RequestException,
-                RefreshError,
-                TransportError,
-                AttributeError,
-            ) as exc:
-                problem = translate(exc)
+            if self._cache_epoch != epoch:
+                return
+            self._proxies = proxies
+            self._cache = (monotonic() + 15, (account, sessions))
+        if sealed is not None:
+            with self.db.transaction(True) as store:
+                if store.get(Vault, vault_id, False) is not None:
+                    store.save(sealed)
+        self.alert(vault_id, "account.auth_expired", False)
+        self.alert(vault_id, "account.low_balance", account.balance_cu <= reserve)
+
+    def _refresh_read(self, epoch: int):
+        vault = self.vault()
+        if not vault:
+            return None, []
+        with self.db.transaction() as store:
+            store.check_throttle(vault.id)
+        try:
+            raw, email = json.loads(self.cipher.decrypt(vault.ciphertext.encode()))
+            creds = Credentials.from_authorized_user_info(json.loads(raw))
+            usage, raw_assignments = fetch_colab_snapshot(creds, ReadSession)
+            account, sessions, proxies = build_snapshot(
+                vault.id, email, usage, raw_assignments, remote_session_fn=remote_session
+            )
+            sealed = (
+                self.seal(vault.id, creds, email) if creds.to_json() != raw else None
+            )
+        except READ_ERRORS as exc:
+            problem = translate(exc)
+            if self._epoch_matches(epoch):
                 handle_colab_error(
-                    exc, account_id=vault.id, alert=self.alert, db=self.db,
+                    exc,
+                    account_id=vault.id,
+                    alert=self.alert,
+                    db=self.db,
                     fallback_on_zero_delay=False,
                 )
-                raise problem from None
-            self.alert(vault.id, "account.auth_expired", False)
-            with self.db.transaction() as store:
-                reserve = store.settings().reserve_cu
-            self.alert(vault.id, "account.low_balance", account.balance_cu <= reserve)
-            self.cache = (monotonic() + 15, (account, sessions))
-            return account, sessions
+            raise problem from None
+        self._publish_snapshot(epoch, vault.id, account, sessions, proxies, sealed)
+        return account, sessions
+
+    def read(self):
+        with self.lock:
+            if self._cache and monotonic() < self._cache[0]:
+                return self._cache[1]
+            inflight = self._inflight
+            if inflight is None:
+                inflight = InflightRead(self._cache_epoch)
+                self._inflight = inflight
+                is_leader = True
+            else:
+                is_leader = False
+
+        if not is_leader:
+            return inflight.wait_result()
+
+        try:
+            result = self._refresh_read(inflight.epoch)
+            inflight.result = result
+            return result
+        except BaseException as exc:
+            inflight.error = exc
+            raise
+        finally:
+            with self.lock:
+                if self._inflight is inflight:
+                    self._inflight = None
+            inflight.event.set()
 
 
 def _list_hardware(allow_allocate: bool):

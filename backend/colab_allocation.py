@@ -231,7 +231,7 @@ class ColabAllocator:
                 provider, reserved.policy, reserved.attempts - 1,
                 (reserved.deadline - storage.now()).total_seconds(),
             )
-        self.access.cache = None
+        self.access.invalidate_cache()
         pending = None
         if result.allocation:
             pending = PendingHardware(
