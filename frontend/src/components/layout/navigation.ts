@@ -1,5 +1,4 @@
 import {
-  Activity,
   BarChart3,
   Cpu,
   History,
@@ -44,5 +43,3 @@ export function getPageTitle(pathname: string): string {
   const prefix = NAV_ITEMS.find((n) => n.path !== '/' && pathname.startsWith(n.path))
   return prefix?.label ?? 'Colab Pilot'
 }
-
-export { Activity }

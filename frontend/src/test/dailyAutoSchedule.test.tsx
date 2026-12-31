@@ -105,7 +105,6 @@ describe('Daily Auto-Schedule UI & Analytics heatmap handoff', () => {
     useDraftStore.setState({
       schedulerDraft: DEFAULT_SCHEDULER_DRAFT,
       lastSubmittedScheduler: null,
-      draftUpdatedAt: null,
     })
   })
 

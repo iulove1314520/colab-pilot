@@ -138,7 +138,6 @@ describe('Scheduler finished diagnostics banner, drawer, and advanced policy dis
     useDraftStore.setState({
       schedulerDraft: DEFAULT_SCHEDULER_DRAFT,
       lastSubmittedScheduler: null,
-      draftUpdatedAt: null,
     })
   })
 
