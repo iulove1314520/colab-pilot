@@ -3,9 +3,9 @@
   "max_module_lines": {
     "auto_schedule.py": 365,
     "colab_allocation.py": 328,
-    "colab_exec.py": 417,
+    "colab_exec.py": 384,
     "colab_hardware.py": 303,
-    "colab_lease.py": 357,
+    "colab_lease.py": 351,
     "contract.py": 427,
     "google_access.py": 420,
     "models.py": 408,
@@ -19,9 +19,6 @@
   "max_function_lines": {
     "api_common.py:mount_readonly": 102,
     "app_routes.py:router": 119,
-    "colab_auto_schedule.py:ColabAutoScheduler.trigger_auto_schedule": 160,
-    "colab_exec.py:run_deployment_stages": 82,
-    "colab_lease.py:ColabLeaseManager.poll_session": 113,
     "contract.py:route": 220,
     "google_access.py:router": 84,
     "main.py:create_app": 99,
