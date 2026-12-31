@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/Button'
 import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
 import { Input, Label, SelectField } from '@/components/ui/Input'
 import { NumberInput } from '@/components/ui/NumberInput'
+import { ACCOUNT_STATUS_BADGE, KIND_LABELS } from '@/lib/domainLabels'
 import { cn } from '@/lib/utils'
 import type { SchedulerFormDraft } from '@/stores/draftStore'
 import type { Account, Policy, Preflight, Template } from '@/types/api'
@@ -143,7 +144,7 @@ export function SchedulerPolicyPanel({
   return (
     <Panel className="sticky top-18">
       <PanelHeader
-        title="调度策略参数 (Policy)"
+        title="调度策略参数"
         description="自动保存非敏感草稿；自动停止与费用上限由系统设置统一管控"
         action={
           hasLastSubmitted ? (
@@ -167,7 +168,7 @@ export function SchedulerPolicyPanel({
             ) : (
               accounts.map((a) => (
                 <option key={a.id} value={a.id}>
-                  {a.email ?? a.id} ({a.status})
+                  {a.email ?? a.id}（{ACCOUNT_STATUS_BADGE[a.status].label}）
                 </option>
               ))
             )}
@@ -242,7 +243,7 @@ export function SchedulerPolicyPanel({
             <option value="">不自动部署</option>
             {templates.map((tpl) => (
               <option key={tpl.id} value={tpl.id}>
-                {tpl.name} ({tpl.kind})
+                {tpl.name}（{KIND_LABELS[tpl.kind]}）
               </option>
             ))}
           </SelectField>
@@ -293,7 +294,7 @@ export function SchedulerPolicyPanel({
             onClick={onPreflight}
           >
             <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-            预检调度 (Preflight)
+            预检调度
           </Button>
           <Button
             variant="primary"

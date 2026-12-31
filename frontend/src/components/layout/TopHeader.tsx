@@ -19,6 +19,7 @@ import { realtimeClient } from '@/api/wsClient'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { useAccounts, useHealth, useLogoutSession } from '@/hooks'
+import { HEALTH_PROVIDER_BADGE } from '@/lib/domainLabels'
 import { cn, formatRelativeTime } from '@/lib/utils'
 import { useAuthStore } from '@/stores/authStore'
 import { useUiStore } from '@/stores/uiStore'
@@ -133,14 +134,12 @@ export function TopHeader() {
 
   const ConnIcon = connBadge.icon
 
-  const providerBadge =
-    health?.provider === 'colab'
-      ? { tone: 'active' as const, label: 'Provider: Colab' }
-      : health?.provider === 'mock'
-        ? { tone: 'warn' as const, label: 'Provider: Mock' }
-        : health?.provider === 'disabled'
-          ? { tone: 'danger' as const, label: 'Provider: Disabled' }
-          : null
+  const providerBadge = health?.provider
+    ? {
+        tone: HEALTH_PROVIDER_BADGE[health.provider].tone,
+        label: HEALTH_PROVIDER_BADGE[health.provider].headerLabel,
+      }
+    : null
 
   return (
     <header className="pt-safe sticky top-0 z-30 border-b border-border-subtle bg-bg-surface/95 backdrop-blur-xs">

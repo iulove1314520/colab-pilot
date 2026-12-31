@@ -1,6 +1,6 @@
 import { ShieldCheck } from 'lucide-react'
 import { Badge } from '@/components/ui/Badge'
-import { RATE_SOURCE_LABEL } from '@/lib/domainLabels'
+import { PREFLIGHT_PROVIDER_LABEL, RATE_SOURCE_LABEL } from '@/lib/domainLabels'
 import {
   formatCu,
   formatCuRate,
@@ -20,7 +20,7 @@ export function PreflightResultCard({ result }: PreflightResultCardProps) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 font-semibold text-text-primary">
           <ShieldCheck className="h-3.5 w-3.5 text-accent" />
-          <span>预检结果 ({result.provider})</span>
+          <span>预检结果（{PREFLIGHT_PROVIDER_LABEL[result.provider]}）</span>
         </div>
         <Badge tone={result.allowed ? 'active' : 'danger'}>
           {result.allowed ? '允许提交' : '已阻断'}
@@ -35,7 +35,7 @@ export function PreflightResultCard({ result }: PreflightResultCardProps) {
 
       {result.retry_at ? (
         <div className="rounded border border-status-warn/30 bg-status-warn-bg px-2.5 py-1.5 text-status-warn">
-          限流最早重试时间 (retry_at)：
+          限流最早重试时间：
           <span className="mono-num ml-1">{formatDateTime(result.retry_at)}</span>
         </div>
       ) : null}

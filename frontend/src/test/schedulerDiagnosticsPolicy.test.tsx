@@ -208,7 +208,7 @@ describe('Scheduler finished diagnostics banner, drawer, and advanced policy dis
     })
 
     expect(await within(dialog).findByText('No L4 capacity available, retrying')).toBeInTheDocument()
-    expect(within(dialog).getByText('各次尝试记录 (Attempts · 2)')).toBeInTheDocument()
+    expect(within(dialog).getByText('各次尝试记录（共 2 次）')).toBeInTheDocument()
 
     // Escape closes the drawer cleanly
     await user.keyboard('{Escape}')

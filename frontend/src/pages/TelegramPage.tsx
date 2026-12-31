@@ -22,7 +22,7 @@ const NOTIFICATION_ROWS: Array<{
   { key: 'deployment.failed', label: '应用部署失败', description: '依赖安装、模型下载或启动服务失败' },
   { key: 'account.low_balance', label: '低 CU 余额预警', description: '账号剩余 CU 低于系统保留阈值' },
   { key: 'account.auth_expired', label: 'Google 授权失效', description: 'OAuth 令牌失效，需要重新授权登录' },
-  { key: 'session.stopping', label: '实例即将停止', description: '触发自动停止或收到停止指令进入 releasing' },
+  { key: 'session.stopping', label: '实例即将停止', description: '触发自动停止或收到停止指令，实例正在释放' },
   { key: 'session.disconnected', label: '实例连接断开', description: '运行中心跳中断或远端连接丢失' },
   { key: 'session.released', label: '实例已释放', description: '远端运行时已确认彻底释放并停止计费' },
 ]
@@ -121,7 +121,7 @@ export function TelegramPage() {
             <div>
               <div className="text-xs font-medium text-text-primary">启用 Telegram 通知主开关</div>
               <div className="mt-0.5 text-[11px] text-text-tertiary">
-                关闭后将暂停事件推送；仅在用户主动点击「发送测试消息」时才会调用 POST /api/v1/telegram/test（Mock 模式下若后端已配置真实通道也可能真实发送）
+                关闭后将暂停事件推送；仅在主动点击「发送测试消息」时才会向已配置通道发送测试通知（模拟模式下若后端已配置真实通道也可能真实发送）
               </div>
             </div>
             <Switch
@@ -153,16 +153,12 @@ export function TelegramPage() {
             return (
               <div
                 key={row.key}
+                data-event-key={row.key}
                 className="flex items-center justify-between gap-4 px-4 py-3"
               >
                 <div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-medium text-text-primary">
-                      {row.label}
-                    </span>
-                    <span className="mono-num text-[10px] text-text-tertiary">
-                      {row.key}
-                    </span>
+                  <div className="text-xs font-medium text-text-primary">
+                    {row.label}
                   </div>
                   <div className="mt-0.5 text-[11px] text-text-tertiary">
                     {row.description}

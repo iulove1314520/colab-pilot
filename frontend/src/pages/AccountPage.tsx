@@ -22,6 +22,7 @@ import {
   useLogoutAccount,
   useStartGoogleOAuth,
 } from '@/hooks'
+import { ACCOUNT_STATUS_BADGE, RATE_SOURCE_LABEL } from '@/lib/domainLabels'
 import { formatCuRate, formatDateTime, formatNumber, formatRelativeTime } from '@/lib/utils'
 import type { Account, OAuthStartResponse } from '@/types/api'
 
@@ -118,21 +119,8 @@ export function AccountPage() {
                 title={
                   <div className="flex flex-wrap items-center gap-2">
                     <span>{acc.email ?? acc.id}</span>
-                    <Badge
-                      tone={
-                        acc.status === 'connected'
-                          ? 'active'
-                          : acc.status === 'expired'
-                            ? 'danger'
-                            : 'warn'
-                      }
-                      dot
-                    >
-                      {acc.status === 'connected'
-                        ? '授权有效'
-                        : acc.status === 'expired'
-                          ? '授权已失效'
-                          : '状态不可用'}
+                    <Badge tone={ACCOUNT_STATUS_BADGE[acc.status].tone} dot>
+                      {ACCOUNT_STATUS_BADGE[acc.status].label}
                     </Badge>
                   </div>
                 }
@@ -186,7 +174,7 @@ export function AccountPage() {
                         : '不可用'}
                     </div>
                     <div className="mt-0.5 text-[11px] text-text-tertiary">
-                      来源：{acc.rate.source}
+                      来源：{RATE_SOURCE_LABEL[acc.rate.source]}
                     </div>
                   </div>
                   <div className="rounded-md border border-border-subtle bg-bg-subtle/40 px-3.5 py-3">
@@ -238,7 +226,7 @@ export function AccountPage() {
               }}
             >
               <div className="flex items-center justify-between rounded-md border border-border-subtle bg-bg-subtle/40 px-3 py-2 text-xs">
-                <span className="mono-num text-text-tertiary">Flow: {oauthFlow.flow_id}</span>
+                <span className="mono-num text-text-tertiary">授权会话：{oauthFlow.flow_id}</span>
                 <Button asChild variant="outline" size="sm">
                   <a
                     href={oauthFlow.authorization_url}
@@ -251,7 +239,7 @@ export function AccountPage() {
                 </Button>
               </div>
               <div>
-                <Label htmlFor="oauth-code">一次性授权码 (Authorization Code)</Label>
+                <Label htmlFor="oauth-code">一次性授权码</Label>
                 <Input
                   id="oauth-code"
                   type="password"

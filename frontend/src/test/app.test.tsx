@@ -113,14 +113,14 @@ describe('Colab Pilot Frontend (Contract v0.2.0)', () => {
     renderAt('/sessions')
 
     // Pilot mock session displays mock source badge
-    expect(await screen.findByText('模拟采样 (mock)')).toBeInTheDocument()
+    expect(await screen.findByText('模拟采样')).toBeInTheDocument()
 
     // Switch to external session with operator_ssh and stale sampled_at (8 mins ago)
     const extRows = screen.getAllByText('sess_ext_02')
     await user.click(extRows[0])
 
     expect(
-      await screen.findByText('手动 SSH 映射 (operator_ssh · 仅展示)'),
+      await screen.findByText('手动 SSH 映射（仅展示）'),
     ).toBeInTheDocument()
     expect(
       await screen.findByText(/以下读数为历史快照（采样时间已超过 60 秒，非实时值）/),
@@ -215,7 +215,7 @@ describe('Colab Pilot Frontend (Contract v0.2.0)', () => {
 
     const serviceText = await screen.findByText('127.0.0.1:8188')
     expect(serviceText.closest('a')).toBeNull()
-    expect(screen.getByText('仅模拟预览 (simulation_only)')).toBeInTheDocument()
+    expect(screen.getByText('仅模拟预览')).toBeInTheDocument()
 
     // Start simulated ComfyUI deployment -> enters running -> explicit cancel with warning
     const deployBtn = screen.getByRole('button', { name: /开始模拟部署/ })
@@ -409,15 +409,15 @@ describe('Colab Pilot Frontend (Contract v0.2.0)', () => {
 
   it('displays mock provider indicators from runtime /system/health instead of build-time flags', async () => {
     renderAt('/settings')
-    expect(await screen.findByText('Provider: Mock')).toBeInTheDocument()
-    expect(await screen.findByText('后端 Mock Provider')).toBeInTheDocument()
+    expect(await screen.findByText('运行模式：模拟')).toBeInTheDocument()
+    expect(await screen.findByText('模拟运行环境')).toBeInTheDocument()
 
     fetchHandle.restore()
     fetchHandle = installApiFetchMock({ provider: 'colab' })
 
     renderAt('/settings')
-    expect(await screen.findByText('Provider: Colab')).toBeInTheDocument()
-    expect(await screen.findByText('真实后端 API')).toBeInTheDocument()
+    expect(await screen.findByText('运行模式：Colab')).toBeInTheDocument()
+    expect(await screen.findByText('真实后端服务')).toBeInTheDocument()
   })
 
   it('forwards query parameters and Idempotency-Key headers through apiRequest', async () => {

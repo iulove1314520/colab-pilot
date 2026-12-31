@@ -58,7 +58,7 @@ export function DeploymentProgressPanel({
       <Panel>
         <PanelHeader
           title="部署分阶段进度与实时日志"
-          description="按 Deployment.stages 返回顺序展示；skipped 不视为已执行，取消部署不会停止运行实例"
+          description="按阶段返回顺序展示；已跳过阶段不视为已执行，取消部署不会停止运行实例"
           action={
             deployment ? (
               <div className="flex items-center gap-2">
@@ -116,7 +116,7 @@ export function DeploymentProgressPanel({
 
               {stages.length === 0 ? (
                 <div className="rounded-md border border-dashed border-border-default px-3.5 py-3 text-xs text-text-tertiary">
-                  历史部署快照未包含分阶段数据（stages 为空），以整体状态「
+                  历史部署快照未包含分阶段数据，以整体状态「
                   {DEPLOY_STATUS_BADGE[deployment.status].label}」为准。
                 </div>
               ) : (
@@ -186,7 +186,7 @@ export function DeploymentProgressPanel({
         open={cancelDialogOpen}
         onOpenChange={setCancelDialogOpen}
         title="取消当前部署任务"
-        description="将调用 POST /api/v1/deployments/{id}/cancel（携带 Idempotency-Key）终止本次部署流程。"
+        description="确认后将终止本次部署流程，已执行的阶段不会自动回滚。"
         warningNote="注意：取消部署后，当前关联的 GPU 运行实例仍保持运行状态且继续计费；如需释放 GPU，请前往「运行实例」页面手动停止实例。"
         confirmLabel="确认取消部署"
         destructive

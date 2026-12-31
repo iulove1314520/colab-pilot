@@ -232,7 +232,7 @@ export function useDeployWorkflow() {
           if (!activeSchema.deployable) {
             throw new Error('该应用类型当前仅支持保存草稿，尚不可部署')
           }
-          if (!selectedSessionId) throw new Error('请先选择运行中的 pilot 实例')
+          if (!selectedSessionId) throw new Error('请先选择运行中的托管实例')
 
           const errs = validateSchemaParams(activeSchema.parameters_schema, formValues)
           if (Object.keys(errs).length > 0) {

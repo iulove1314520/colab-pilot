@@ -18,6 +18,7 @@ import {
   useUpdateSettings,
   useVerifyPasskeyRegister,
 } from '@/hooks'
+import { HEALTH_PROVIDER_BADGE, HEALTH_STATUS_LABEL } from '@/lib/domainLabels'
 import { API_BASE_URL } from '@/lib/env'
 import { formatDateTime, getErrorMessage } from '@/lib/utils'
 import {
@@ -116,11 +117,11 @@ export function SettingsPage() {
     <div className="space-y-4 max-w-4xl">
       <Panel>
         <PanelHeader
-          title="默认调度与成本保护配置 (Settings)"
+          title="默认调度与成本保护配置"
           description={
             health?.provider === 'colab'
               ? 'Colab 模式下保存设置仅修改本地策略与低余额告警阈值，不会启用真实 GPU 分配，外部会话保持只读'
-              : '对应 GET / PUT /api/v1/settings 契约字段'
+              : '设置将同步至后端并应用于后续调度任务与成本保护策略'
           }
           action={
             <Button
@@ -137,7 +138,7 @@ export function SettingsPage() {
         <PanelBody className="space-y-4">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             <div>
-              <Label htmlFor="set-run-mins">默认运行时长 (run_minutes)</Label>
+              <Label htmlFor="set-run-mins">默认运行时长（分钟）</Label>
               <NumberInput
                 id="set-run-mins"
                 className="mono-num"
@@ -149,7 +150,7 @@ export function SettingsPage() {
               />
             </div>
             <div>
-              <Label htmlFor="set-max-cu">单次消费上限 (max_session_cu)</Label>
+              <Label htmlFor="set-max-cu">单次消费上限（CU）</Label>
               <NumberInput
                 id="set-max-cu"
                 className="mono-num"
@@ -160,7 +161,7 @@ export function SettingsPage() {
               />
             </div>
             <div>
-              <Label htmlFor="set-reserve-cu">最低余额保护 (reserve_cu)</Label>
+              <Label htmlFor="set-reserve-cu">最低余额保护（CU）</Label>
               <NumberInput
                 id="set-reserve-cu"
                 className="mono-num"
@@ -171,7 +172,7 @@ export function SettingsPage() {
               />
             </div>
             <div>
-              <Label htmlFor="set-claim-mins">未接管回收时间 (claim_minutes)</Label>
+              <Label htmlFor="set-claim-mins">未接管回收时间（分钟）</Label>
               <NumberInput
                 id="set-claim-mins"
                 className="mono-num"
@@ -183,7 +184,7 @@ export function SettingsPage() {
               />
             </div>
             <div>
-              <Label htmlFor="set-max-sess">最大并发实例 (max_sessions)</Label>
+              <Label htmlFor="set-max-sess">最大并发实例数</Label>
               <NumberInput
                 id="set-max-sess"
                 className="mono-num"
@@ -196,7 +197,7 @@ export function SettingsPage() {
               />
             </div>
             <div>
-              <Label htmlFor="set-max-req">最大并发调度 (max_concurrent_requests)</Label>
+              <Label htmlFor="set-max-req">最大并发调度数</Label>
               <NumberInput
                 id="set-max-req"
                 className="mono-num"
@@ -213,7 +214,7 @@ export function SettingsPage() {
           <div className="flex items-center justify-between rounded-md border border-border-subtle bg-bg-subtle/40 px-3.5 py-2.5">
             <div>
               <div className="text-xs font-medium text-text-primary">
-                部署失败自动释放实例 (release_on_deploy_failure)
+                部署失败自动释放实例
               </div>
               <div className="text-[11px] text-text-tertiary">
                 当自动部署阶段失败时，立即释放 GPU 运行时避免空转计费
@@ -350,31 +351,25 @@ export function SettingsPage() {
               后端健康状态 / 版本
             </span>
             <span className="mono-num font-medium text-text-primary">
-              {health ? `${health.status} · v${health.version}` : '--'}
+              {health ? `${HEALTH_STATUS_LABEL[health.status]} · v${health.version}` : '--'}
             </span>
           </div>
           <div className="flex items-center justify-between rounded-md border border-border-subtle px-3 py-2.5">
-            <span className="text-text-secondary">Provider 模式</span>
+            <span className="text-text-secondary">运行模式</span>
             <Badge
-              tone={
-                health?.provider === 'colab'
-                  ? 'active'
-                  : health?.provider === 'mock'
-                    ? 'warn'
-                    : 'danger'
-              }
+              tone={health ? HEALTH_PROVIDER_BADGE[health.provider].tone : 'neutral'}
             >
-              {health?.provider ?? 'unknown'}
+              {health ? HEALTH_PROVIDER_BADGE[health.provider].label : '未知'}
             </Badge>
           </div>
           <div className="flex items-center justify-between rounded-md border border-border-subtle px-3 py-2.5">
-            <span className="text-text-secondary">API 前缀</span>
+            <span className="text-text-secondary">接口地址前缀</span>
             <span className="mono-num text-text-primary">{API_BASE_URL}</span>
           </div>
           <div className="flex items-center justify-between rounded-md border border-border-subtle px-3 py-2.5">
             <span className="text-text-secondary">后端数据源</span>
             <Badge tone={health?.provider === 'mock' ? 'warn' : 'active'}>
-              {health?.provider === 'mock' ? '后端 Mock Provider' : '真实后端 API'}
+              {health?.provider === 'mock' ? '模拟运行环境' : '真实后端服务'}
             </Badge>
           </div>
         </PanelBody>

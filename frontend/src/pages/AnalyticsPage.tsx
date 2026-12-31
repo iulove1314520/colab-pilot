@@ -415,7 +415,7 @@ export function AnalyticsPage() {
       {/* Daily & Monthly Charts */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Panel>
-          <PanelHeader title="每日 CU 消费趋势 (UTC)" description="group_by=day" />
+          <PanelHeader title="每日 CU 消费趋势 (UTC)" description="按日汇总近期算力消费" />
           <PanelBody>
             <DailyCuChartBody
               buckets={dayBuckets}
@@ -428,7 +428,7 @@ export function AnalyticsPage() {
         </Panel>
 
         <Panel>
-          <PanelHeader title="每月 CU 消费统计 (UTC)" description="group_by=month" />
+          <PanelHeader title="每月 CU 消费统计 (UTC)" description="按月汇总累计算力消费" />
           <PanelBody>
             <MonthlyCuChartBody
               buckets={monthBuckets}
@@ -445,7 +445,7 @@ export function AnalyticsPage() {
       <Panel>
         <PanelHeader
           title="各 GPU 型号消费占比与调度表现"
-          description="group_by=gpu · 未知消费标注为「不可用」"
+          description="按 GPU 型号汇总 · 未知消费标注为「不可用」"
         />
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">

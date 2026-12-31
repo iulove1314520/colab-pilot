@@ -158,7 +158,7 @@ describe('Dashboard context-aware hero, inline GPU lifecycle actions, and mobile
 
     const deployBtn = screen.getByRole('button', { name: /快速部署应用/ })
     expect(deployBtn).toBeDisabled()
-    expect(deployBtn).toHaveAttribute('title', expect.stringContaining('Pilot GPU'))
+    expect(deployBtn).toHaveAttribute('title', expect.stringContaining('托管 GPU'))
   })
 
   it('renders inline Pause/Resume and Cancel task controls with toast feedback and cache invalidation', async () => {
@@ -313,7 +313,7 @@ describe('Dashboard context-aware hero, inline GPU lifecycle actions, and mobile
 
     renderDashboard()
 
-    expect(await screen.findByText('只读 (external)')).toBeInTheDocument()
+    expect(await screen.findByText('只读（外部实例）')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /确认接管/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /延长 60m/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /停止实例/ })).not.toBeInTheDocument()

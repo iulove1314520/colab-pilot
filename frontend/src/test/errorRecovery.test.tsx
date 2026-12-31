@@ -63,7 +63,7 @@ describe('Layered error boundaries and per-panel retry recovery', () => {
 
     await user.click(within(alert).getByRole('button', { name: /重新加载/ }))
 
-    expect(await screen.findByText('默认调度与成本保护配置 (Settings)')).toBeInTheDocument()
+    expect(await screen.findByText('默认调度与成本保护配置')).toBeInTheDocument()
     expect(getSettingsSpy).toHaveBeenCalledTimes(2)
   })
 

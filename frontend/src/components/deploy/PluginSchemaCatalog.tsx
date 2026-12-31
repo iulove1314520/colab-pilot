@@ -1,7 +1,7 @@
 import { KeyRound } from 'lucide-react'
 import { Badge } from '@/components/ui/Badge'
 import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
-import { KIND_LABELS } from '@/lib/domainLabels'
+import { getPluginSourceLabel, KIND_LABELS } from '@/lib/domainLabels'
 import { cn } from '@/lib/utils'
 import type { Kind, PluginSchema } from '@/types/api'
 
@@ -21,8 +21,8 @@ export function PluginSchemaCatalog({
   return (
     <Panel>
       <PanelHeader
-        title="应用类型与插件 Schema"
-        description="按后端 deployable / can_save 标志动态控制；模拟模式下仅作流程验证"
+        title="应用类型与插件目录"
+        description="按后端配置动态控制可部署与保存能力；模拟模式下仅作流程验证"
       />
       <PanelBody className="space-y-2">
         {schemas.map((schema) => {
@@ -44,7 +44,7 @@ export function PluginSchemaCatalog({
                   {KIND_LABELS[schema.kind]}
                 </span>
                 <div className="flex items-center gap-1.5">
-                  <Badge tone="neutral">{schema.source}</Badge>
+                  <Badge tone="neutral">{getPluginSourceLabel(schema.source)}</Badge>
                   {schema.deployable ? (
                     <Badge tone="active">
                       {isMockProvider ? '仅模拟可部署' : '可部署'}

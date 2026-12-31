@@ -16,6 +16,7 @@ import { Input, SelectField } from '@/components/ui/Input'
 import { LogViewer } from '@/components/ui/LogViewer'
 import { EmptyState, ErrorState, PageLoadingSkeleton } from '@/components/ui/StateViews'
 import { useHistory, useSessionLogs, useTaskLogs } from '@/hooks'
+import { getHistoryStatusBadge, HISTORY_FILTER_STATUSES } from '@/lib/domainLabels'
 import {
   downloadFile,
   formatCu,
@@ -135,11 +136,11 @@ export function HistoryPage() {
             }}
           >
             <option value="ALL">全部状态</option>
-            <option value="succeeded">succeeded</option>
-            <option value="timed_out">timed_out</option>
-            <option value="failed">failed</option>
-            <option value="cancelled">cancelled</option>
-            <option value="released">released</option>
+            {HISTORY_FILTER_STATUSES.map((st) => (
+              <option key={st} value={st}>
+                {getHistoryStatusBadge(st).label}
+              </option>
+            ))}
           </SelectField>
           <Input
             type="date"
@@ -165,7 +166,7 @@ export function HistoryPage() {
       <Panel>
         <PanelHeader
           title={`运行历史 (${data.total})`}
-          description="按 limit/offset 分页，按最新时间倒序排列"
+          description="按最新时间倒序分页展示"
           action={
             <Button
               variant="secondary"
@@ -206,7 +207,7 @@ export function HistoryPage() {
                   {data.items.map((item, idx) => {
                     const key = item.session?.id ?? item.task.id ?? `h-${idx}`
                     const gpuVal = item.session?.gpu ?? item.task.current_gpu ?? '--'
-                    const stVal = item.task.status
+                    const statusBadge = getHistoryStatusBadge(item.task.status)
                     const at = item.task.created_at
                     return (
                       <tr key={key} className="hover:bg-bg-subtle/40 transition-colors">
@@ -222,19 +223,7 @@ export function HistoryPage() {
                         </td>
                         <td className="px-4 py-2.5 text-text-secondary">{gpuVal}</td>
                         <td className="px-4 py-2.5">
-                          <Badge
-                            tone={
-                              stVal === 'succeeded'
-                                ? 'active'
-                                : stVal === 'timed_out'
-                                  ? 'warn'
-                                  : stVal === 'failed'
-                                    ? 'danger'
-                                    : 'neutral'
-                            }
-                          >
-                            {stVal}
-                          </Badge>
+                          <Badge tone={statusBadge.tone}>{statusBadge.label}</Badge>
                         </td>
                         <td className="mono-num px-4 py-2.5 text-right text-text-secondary">
                           {formatDurationSeconds(item.wait_seconds)}

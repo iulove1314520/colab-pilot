@@ -249,8 +249,8 @@ describe('SettingsPage and SchedulerPage NumberInput integration', () => {
     const user = userEvent.setup()
     renderWithProviders(<SettingsPage />, ['/settings'])
 
-    const reserveInput = await screen.findByLabelText('最低余额保护 (reserve_cu)')
-    const runMinsInput = screen.getByLabelText('默认运行时长 (run_minutes)')
+    const reserveInput = await screen.findByLabelText('最低余额保护（CU）')
+    const runMinsInput = screen.getByLabelText('默认运行时长（分钟）')
     expect(reserveInput).toHaveValue(50)
 
     // Enter 0 for reserve_cu -> stays 0 on blur
@@ -287,7 +287,7 @@ describe('SettingsPage and SchedulerPage NumberInput integration', () => {
     const user = userEvent.setup()
     renderWithProviders(<SettingsPage />, ['/settings'])
 
-    const reserveInput = await screen.findByLabelText('最低余额保护 (reserve_cu)')
+    const reserveInput = await screen.findByLabelText('最低余额保护（CU）')
     await user.clear(reserveInput)
     await user.type(reserveInput, '0')
     await user.tab()

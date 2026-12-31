@@ -32,7 +32,15 @@ import {
   useSessions,
   useStopSession,
 } from '@/hooks'
-import { RATE_SOURCE_LABEL } from '@/lib/domainLabels'
+import {
+  getMetricsSourceBadge,
+  RATE_SOURCE_LABEL,
+  SESSION_ACCESS_LABEL,
+  SESSION_OWNERSHIP_BADGE,
+  SESSION_OWNERSHIP_LABEL,
+  SESSION_STATE_BADGE,
+  SESSION_WATCHDOG_LABEL,
+} from '@/lib/domainLabels'
 import {
   cn,
   formatCountdown,
@@ -43,25 +51,9 @@ import {
   formatNumber,
   formatRelativeTime,
 } from '@/lib/utils'
-import type { HealthProvider, Metrics, MetricsSource, Session } from '@/types/api'
+import type { Metrics, Session } from '@/types/api'
 
 const METRICS_STALE_SECONDS = 60
-
-function formatMetricsSource(
-  source: MetricsSource | undefined,
-  provider?: HealthProvider,
-): { label: string; tone: 'active' | 'warn' | 'neutral' } {
-  if (source === 'operator_ssh') {
-    return { label: '手动 SSH 映射 (operator_ssh · 仅展示)', tone: 'warn' }
-  }
-  if (source === 'mock') {
-    return { label: '模拟采样 (mock)', tone: 'warn' }
-  }
-  if (!source && provider === 'mock') {
-    return { label: '旧版模拟快照 (legacy mock)', tone: 'warn' }
-  }
-  return { label: '监控来源未知 / 不可用', tone: 'neutral' }
-}
 
 function isMetricsStale(metrics: Metrics | null | undefined, nowMs: number): boolean {
   if (!metrics?.sampled_at) return false
@@ -122,7 +114,7 @@ export function SessionsPage() {
 
   const claimMutation = useClaimSession({
     onSuccess: () => {
-      toast.success('已确认接管实例，claim_by 倒计时已清除')
+      toast.success('已确认接管实例，接管倒计时已清除')
     },
     onError: (err) => toast.error(err instanceof Error ? err.message : '接管失败'),
   })
@@ -137,7 +129,7 @@ export function SessionsPage() {
   const stopMutation = useStopSession({
     onSuccess: () => {
       setStopTarget(null)
-      toast.info('实例已进入 releasing 状态，等待远端确认释放')
+      toast.info('实例正在释放中，等待远端确认释放')
     },
     onError: (err) => toast.error(err instanceof Error ? err.message : '停止实例失败'),
   })
@@ -168,7 +160,7 @@ export function SessionsPage() {
     activeSession.status !== 'unknown'
 
   const liveMetrics = metricsQuery.data ?? activeSession?.metrics ?? null
-  const metricsSourceInfo = formatMetricsSource(liveMetrics?.source, health?.provider)
+  const metricsSourceInfo = getMetricsSourceBadge(liveMetrics?.source, health?.provider)
   const metricsExpired =
     metricsQuery.isError || isMetricsStale(liveMetrics, nowMs)
 
@@ -193,7 +185,7 @@ export function SessionsPage() {
       <Panel>
         <PanelHeader
           title={`运行实例 (${sessions.length})`}
-          description="仅 ownership=pilot 的实例支持接管、延长与停止；external/unknown 实例严格只读"
+          description="仅托管实例支持接管、延长与停止；外部及归属未知实例严格只读"
         />
 
         <div className="hidden overflow-x-auto md:block">
@@ -238,28 +230,16 @@ export function SessionsPage() {
                       </button>
                     </td>
                     <td className="px-4 py-2.5">
-                      <Badge
-                        tone={session.ownership === 'pilot' ? 'active' : 'neutral'}
-                      >
-                        {session.ownership}
+                      <Badge tone={SESSION_OWNERSHIP_BADGE[session.ownership].tone}>
+                        {SESSION_OWNERSHIP_BADGE[session.ownership].label}
                       </Badge>
                     </td>
                     <td className="px-4 py-2.5 text-text-secondary">
                       {session.gpu ?? '未知'}
                     </td>
                     <td className="px-4 py-2.5">
-                      <Badge
-                        tone={
-                          session.status === 'active'
-                            ? 'active'
-                            : session.status === 'unclaimed' ||
-                                session.status === 'releasing'
-                              ? 'warn'
-                              : 'neutral'
-                        }
-                        dot
-                      >
-                        {session.status}
+                      <Badge tone={SESSION_STATE_BADGE[session.status].tone} dot>
+                        {SESSION_STATE_BADGE[session.status].label}
                       </Badge>
                     </td>
                     <td className="mono-num px-4 py-2.5 text-text-tertiary">
@@ -312,8 +292,8 @@ export function SessionsPage() {
                     {session.id}
                   </span>
                   <div className="flex items-center gap-1.5">
-                    <Badge tone={session.ownership === 'pilot' ? 'active' : 'neutral'}>
-                      {session.ownership}
+                    <Badge tone={SESSION_OWNERSHIP_BADGE[session.ownership].tone}>
+                      {SESSION_OWNERSHIP_BADGE[session.ownership].label}
                     </Badge>
                     <Badge tone="neutral">{session.gpu ?? '未知'}</Badge>
                   </div>
@@ -327,7 +307,7 @@ export function SessionsPage() {
                   </span>
                 </div>
                 <div className="mono-num mt-1 flex items-center justify-between text-[11px] text-text-tertiary">
-                  <span>状态：{session.status}</span>
+                  <span>状态：{SESSION_STATE_BADGE[session.status].label}</span>
                   <span className="text-accent">
                     {deadline.seconds !== null
                       ? `${deadline.label} ${formatCountdown(deadline.seconds)}`
@@ -356,12 +336,12 @@ export function SessionsPage() {
                     {!isPilotOwned ? (
                       <Badge tone="warn">
                         <Lock className="h-3 w-3" />
-                        只读 ({activeSession.ownership})
+                        只读（{SESSION_OWNERSHIP_LABEL[activeSession.ownership]}）
                       </Badge>
                     ) : null}
                   </div>
                 }
-                description={`Watchdog: ${activeSession.watchdog} · 费率来源：${RATE_SOURCE_LABEL[activeSession.rate.source]}${liveMetrics?.sampled_at ? ` · 采样时间：${formatDateTime(liveMetrics.sampled_at)} (${formatRelativeTime(liveMetrics.sampled_at)})` : ' · 采样时间：不可用'}`}
+                description={`守护进程：${SESSION_WATCHDOG_LABEL[activeSession.watchdog]} · 费率来源：${RATE_SOURCE_LABEL[activeSession.rate.source]}${liveMetrics?.sampled_at ? ` · 采样时间：${formatDateTime(liveMetrics.sampled_at)} (${formatRelativeTime(liveMetrics.sampled_at)})` : ' · 采样时间：不可用'}`}
                 action={
                   <div className="flex flex-wrap items-center gap-1.5">
                     <Button
@@ -383,7 +363,7 @@ export function SessionsPage() {
                             onClick={() => claimMutation.mutate(activeSession.id)}
                           >
                             <CheckCircle2 className="h-3.5 w-3.5" />
-                            确认接管 (Claim)
+                            确认接管
                           </Button>
                         ) : null}
                         <Button
@@ -506,7 +486,7 @@ export function SessionsPage() {
 
           <div className="space-y-4 xl:col-span-5">
             <Panel>
-              <PanelHeader title="安全访问入口 (Access)" />
+              <PanelHeader title="安全访问入口" />
               <PanelBody className="space-y-3 text-xs">
                 <div className="flex items-center justify-between rounded-md border border-border-subtle px-3 py-2.5">
                   <span className="flex items-center gap-2 text-text-secondary">
@@ -514,14 +494,12 @@ export function SessionsPage() {
                     访问模式
                   </span>
                   <Badge tone={activeSession.access === 'private_tunnel' ? 'active' : 'neutral'}>
-                    {activeSession.access === 'private_tunnel'
-                      ? 'Private Tunnel（私密隧道）'
-                      : '不可用'}
+                    {SESSION_ACCESS_LABEL[activeSession.access]}
                   </Badge>
                 </div>
                 <p className="text-text-tertiary leading-relaxed">
                   {activeSession.access === 'private_tunnel'
-                    ? '本实例仅支持由管理员维护的私密隧道端口转发（Operator-managed forwarding），不暴露公共端口链接。'
+                    ? '本实例仅支持由管理员维护的私密隧道端口转发，不暴露公共端口链接。'
                     : '当前实例未建立私密访问隧道或不属于 Colab Pilot 托管范围。'}
                 </p>
                 {isPilotOwned ? (
@@ -544,7 +522,7 @@ export function SessionsPage() {
           if (!open) setStopTarget(null)
         }}
         title={`停止实例 ${stopTarget?.id ?? ''}`}
-        description="停止操作将进入 releasing 状态，直至后端确认远端 Colab 运行时彻底释放。"
+        description="停止操作将进入释放中状态，直至后端确认远端 Colab 运行时彻底释放。"
         warningNote="警告：实例本地磁盘（/content）中未保存至 Google Drive 或外部存储的临时数据可能永久丢失。"
         confirmLabel="确认停止实例"
         destructive

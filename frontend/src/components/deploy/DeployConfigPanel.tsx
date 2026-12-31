@@ -5,7 +5,7 @@ import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
 import { Input, Label, SelectField } from '@/components/ui/Input'
-import { KIND_LABELS, STAGE_LABELS } from '@/lib/domainLabels'
+import { KIND_LABELS, SESSION_STATE_BADGE, STAGE_LABELS } from '@/lib/domainLabels'
 import type {
   DeploymentPlan,
   PluginSchema,
@@ -54,11 +54,11 @@ function DeployPlanPreview({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 font-semibold text-text-primary">
           <FileCode2 className="h-3.5 w-3.5 text-accent" />
-          <span>部署计划预览 (Plan)</span>
+          <span>部署计划预览</span>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
           {plan.simulation_only ? (
-            <Badge tone="warn">仅模拟预览 (simulation_only)</Badge>
+            <Badge tone="warn">仅模拟预览</Badge>
           ) : null}
           <Badge tone={plan.deployable ? 'active' : 'danger'}>
             {plan.deployable ? '可执行' : '已阻断'}
@@ -76,7 +76,7 @@ function DeployPlanPreview({
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
         <div>
           <div className="text-[10px] text-text-tertiary">
-            预期路径 (required_files · 仅声明，非已检测)
+            预期文件（仅声明，非已检测）
           </div>
           <div className="mono-num mt-1 text-text-secondary break-all">
             {plan.required_files.length > 0 ? plan.required_files.join(', ') : '无'}
@@ -84,7 +84,7 @@ function DeployPlanPreview({
         </div>
         <div>
           <div className="text-[10px] text-text-tertiary">
-            回环服务目标 (services · 仅文本，无公网入口)
+            本地回环服务（仅文本，无公网入口）
           </div>
           <div className="mono-num mt-1 text-text-primary">
             {plan.services.length > 0 ? plan.services.join(', ') : '无'}
@@ -259,25 +259,24 @@ export function DeployConfigPanel({
     <Panel>
       <PanelHeader
         title={`参数配置 · ${KIND_LABELS[activeSchema.kind]}`}
-        description="依据 JSON Schema 2020-12 动态渲染并校验，不含密钥或未知字段"
+        description="按应用参数规范动态渲染并校验，不含密钥或未知字段"
       />
       <PanelBody className="space-y-4">
         {!activeSchema.deployable ? (
           <div className="flex items-start gap-2 rounded-md border border-status-warn/30 bg-status-warn-bg px-3 py-2 text-xs text-status-warn">
             <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
             <span>
-              <strong className="font-mono">{activeSchema.kind}</strong> 当前标记为{' '}
-              <code className="font-mono">deployable=false</code>：仅支持校验并保存为模板草稿，不可执行部署。
+              <strong>{KIND_LABELS[activeSchema.kind]}</strong> 当前暂不支持直接部署：仅支持校验并保存为模板草稿。
             </span>
           </div>
         ) : null}
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
-            <Label htmlFor="dep-session">目标运行实例（仅 pilot 实例）</Label>
+            <Label htmlFor="dep-session">目标运行实例（仅托管实例）</Label>
             {activePilotSessions.length === 0 ? (
               <div className="flex items-center justify-between rounded-md border border-status-warn/30 bg-status-warn-bg px-3 py-2 text-xs text-status-warn">
-                <span>无可用 pilot 实例</span>
+                <span>无可用托管实例</span>
                 <Button asChild variant="outline" size="sm">
                   <Link to="/scheduler">去申请</Link>
                 </Button>
@@ -290,7 +289,7 @@ export function DeployConfigPanel({
               >
                 {activePilotSessions.map((s) => (
                   <option key={s.id} value={s.id}>
-                    {s.id} ({s.gpu ?? '未知'} · {s.status})
+                    {s.id} ({s.gpu ?? '未知'} · {SESSION_STATE_BADGE[s.status].label})
                   </option>
                 ))}
               </SelectField>

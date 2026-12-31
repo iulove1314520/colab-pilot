@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/Button'
 import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
 import { Input, Label, SelectField } from '@/components/ui/Input'
 import { NumberInput } from '@/components/ui/NumberInput'
+import { KIND_LABELS } from '@/lib/domainLabels'
 import { cn } from '@/lib/utils'
 import type { Policy, Template } from '@/types/api'
 import { formatGpuChain } from './dailyScheduleUtils'
@@ -219,7 +220,7 @@ export function DailySchedulePolicyPanel({
   return (
     <Panel className="sticky top-18">
       <PanelHeader
-        title="调度策略参数 (Policy)"
+        title="调度策略参数"
         description="可覆盖每日定时专用策略，或留空以继承系统默认设置"
       />
       <PanelBody className="space-y-4">
@@ -233,7 +234,7 @@ export function DailySchedulePolicyPanel({
             <option value="">不自动部署</option>
             {templates.map((tpl) => (
               <option key={tpl.id} value={tpl.id}>
-                {tpl.name} ({tpl.kind})
+                {tpl.name}（{KIND_LABELS[tpl.kind]}）
               </option>
             ))}
           </SelectField>
@@ -265,8 +266,7 @@ export function DailySchedulePolicyPanel({
             />
           ) : (
             <div className="rounded-lg border border-border-subtle bg-bg-inset/50 px-3 py-2.5 text-xs text-text-tertiary">
-              未覆盖自定义策略（<code className="mono-num text-text-secondary">policy: null</code>
-              ）：触发时将自动继承「系统设置」中的默认 GPU 顺位与退避策略。
+              未覆盖自定义策略：触发时将自动继承「系统设置」中的默认 GPU 顺位与退避策略。
             </div>
           )}
         </div>
@@ -284,7 +284,7 @@ export function DailySchedulePolicyPanel({
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
             <div>
               {submitError.isReadOnly ? (
-                <div className="mb-0.5 font-semibold">后端只读模式限制 (HTTP 501)</div>
+                <div className="mb-0.5 font-semibold">后端只读模式限制</div>
               ) : null}
               <span>{submitError.message}</span>
             </div>
