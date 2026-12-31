@@ -25,7 +25,6 @@ const bundle = await rolldown({
   transform: {
     define: {
       'import.meta.env.PROD': 'true',
-      'import.meta.env.VITE_USE_MOCK': 'false',
       'import.meta.env.VITE_API_BASE_URL': JSON.stringify(base),
       'import.meta.env.VITE_WS_URL': 'undefined',
       'process.env.NODE_ENV': '"production"',

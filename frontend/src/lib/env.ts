@@ -1,13 +1,3 @@
-const rawUseMock = import.meta.env.VITE_USE_MOCK
-
-/**
- * Mock mode is strictly OFF in production builds unless explicitly enabled.
- * In development, controlled via VITE_USE_MOCK=true|false.
- */
-export const IS_MOCK_MODE: boolean = import.meta.env.PROD
-  ? rawUseMock === 'true'
-  : rawUseMock !== 'false'
-
 export const API_BASE_URL: string =
   (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/+$/, '') || '/api/v1'
 

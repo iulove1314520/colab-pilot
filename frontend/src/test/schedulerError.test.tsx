@@ -1,11 +1,12 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from '@/api/endpoints'
 import { ActiveTaskPanel } from '@/components/scheduler/ActiveTaskPanel'
 import { SchedulerPage } from '@/pages/SchedulerPage'
 import type { Task } from '@/types/api'
+import { installApiFetchMock, type ApiFetchMockHandle } from './fixtures/apiFetchMock'
 
 function makeTask(overrides: Partial<Task> = {}): Task {
   return {
@@ -51,6 +52,16 @@ function renderWithQuery(ui: React.ReactElement) {
 }
 
 describe('Scheduler Task.error ErrorCode rendering', () => {
+  let fetchHandle: ApiFetchMockHandle
+
+  beforeEach(() => {
+    fetchHandle = installApiFetchMock()
+  })
+
+  afterEach(() => {
+    fetchHandle.restore()
+  })
+
   it('renders backend ErrorCode string cleanly in ActiveTaskPanel for a failed task', async () => {
     const task = makeTask({ status: 'failed', error: 'quota_exceeded' })
 

@@ -1,6 +1,5 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import { IS_MOCK_MODE } from '@/lib/env'
 import type { AppNotification, ConnectionState } from '@/types/api'
 
 export type ThemeMode = 'dark' | 'light' | 'system'
@@ -40,7 +39,7 @@ export const useUiStore = create<UiState>()(
       theme: 'dark',
       sidebarCollapsed: false,
       mobileDrawerOpen: false,
-      wsState: IS_MOCK_MODE ? 'connected' : 'disconnected',
+      wsState: 'disconnected',
       lastSyncedAt: null,
       notifications: [],
       setTheme: (theme) => {

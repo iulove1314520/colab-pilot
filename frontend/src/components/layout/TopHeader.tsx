@@ -10,7 +10,6 @@ import { Button } from '@/components/ui/Button'
 import { Dialog, DialogContent } from '@/components/ui/Dialog'
 import { Input, Label } from '@/components/ui/Input'
 import { useAccounts, useHealth, useLogoutSession } from '@/hooks'
-import { IS_MOCK_MODE } from '@/lib/env'
 import { cn, formatRelativeTime } from '@/lib/utils'
 import { useAuthStore } from '@/stores/authStore'
 import { useUiStore } from '@/stores/uiStore'
@@ -29,7 +28,6 @@ export function TopHeader() {
   const setMobileDrawerOpen = useUiStore((s) => s.setMobileDrawerOpen)
 
   const operatorToken = useAuthStore((s) => s.operatorToken)
-  const authenticated = useAuthStore((s) => s.authenticated)
   const authModalOpen = useAuthStore((s) => s.authModalOpen)
   const lastAuthError = useAuthStore((s) => s.lastAuthError)
   const setOperatorToken = useAuthStore((s) => s.setOperatorToken)
@@ -97,11 +95,7 @@ export function TopHeader() {
             <h1 className="truncate text-sm font-semibold tracking-[-0.01em] text-text-primary sm:text-[15px]">
               {title}
             </h1>
-            {IS_MOCK_MODE ? (
-              <Badge tone="warn" className="hidden sm:inline-flex">
-                前端 Mock 模式
-              </Badge>
-            ) : providerBadge ? (
+            {providerBadge ? (
               <Badge tone={providerBadge.tone} className="hidden sm:inline-flex">
                 {providerBadge.label}
               </Badge>
@@ -109,20 +103,18 @@ export function TopHeader() {
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2">
-            {/* Operator Bearer Token Trigger (for real backend mode) */}
-            {!IS_MOCK_MODE ? (
-              <Button
-                variant={operatorToken ? 'ghost' : 'outline'}
-                size="sm"
-                onClick={() => setAuthModalOpen(true)}
-                title="设置管理端 Operator Bearer Token（仅保存在内存中）"
-              >
-                <KeyRound className="h-3.5 w-3.5" />
-                <span className="hidden md:inline">
-                  {operatorToken ? '令牌已配置' : '配置令牌'}
-                </span>
-              </Button>
-            ) : null}
+            {/* Operator Bearer Token Trigger */}
+            <Button
+              variant={operatorToken ? 'ghost' : 'outline'}
+              size="sm"
+              onClick={() => setAuthModalOpen(true)}
+              title="设置管理端 Operator Bearer Token（仅保存在内存中）"
+            >
+              <KeyRound className="h-3.5 w-3.5" />
+              <span className="hidden md:inline">
+                {operatorToken ? '令牌已配置' : '配置令牌'}
+              </span>
+            </Button>
 
             {/* Backend / WS status */}
             <Badge tone={connBadge.tone} dot pulse={wsState === 'reconnecting'}>
@@ -214,19 +206,17 @@ export function TopHeader() {
             </button>
 
             {/* Logout button */}
-            {!IS_MOCK_MODE || authenticated ? (
-              <Button
-                variant="ghost"
-                size="sm"
-                loading={loggingOut}
-                onClick={() => void handleLogout()}
-                title="退出登录"
-                aria-label="退出登录"
-              >
-                <LogOut className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">退出登录</span>
-              </Button>
-            ) : null}
+            <Button
+              variant="ghost"
+              size="sm"
+              loading={loggingOut}
+              onClick={() => void handleLogout()}
+              title="退出登录"
+              aria-label="退出登录"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">退出登录</span>
+            </Button>
           </div>
         </div>
       </header>
