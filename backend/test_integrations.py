@@ -358,3 +358,55 @@ def test_operator_samples(tmp_path, monkeypatch):
         assert c.get(url + "/metrics").json()["source"] == "unavailable"
         with pytest.raises(ValueError):
             publish(tmp_path, "../x", metrics)
+
+
+def test_telegram_logs_command_bounds_deserialization(tmp_path, monkeypatch):
+    from datetime import UTC, datetime
+
+    from models import Log
+    from storage import Database, Store
+    from telegram_commands import mock_command
+
+    db = Database(tmp_path / "tg_logs.sqlite")
+    base = datetime(2026, 12, 31, 8, 0, 0, tzinfo=UTC)
+    with db.transaction(True) as store:
+        for i in range(50):
+            store.save(
+                Log(
+                    id=f"tg-log-{i:03d}",
+                    resource_id="task-1",
+                    at=base + timedelta(seconds=i),
+                    level="info",
+                    message=f"event-{i:03d}",
+                    gpu=None,
+                    code=None,
+                )
+            )
+
+    orig_all = Store.all
+
+    def guarded_all(self, model):
+        if model is Log:
+            raise AssertionError("store.all(Log) must not be called")
+        return orig_all(self, model)
+
+    orig_validate = Log.model_validate_json
+    log_deserializations = 0
+
+    def counting_validate(raw, *args, **kwargs):
+        nonlocal log_deserializations
+        log_deserializations += 1
+        return orig_validate(raw, *args, **kwargs)
+
+    monkeypatch.setattr(Store, "all", guarded_all)
+    monkeypatch.setattr(Log, "model_validate_json", counting_validate)
+
+    with db.transaction() as store:
+        text, markup = mock_command(store, "logs", "", None)
+    assert markup is None
+    assert log_deserializations <= 8
+    lines = text.splitlines()
+    assert len(lines) == 8
+    assert [line.split(" ", 1)[1] for line in lines] == [
+        f"event-{i:03d}" for i in range(49, 41, -1)
+    ]
