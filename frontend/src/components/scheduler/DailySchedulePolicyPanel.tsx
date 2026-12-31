@@ -1,20 +1,23 @@
-import * as React from 'react'
-import { AlertTriangle, ChevronRight, RefreshCw, RotateCcw, Save } from 'lucide-react'
+import { AlertTriangle, RefreshCw, RotateCcw, Save } from 'lucide-react'
 import {
-  formatAdvancedPolicySummary,
-  gbToMib,
-  mibToGb,
-  minutesToSeconds,
-  secondsToMinutes,
-} from '@/components/scheduler/schedulerUnits'
+  PolicyAdvancedFieldsSection,
+  PolicyTimingBudgetFields,
+} from '@/components/scheduler/PolicyNumericFields'
 import { Button } from '@/components/ui/Button'
 import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
-import { Input, Label, SelectField } from '@/components/ui/Input'
-import { NumberInput } from '@/components/ui/NumberInput'
+import { Label, SelectField } from '@/components/ui/Input'
 import { KIND_LABELS } from '@/lib/domainLabels'
 import { cn } from '@/lib/utils'
 import type { Policy, Template } from '@/types/api'
 import { formatGpuChain } from './dailyScheduleUtils'
+
+const DAILY_ADVANCED_IDS = {
+  section: 'daily-advanced-policy',
+  minVram: 'daily-min-vram',
+  retryInit: 'daily-retry-init',
+  retryCap: 'daily-retry-cap',
+  retryMult: 'daily-retry-mult',
+} as const
 
 interface DailySchedulePolicyPanelProps {
   useCustomPolicy: boolean
@@ -44,10 +47,6 @@ function CustomPolicyEditor({
   onUpdatePolicy: (patch: Partial<Policy>) => void
   onSyncDraftPolicy: () => void
 }) {
-  const [advancedOpen, setAdvancedOpen] = React.useState(false)
-  const waitMinutes = secondsToMinutes(policy.max_wait_seconds)
-  const globalVramGb = mibToGb(policy.min_vram_mib)
-
   return (
     <div className="space-y-3 rounded-lg border border-border-subtle bg-bg-subtle/40 p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -69,132 +68,22 @@ function CustomPolicyEditor({
         </Button>
       </div>
 
-      <div className="grid grid-cols-2 gap-3">
-        <div>
-          <Label htmlFor="daily-max-wait">最大等待时间 (分钟)</Label>
-          <NumberInput
-            id="daily-max-wait"
-            min={1}
-            step={10}
-            integer
-            className="mono-num"
-            value={waitMinutes}
-            onValueChange={(minutes) =>
-              onUpdatePolicy({ max_wait_seconds: minutesToSeconds(minutes) })
-            }
-          />
-        </div>
-        <div>
-          <Label htmlFor="daily-max-rate">最高费率 (CU/h)</Label>
-          <Input
-            id="daily-max-rate"
-            type="number"
-            min={0}
-            step={0.5}
-            placeholder="不限制 (留空)"
-            className="mono-num"
-            value={policy.max_cu_per_hour ?? ''}
-            onChange={(e) =>
-              onUpdatePolicy({
-                max_cu_per_hour: e.target.value === '' ? null : Number(e.target.value),
-              })
-            }
-          />
-        </div>
-      </div>
+      <PolicyTimingBudgetFields
+        policy={policy}
+        onUpdatePolicy={onUpdatePolicy}
+        maxWaitId="daily-max-wait"
+        maxRateId="daily-max-rate"
+        maxRatePlaceholder="不限制 (留空)"
+      />
 
-      <div>
-        <button
-          type="button"
-          aria-expanded={advancedOpen}
-          aria-controls="daily-advanced-policy"
-          onClick={() => setAdvancedOpen((prev) => !prev)}
-          className="flex w-full cursor-pointer items-center justify-between rounded-md border border-border-default bg-bg-inset/70 px-2.5 py-2 text-left transition-colors hover:bg-bg-subtle"
-        >
-          <div className="min-w-0">
-            <div className="text-xs font-medium text-text-primary">高级策略 (重试退避与显存)</div>
-            <div className="mt-0.5 truncate text-[11px] text-text-tertiary">
-              {formatAdvancedPolicySummary(policy)}
-            </div>
-          </div>
-          <ChevronRight
-            className={cn(
-              'ml-2 h-4 w-4 shrink-0 text-text-tertiary transition-transform',
-              advancedOpen && 'rotate-90',
-            )}
-            aria-hidden="true"
-          />
-        </button>
-
-        {advancedOpen ? (
-          <div
-            id="daily-advanced-policy"
-            className="mt-2 grid grid-cols-2 gap-3 rounded-md border border-border-subtle bg-bg-inset/40 p-2.5"
-          >
-            <div>
-              <Label htmlFor="daily-min-vram">全局最低显存 (GB)</Label>
-              <NumberInput
-                id="daily-min-vram"
-                min={0}
-                step={1}
-                fallback={0}
-                integer
-                zeroAsEmpty
-                placeholder="不限制"
-                className="mono-num"
-                value={globalVramGb}
-                onValueChange={(gb) => onUpdatePolicy({ min_vram_mib: gbToMib(gb) })}
-              />
-            </div>
-            <div>
-              <Label htmlFor="daily-retry-init">初始重试间隔 (秒)</Label>
-              <NumberInput
-                id="daily-retry-init"
-                min={10}
-                integer
-                className="mono-num"
-                value={policy.retry.initial_seconds}
-                onValueChange={(next) =>
-                  onUpdatePolicy({
-                    retry: { ...policy.retry, initial_seconds: next },
-                  })
-                }
-              />
-            </div>
-            <div>
-              <Label htmlFor="daily-retry-cap">最大退避上限 (秒)</Label>
-              <NumberInput
-                id="daily-retry-cap"
-                min={30}
-                integer
-                className="mono-num"
-                value={policy.retry.cap_seconds}
-                onValueChange={(next) =>
-                  onUpdatePolicy({
-                    retry: { ...policy.retry, cap_seconds: next },
-                  })
-                }
-              />
-            </div>
-            <div>
-              <Label htmlFor="daily-retry-mult">退避倍率</Label>
-              <NumberInput
-                id="daily-retry-mult"
-                min={1}
-                max={5}
-                step={0.1}
-                className="mono-num"
-                value={policy.retry.multiplier}
-                onValueChange={(next) =>
-                  onUpdatePolicy({
-                    retry: { ...policy.retry, multiplier: next },
-                  })
-                }
-              />
-            </div>
-          </div>
-        ) : null}
-      </div>
+      <PolicyAdvancedFieldsSection
+        policy={policy}
+        onUpdatePolicy={onUpdatePolicy}
+        ids={DAILY_ADVANCED_IDS}
+        title="高级策略 (重试退避与显存)"
+        minVramPlaceholder="不限制"
+        variant="compact"
+      />
     </div>
   )
 }
