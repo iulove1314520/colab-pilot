@@ -333,6 +333,34 @@ raise RuntimeError("Loopback service port {port} did not become ready in time")
 """
 
 
+def _run_stage(
+    executor: RuntimeExecutor, on_stage, stage_name: StageName, code: str | None, *, timeout: float, marker: str | None = None
+) -> bool:
+    if code is None:
+        on_stage(stage_name, "skipped")
+        return True
+    if not on_stage(stage_name, "running"):
+        return False
+    ok, out = executor.run_python(code, timeout=timeout)
+    if not ok or (marker is not None and marker not in out):
+        on_stage(stage_name, "failed")
+        return False
+    on_stage(stage_name, "succeeded")
+    return True
+
+
+def _run_service_stages(executor: RuntimeExecutor, config, on_stage) -> bool:
+    svc = launch_plan.service(config)
+    if config.kind == Kind.CLEAN or not svc:
+        on_stage(StageName.START_SERVICE, "skipped")
+        on_stage(StageName.HEALTH_CHECK, "skipped")
+        return True
+    start_code = _start_service_code(config.kind, list(svc.argv), svc.port)
+    if not _run_stage(executor, on_stage, StageName.START_SERVICE, start_code, timeout=60.0):
+        return False
+    return _run_stage(executor, on_stage, StageName.HEALTH_CHECK, _health_check_code(svc.port), timeout=60.0)
+
+
 def run_deployment_stages(executor: RuntimeExecutor, config, on_stage):
     """Execute the 7 deployment stages on a Pilot-owned Colab runtime.
 
@@ -342,76 +370,15 @@ def run_deployment_stages(executor: RuntimeExecutor, config, on_stage):
     plan = launch_plan.preview(config)
     if not plan.deployable:
         raise RuntimeError("Template is not deployable: " + ",".join(plan.blockers))
-
-    # 1. acquire_runtime
-    if not on_stage(StageName.ACQUIRE_RUNTIME, "running"):
+    if not _run_stage(executor, on_stage, StageName.ACQUIRE_RUNTIME, "print('RUNTIME_OK')", timeout=30.0, marker="RUNTIME_OK"):
         return False
-    ok, out = executor.run_python("print('RUNTIME_OK')", timeout=30.0)
-    if not ok or "RUNTIME_OK" not in out:
-        on_stage(StageName.ACQUIRE_RUNTIME, "failed")
+    if not _run_stage(executor, on_stage, StageName.CHECK_HARDWARE, _hardware_code(), timeout=20.0):
         return False
-    on_stage(StageName.ACQUIRE_RUNTIME, "succeeded")
-
-    # 2. check_hardware
-    if not on_stage(StageName.CHECK_HARDWARE, "running"):
+    if not _run_stage(executor, on_stage, StageName.INSTALL_DEPENDENCIES, _install_code(config.kind), timeout=600.0):
         return False
-    ok, _ = executor.run_python(_hardware_code(), timeout=20.0)
-    if not ok:
-        on_stage(StageName.CHECK_HARDWARE, "failed")
+    if not _run_stage(executor, on_stage, StageName.DOWNLOAD_MODEL, _model_check_code(config.kind, plan.required_files), timeout=60.0):
         return False
-    on_stage(StageName.CHECK_HARDWARE, "succeeded")
-
-    # 3. install_dependencies
-    install_snippet = _install_code(config.kind)
-    if install_snippet is None:
-        on_stage(StageName.INSTALL_DEPENDENCIES, "skipped")
-    else:
-        if not on_stage(StageName.INSTALL_DEPENDENCIES, "running"):
-            return False
-        ok, _ = executor.run_python(install_snippet, timeout=600.0)
-        if not ok:
-            on_stage(StageName.INSTALL_DEPENDENCIES, "failed")
-            return False
-        on_stage(StageName.INSTALL_DEPENDENCIES, "succeeded")
-
-    # 4. download_model
-    model_snippet = _model_check_code(config.kind, plan.required_files)
-    if model_snippet is None:
-        on_stage(StageName.DOWNLOAD_MODEL, "skipped")
-    else:
-        if not on_stage(StageName.DOWNLOAD_MODEL, "running"):
-            return False
-        ok, _ = executor.run_python(model_snippet, timeout=60.0)
-        if not ok:
-            on_stage(StageName.DOWNLOAD_MODEL, "failed")
-            return False
-        on_stage(StageName.DOWNLOAD_MODEL, "succeeded")
-
-    # 5 & 6. start_service + health_check
-    svc = launch_plan.service(config)
-    if config.kind == Kind.CLEAN or not svc:
-        on_stage(StageName.START_SERVICE, "skipped")
-        on_stage(StageName.HEALTH_CHECK, "skipped")
-    else:
-        port = svc.port
-        if not on_stage(StageName.START_SERVICE, "running"):
-            return False
-        ok, _ = executor.run_python(
-            _start_service_code(config.kind, list(svc.argv), port), timeout=60.0
-        )
-        if not ok:
-            on_stage(StageName.START_SERVICE, "failed")
-            return False
-        on_stage(StageName.START_SERVICE, "succeeded")
-
-        if not on_stage(StageName.HEALTH_CHECK, "running"):
-            return False
-        ok, _ = executor.run_python(_health_check_code(port), timeout=60.0)
-        if not ok:
-            on_stage(StageName.HEALTH_CHECK, "failed")
-            return False
-        on_stage(StageName.HEALTH_CHECK, "succeeded")
-
-    # 7. complete
+    if not _run_service_stages(executor, config, on_stage):
+        return False
     on_stage(StageName.COMPLETE, "succeeded")
     return True
