@@ -112,3 +112,23 @@ def test_colab_runtime_layering_boundaries():
         assert not forbidden, (
             f"{name}.py must not import sibling domain or upper modules; found: {forbidden}"
         )
+
+
+def test_telegram_module_boundaries():
+    forbidden = {
+        "telegram_format": {
+            "telegram_commands",
+            "telegram_bot",
+            "runtime",
+            "colab_runtime",
+        },
+        "telegram_commands": {"telegram_bot"},
+    }
+    for mod, disallowed in forbidden.items():
+        path = BACKEND_DIR / f"{mod}.py"
+        assert path.exists(), f"backend/{mod}.py must exist"
+        imported = _imported_top_level_modules(path)
+        violations = sorted(imported & disallowed)
+        assert not violations, (
+            f"{mod}.py must not import higher-level modules; found: {violations}"
+        )
