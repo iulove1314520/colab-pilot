@@ -56,7 +56,7 @@ jobs:
             const { owner, repo } = context.repo;
             const repoFullName = `${owner}/${repo}`;
             const hasAppToken = process.env.HAS_APP_TOKEN === 'true';
-            const requiredChecks = ['Backend', 'Frontend'];
+            const requiredChecks = ['Backend', 'Frontend', 'Deploy'];
             const allowedNonRequiredConclusions = new Set(['success', 'neutral', 'skipped']);
             const maxMergeableRetries = 3;
             const mergeableRetryDelayMs = 5000;

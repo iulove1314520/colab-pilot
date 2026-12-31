@@ -32,6 +32,10 @@ conn.close()
 ' "${DEST}"
 
 # Keep only the newest 7 snapshots
-ls -1t "${BACKUP_DIR}"/"${DB_NAME%.sqlite}"-*.sqlite 2>/dev/null | tail -n +8 | xargs -r rm -f
+find "${BACKUP_DIR}" -maxdepth 1 -type f -name "${DB_NAME%.sqlite}-*.sqlite" -printf '%T@\t%p\0' \
+  | sort -z -rn \
+  | tail -z -n +8 \
+  | cut -z -f2- \
+  | xargs -0 -r rm -f
 
 echo "$(date -u +%FT%TZ) backup ok: ${DEST}"
