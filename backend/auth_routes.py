@@ -67,7 +67,7 @@ def router(auth: WebAuth) -> APIRouter:
         auth.limit_login()
         if not compare_digest(data.token.encode(), auth.secret.encode()):
             raise Problem("unauthorized", 401)
-        _apply_cookie(response, auth.issue_cookie("token"))
+        _apply_cookie(response, auth.issue_cookie())
         return AuthSessionStatus(
             authenticated=True,
             method="cookie",

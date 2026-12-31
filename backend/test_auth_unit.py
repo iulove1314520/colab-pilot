@@ -49,12 +49,24 @@ def test_auth_store_sqlite_sessions_and_passkeys(tmp_path):
         store = AuthStore(db)
         at = now()
         expired = WebSession(id="e" * 32, expires_at=at - timedelta(seconds=5))
-        valid = WebSession(id="v" * 32, expires_at=at + timedelta(hours=1), method="passkey")
+        valid = WebSession(id="v" * 32, expires_at=at + timedelta(hours=1))
 
         store.save_session(expired)
         store.save_session(valid)
         assert store.get_session(expired.id) is None
-        assert store.get_session(valid.id).method == "passkey"
+        assert store.get_session(valid.id) == valid
+
+        # Legacy records containing the removed method field deserialize cleanly.
+        legacy = WebSession.model_validate_json(
+            json.dumps(
+                {
+                    "id": "l" * 32,
+                    "expires_at": (at + timedelta(hours=1)).isoformat(),
+                    "method": "passkey",
+                }
+            )
+        )
+        assert legacy.id == "l" * 32
 
         store.delete_session(valid.id)
         assert store.get_session(valid.id) is None
@@ -104,7 +116,7 @@ def test_web_auth_cookie_signing_verification_and_revocation():
     assert auth.rp_id == "pilot.example.invalid"
     assert auth.secure_cookie is True
 
-    cookie = auth.issue_cookie("token")
+    cookie = auth.issue_cookie()
     assert cookie.name == web_auth.COOKIE_NAME
     assert cookie.max_age == web_auth.SESSION_TTL
     assert cookie.path == "/api/v1"

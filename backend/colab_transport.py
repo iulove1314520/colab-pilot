@@ -33,7 +33,6 @@ class OwnedEndpoint(BaseModel):
     watchdog_started: bool = False
     watchdog_extend: bool = False
     watchdog_retry_at: datetime | None = None
-    proxy_url: str | None = None
     release_retry_at: datetime | None = None
     missing_since: datetime | None = None
     next_probe_at: datetime | None = None

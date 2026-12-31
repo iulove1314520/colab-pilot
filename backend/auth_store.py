@@ -1,7 +1,6 @@
 """Persistence models and storage operations for web sessions and passkeys."""
 
 import threading
-from typing import Literal
 
 from pydantic import AwareDatetime, BaseModel
 
@@ -11,7 +10,6 @@ from storage import Problem, now
 class WebSession(BaseModel):
     id: str
     expires_at: AwareDatetime
-    method: Literal["token", "passkey"] = "token"
 
 
 class PasskeyRecord(BaseModel):

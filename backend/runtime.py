@@ -1,7 +1,6 @@
 """Local simulation only. No credentials, subprocesses or remote connections."""
 
 import asyncio
-from uuid import uuid4
 
 import auto_schedule
 import billing
@@ -28,19 +27,11 @@ from runtime_common import (
     validate_policy,
     warn_if_stopping,
 )
-from scheduler import Allocation, attempt
+from scheduler import attempt
 from storage import Problem, now
 
 VRAM = {"T4": 15000, "L4": 23000, "G4": 95000, "H100": 81000, "A100": 81000}
 HOURLY = 10
-
-
-class MockProvider:
-    async def allocate(self, gpu):
-        return Allocation(uuid4().hex, gpu, VRAM[gpu])
-
-    async def inventory(self):
-        return []
 
 
 def rate(value):

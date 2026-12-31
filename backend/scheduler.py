@@ -93,7 +93,3 @@ async def attempt(
             TaskState.RECONCILING, ErrorCode.HARDWARE_MISMATCH, allocation=allocation
         )
     return Result(TaskState.SUCCEEDED, allocation=allocation)
-
-
-def may_release(account_id: str, endpoint: str, owned: set[tuple[str, str]]) -> bool:
-    return bool(account_id and endpoint and (account_id, endpoint) in owned)
