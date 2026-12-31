@@ -76,6 +76,7 @@ async function parseApiErrorResponse(
   })
 
   const isPublicAuthAttempt =
+    cleanPath === '/auth/session' ||
     cleanPath === '/auth/session/login' ||
     cleanPath === '/auth/passkey/login/verify' ||
     cleanPath === '/auth/passkey/login/options'
@@ -83,7 +84,7 @@ async function parseApiErrorResponse(
   if ((res.status === 401 || code === 'unauthorized') && !isPublicAuthAttempt) {
     useAuthStore
       .getState()
-      .clearOperatorToken('管理端登录状态已失效，请重新登录。')
+      .markSessionExpired('管理端登录状态已失效，请重新登录。')
   }
 
   return new ApiError(message, res.status, code, requestId, retryAfterSeconds)

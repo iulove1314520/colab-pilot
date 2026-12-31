@@ -73,6 +73,47 @@ class RealtimeClient {
   private active = false
   private lastSequence: number | null = null
 
+  constructor() {
+    useAuthStore.subscribe((state, prevState) => {
+      if (state.authStatus === prevState.authStatus) return
+
+      if (state.authStatus === 'session_expired') {
+        this.pauseForReauth()
+        return
+      }
+
+      if (state.authStatus === 'unauthenticated' || state.authStatus === 'backend_unreachable') {
+        if (this.active || this.ws) {
+          this.disconnect()
+        }
+        return
+      }
+
+      if (prevState.authStatus === 'session_expired' && state.authStatus === 'authenticated') {
+        if (this.active) {
+          this.reconnectNow()
+        }
+      }
+    })
+  }
+
+  private isPausedForExpiredSession(): boolean {
+    const { authStatus, authenticated, operatorToken } = useAuthStore.getState()
+    return authStatus === 'session_expired' && !authenticated && !operatorToken
+  }
+
+  private pauseForReauth() {
+    this.clearReconnectTimer()
+    this.clearWatchdogTimer()
+    this.lastFrameAt = null
+    const prev = this.ws
+    this.ws = null
+    if (prev) {
+      prev.close()
+    }
+    useUiStore.getState().setWsNextRetryAt(null)
+  }
+
   connect(queryClient: QueryClient) {
     this.queryClient = queryClient
     if (this.active) return
@@ -82,6 +123,10 @@ class RealtimeClient {
 
   reconnectNow() {
     if (!this.active) return
+    if (this.isPausedForExpiredSession()) {
+      this.pauseForReauth()
+      return
+    }
     this.clearReconnectTimer()
     this.clearWatchdogTimer()
     this.lastFrameAt = null
@@ -180,6 +225,10 @@ class RealtimeClient {
 
   private openSocket() {
     if (!this.active) return
+    if (this.isPausedForExpiredSession()) {
+      this.pauseForReauth()
+      return
+    }
     const { operatorToken, authenticated } = useAuthStore.getState()
     if (!operatorToken && !authenticated) {
       this.clearReconnectTimer()
@@ -253,7 +302,7 @@ class RealtimeClient {
           })
           useAuthStore
             .getState()
-            .clearOperatorToken('实时连接认证已失效 (4401)，请重新登录。')
+            .markSessionExpired('实时连接认证已失效 (4401)，请重新登录。')
           return
         }
         if (ev.code === 4403) {
@@ -291,7 +340,7 @@ class RealtimeClient {
   }
 
   private scheduleReconnect() {
-    if (!this.active) return
+    if (!this.active || this.isPausedForExpiredSession()) return
     this.clearReconnectTimer()
     const base = Math.min(30_000, 1000 * Math.pow(2, this.reconnectAttempt))
     const delayMs = Math.round(base * (0.8 + Math.random() * 0.4))

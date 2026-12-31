@@ -35,6 +35,7 @@ import {
   parseCreationOptionsFromJSON,
   serializeAttestationCredential,
 } from '@/lib/webauthn'
+import { useAuthStore } from '@/stores/authStore'
 import { useUiStore, type ThemeMode } from '@/stores/uiStore'
 import type { Dashboard, Health, PasskeySummary, Policy, Settings } from '@/types/api'
 
@@ -149,6 +150,41 @@ function computeSettingsFormState(
   }
 }
 
+function getPasskeyCapabilityState(
+  passkeySupported: boolean,
+  browserSupportsWebAuthn: boolean,
+): {
+  canRegister: boolean
+  badgeTone: BadgeTone
+  badgeLabel: string
+  notice: string | null
+} {
+  if (!passkeySupported) {
+    return {
+      canRegister: false,
+      badgeTone: 'warn',
+      badgeLabel: '服务端未配置 PILOT_ORIGIN',
+      notice:
+        '服务端尚未配置 PILOT_ORIGIN，无法注册或使用 Passkey。请在服务端环境变量中设置完整的 HTTPS 访问地址（PILOT_ORIGIN）后重启服务。',
+    }
+  }
+  if (!browserSupportsWebAuthn) {
+    return {
+      canRegister: false,
+      badgeTone: 'neutral',
+      badgeLabel: '浏览器环境不支持 WebAuthn',
+      notice:
+        '当前浏览器不支持 WebAuthn 或页面未通过 HTTPS 安全连接访问。请使用受支持的浏览器并通过 HTTPS 打开管理面板后再绑定 Passkey。',
+    }
+  }
+  return {
+    canRegister: true,
+    badgeTone: 'active',
+    badgeLabel: 'Passkey 可用',
+    notice: null,
+  }
+}
+
 function isSettingsConflictError(err: unknown): boolean {
   return err instanceof ApiError && (err.status === 409 || err.code === 'conflict')
 }
@@ -158,6 +194,8 @@ export function SettingsPage() {
   const wsState = useUiStore((s) => s.wsState)
   const theme = useUiStore((s) => s.theme)
   const setTheme = useUiStore((s) => s.setTheme)
+  const passkeySupported = useAuthStore((s) => s.passkeySupported)
+  const passkeyCapability = getPasskeyCapabilityState(passkeySupported, isWebAuthnSupported())
 
   const { data, isLoading, isError, error, refetch } = useSettings()
 
@@ -183,8 +221,8 @@ export function SettingsPage() {
   const verifyRegisterMutation = useVerifyPasskeyRegister()
 
   const handleRegisterPasskey = async () => {
-    if (!isWebAuthnSupported()) {
-      toast.error('当前浏览器或环境不支持 WebAuthn Passkey（需要 HTTPS 安全上下文）')
+    if (!passkeyCapability.canRegister) {
+      toast.error(passkeyCapability.notice ?? '当前环境不支持绑定 Passkey')
       return
     }
     setRegisteringPasskey(true)
@@ -428,18 +466,27 @@ export function SettingsPage() {
           title="安全与 Passkey 管理"
           description="绑定 WebAuthn Passkey（支持 1Password、iCloud 钥匙串、Touch ID / Face ID）实现一键登录"
           action={
-            <Badge tone={isWebAuthnSupported() ? 'active' : 'neutral'}>
-              {isWebAuthnSupported() ? '浏览器支持 WebAuthn' : '当前环境不支持'}
-            </Badge>
+            <Badge tone={passkeyCapability.badgeTone}>{passkeyCapability.badgeLabel}</Badge>
           }
         />
         <PanelBody className="space-y-4">
+          {passkeyCapability.notice ? (
+            <div
+              role="status"
+              className="flex items-start gap-2 rounded-md border border-status-warn/30 bg-status-warn-bg px-3.5 py-2.5 text-xs text-status-warn"
+            >
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>{passkeyCapability.notice}</span>
+            </div>
+          ) : null}
+
           <div className="flex flex-col gap-2.5 sm:flex-row sm:items-end">
             <div className="flex-1">
               <Label htmlFor="passkey-label">Passkey 标签</Label>
               <Input
                 id="passkey-label"
                 maxLength={64}
+                disabled={!passkeyCapability.canRegister}
                 placeholder="例如：1Password Passkey / MacBook Pro"
                 value={passkeyLabel}
                 onChange={(e) => setPasskeyLabel(e.target.value)}
@@ -448,6 +495,7 @@ export function SettingsPage() {
             <Button
               variant="primary"
               size="md"
+              disabled={!passkeyCapability.canRegister || registeringPasskey}
               loading={registeringPasskey}
               onClick={() => void handleRegisterPasskey()}
             >

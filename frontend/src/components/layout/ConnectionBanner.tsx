@@ -40,7 +40,7 @@ export function ConnectionBanner({ onReconnect }: ConnectionBannerProps) {
     if (display.actionKind === 'relogin') {
       useAuthStore
         .getState()
-        .clearOperatorToken('实时连接认证已失效 (4401)，请重新登录。')
+        .markSessionExpired('实时连接认证已失效 (4401)，请重新登录。')
       return
     }
     onReconnect()
