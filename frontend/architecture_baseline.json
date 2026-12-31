@@ -1,0 +1,12 @@
+{
+  "api_to_stores_or_components": [
+    "api/client.ts -> stores/authStore.ts",
+    "api/wsClient.ts -> stores/authStore.ts",
+    "api/wsClient.ts -> stores/uiStore.ts"
+  ],
+  "components_to_api": [
+    "components/auth/LoginGate.tsx -> api/endpoints.ts",
+    "components/layout/AppShell.tsx -> api/wsClient.ts",
+    "components/layout/TopHeader.tsx -> api/wsClient.ts"
+  ]
+}

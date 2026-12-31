@@ -1,0 +1,38 @@
+{
+  "default_max_module_lines": 300,
+  "max_module_lines": {
+    "auto_schedule.py": 365,
+    "colab_allocation.py": 373,
+    "colab_exec.py": 423,
+    "colab_hardware.py": 312,
+    "colab_lease.py": 371,
+    "contract.py": 427,
+    "google_access.py": 423,
+    "models.py": 408,
+    "runtime.py": 436,
+    "storage.py": 380,
+    "telegram_bot.py": 441,
+    "telegram_views.py": 472,
+    "web_auth.py": 315
+  },
+  "default_max_function_lines": 80,
+  "max_function_lines": {
+    "api_common.py:mount_readonly": 108,
+    "app_routes.py:router": 119,
+    "colab_allocation.py:ColabAllocator.complete_attempt": 86,
+    "colab_allocation.py:ColabAllocator.dispatch_task": 90,
+    "colab_attempt.py:SingleAttempt.allocate": 87,
+    "colab_auto_schedule.py:ColabAutoScheduler.trigger_auto_schedule": 168,
+    "colab_exec.py:run_deployment_stages": 88,
+    "colab_hardware.py:ColabHardwareVerifier.reconcile": 97,
+    "colab_hardware.py:ColabHardwareVerifier.verify_hardware": 149,
+    "colab_lease.py:ColabLeaseManager.poll_session": 115,
+    "contract.py:route": 220,
+    "google_access.py:router": 84,
+    "main.py:create_app": 99,
+    "runtime.py:reserve": 136,
+    "telegram_commands.py:process_live_colab": 84,
+    "telegram_daily.py:handle_daily": 100,
+    "templates.py:mount": 153
+  }
+}

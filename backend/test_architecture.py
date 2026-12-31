@@ -1,10 +1,75 @@
 """AST-based architecture invariants for backend modules."""
 
 import ast
+import json
 import sys
 from pathlib import Path
 
 BACKEND_DIR = Path(__file__).resolve().parent
+BASELINE_PATH = BACKEND_DIR / "architecture_baseline.json"
+
+LAYER_ORDER = (
+    "foundation",
+    "storage_and_primitives",
+    "domain_policies",
+    "runtime_orchestration",
+    "app_surfaces",
+)
+LAYER_RANK = {layer: index for index, layer in enumerate(LAYER_ORDER)}
+
+# Every production backend/*.py module must belong to exactly one layer.
+# Imports may only target modules at the same or lower layer (and remain acyclic).
+MODULE_LAYERS: dict[str, str] = {
+    # Layer 0: foundation
+    "auth_schemas": "foundation",
+    "backup": "foundation",
+    "models": "foundation",
+    "plugin_inspect": "foundation",
+    "private_access": "foundation",
+    "runtime_probe": "foundation",
+    "telemetry": "foundation",
+    "watchdog": "foundation",
+    # Layer 1: storage_and_primitives
+    "auth_store": "storage_and_primitives",
+    "colab_attempt": "storage_and_primitives",
+    "colab_exec": "storage_and_primitives",
+    "colab_transport": "storage_and_primitives",
+    "contract": "storage_and_primitives",
+    "launch_plan": "storage_and_primitives",
+    "plugin_schemas": "storage_and_primitives",
+    "runtime_common": "storage_and_primitives",
+    "scheduler": "storage_and_primitives",
+    "storage": "storage_and_primitives",
+    # Layer 2: domain_policies
+    "analytics": "domain_policies",
+    "auto_schedule": "domain_policies",
+    "billing": "domain_policies",
+    "colab_allocation": "domain_policies",
+    "colab_auto_schedule": "domain_policies",
+    "colab_deployments": "domain_policies",
+    "colab_hardware": "domain_policies",
+    "colab_lease": "domain_policies",
+    "colab_watchdog": "domain_policies",
+    "deployments": "domain_policies",
+    "web_auth": "domain_policies",
+    # Layer 3: runtime_orchestration
+    "colab_runtime": "runtime_orchestration",
+    "runtime": "runtime_orchestration",
+    # Layer 4: app_surfaces
+    "api_common": "app_surfaces",
+    "app_routes": "app_surfaces",
+    "auth_routes": "app_surfaces",
+    "google_access": "app_surfaces",
+    "http_security": "app_surfaces",
+    "main": "app_surfaces",
+    "mock_api": "app_surfaces",
+    "stream": "app_surfaces",
+    "telegram_bot": "app_surfaces",
+    "telegram_commands": "app_surfaces",
+    "telegram_daily": "app_surfaces",
+    "telegram_views": "app_surfaces",
+    "templates": "app_surfaces",
+}
 
 
 def _backend_modules() -> dict[str, Path]:
@@ -240,14 +305,9 @@ def test_no_raw_sql_calls_outside_storage():
     for name, path in _backend_modules().items():
         if name == "storage":
             continue
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-        for node in ast.walk(tree):
-            if (
-                isinstance(node, ast.Call)
-                and isinstance(node.func, ast.Attribute)
-                and node.func.attr in {"sql", "_sql"}
-            ):
-                violations.append(f"{path.name}:{node.lineno} calls .{node.func.attr}()")
+        violations.extend(
+            _find_raw_sql_calls_in_source(path.read_text(encoding="utf-8"), path.name)
+        )
     assert not violations, (
         "Raw .sql()/_sql() calls are only allowed inside backend/storage.py; found: "
         + ", ".join(violations)
@@ -320,3 +380,217 @@ def test_storage_and_domain_services_do_not_depend_on_fastapi_or_request():
     for mod in ("telegram_commands", "telegram_bot"):
         src = (BACKEND_DIR / f"{mod}.py").read_text(encoding="utf-8")
         assert "tg_request" not in src, f"{mod}.py must not reference tg_request"
+
+
+def _find_layer_violations(
+    graph: dict[str, set[str]],
+    module_layers: dict[str, str],
+) -> tuple[list[str], list[str], list[str]]:
+    """Validate 100% layer assignment and strictly downward/same-layer imports."""
+    actual = set(graph)
+    configured = set(module_layers)
+    unclassified = sorted(actual - configured)
+    stale = sorted(configured - actual)
+    upward: list[str] = []
+
+    for mod in sorted(actual & configured):
+        src_layer = module_layers[mod]
+        src_rank = LAYER_RANK[src_layer]
+        allowed_layers = ", ".join(LAYER_ORDER[: src_rank + 1])
+        for dep in sorted(graph[mod]):
+            dst_layer = module_layers.get(dep)
+            if dst_layer is None:
+                continue
+            if LAYER_RANK[dst_layer] > src_rank:
+                upward.append(
+                    f"{mod}.py ({src_layer}) imports {dep}.py ({dst_layer}); "
+                    f"allowed target layers: [{allowed_layers}]"
+                )
+    return unclassified, stale, upward
+
+
+def _find_raw_sql_calls_in_source(source: str, filename: str) -> list[str]:
+    tree = ast.parse(source, filename=filename)
+    violations: list[str] = []
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr in {"sql", "_sql"}
+        ):
+            violations.append(f"{filename}:{node.lineno} calls .{node.func.attr}()")
+    return violations
+
+
+def _collect_function_line_counts(source: str, filename: str) -> dict[str, int]:
+    """Return ``{filename:qualname -> line_count}`` for all functions in ``source``."""
+    tree = ast.parse(source, filename=filename)
+    counts: dict[str, int] = {}
+    scope: list[str] = []
+
+    class _Visitor(ast.NodeVisitor):
+        def visit_ClassDef(self, node: ast.ClassDef) -> None:
+            scope.append(node.name)
+            self.generic_visit(node)
+            scope.pop()
+
+        def _visit_fn(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
+            qual = ".".join([*scope, node.name])
+            key = f"{filename}:{qual}"
+            length = (node.end_lineno or node.lineno) - node.lineno + 1
+            counts[key] = max(counts.get(key, 0), length)
+            scope.append(node.name)
+            self.generic_visit(node)
+            scope.pop()
+
+        visit_FunctionDef = _visit_fn
+        visit_AsyncFunctionDef = _visit_fn
+
+    _Visitor().visit(tree)
+    return counts
+
+
+def _check_size_ratchet(
+    actual_counts: dict[str, int],
+    *,
+    default_limit: int,
+    baseline_overrides: dict[str, int],
+    label: str,
+) -> tuple[list[str], list[str]]:
+    """Compare measured counts against a ratcheting baseline.
+
+    Returns ``(growth_violations, tightening_prompts)``.
+    """
+    growth: list[str] = []
+    tighten: list[str] = []
+
+    for key, actual in sorted(actual_counts.items()):
+        limit = baseline_overrides.get(key, default_limit)
+        if actual > limit:
+            growth.append(f"{key} has {actual} lines (limit: {limit})")
+
+    for key, recorded in sorted(baseline_overrides.items()):
+        actual = actual_counts.get(key)
+        if actual is None:
+            tighten.append(
+                f"Stale {label} baseline entry '{key}' (recorded {recorded}) no longer exists; "
+                "remove it from backend/architecture_baseline.json."
+            )
+        elif actual <= default_limit:
+            tighten.append(
+                f"{label} '{key}' is now {actual} lines (<= default {default_limit}); "
+                "remove it from backend/architecture_baseline.json."
+            )
+        elif actual < recorded:
+            tighten.append(
+                f"{label} '{key}' shrank to {actual} lines (baseline: {recorded}); "
+                "tighten backend/architecture_baseline.json to lock in the improvement."
+            )
+    return growth, tighten
+
+
+def test_all_backend_modules_assigned_to_layers_and_respect_direction():
+    modules = _backend_modules()
+    graph = {
+        name: (_imported_top_level_modules(path) & set(modules)) - {name}
+        for name, path in modules.items()
+    }
+    unclassified, stale, upward = _find_layer_violations(graph, MODULE_LAYERS)
+    assert not unclassified, (
+        "New backend production module(s) missing MODULE_LAYERS entry in test_architecture.py: "
+        f"{unclassified}"
+    )
+    assert not stale, (
+        f"Stale MODULE_LAYERS entry(ies) for removed backend module(s): {stale}"
+    )
+    assert not upward, "Upward layer imports detected:\n  - " + "\n  - ".join(upward)
+
+
+def test_backend_module_and_function_size_ratchets():
+    assert BASELINE_PATH.exists(), "backend/architecture_baseline.json must exist"
+    baseline = json.loads(BASELINE_PATH.read_text(encoding="utf-8"))
+
+    module_counts: dict[str, int] = {}
+    function_counts: dict[str, int] = {}
+    for path in _backend_modules().values():
+        source = path.read_text(encoding="utf-8")
+        module_counts[path.name] = len(source.splitlines())
+        function_counts.update(_collect_function_line_counts(source, path.name))
+
+    mod_growth, mod_tighten = _check_size_ratchet(
+        module_counts,
+        default_limit=baseline["default_max_module_lines"],
+        baseline_overrides=baseline["max_module_lines"],
+        label="module",
+    )
+    assert not mod_growth, "Backend module size limit exceeded:\n  - " + "\n  - ".join(
+        mod_growth
+    )
+    assert not mod_tighten, (
+        "Backend module baseline can be tightened:\n  - " + "\n  - ".join(mod_tighten)
+    )
+
+    fn_growth, fn_tighten = _check_size_ratchet(
+        function_counts,
+        default_limit=baseline["default_max_function_lines"],
+        baseline_overrides=baseline["max_function_lines"],
+        label="function",
+    )
+    assert not fn_growth, "Backend function size limit exceeded:\n  - " + "\n  - ".join(
+        fn_growth
+    )
+    assert not fn_tighten, (
+        "Backend function baseline can be tightened:\n  - " + "\n  - ".join(fn_tighten)
+    )
+
+
+def test_synthetic_negative_layer_guardrails():
+    layers = {
+        "models": "foundation",
+        "storage": "storage_and_primitives",
+        "billing": "domain_policies",
+    }
+    graph = {
+        "models": {"billing"},
+        "storage": set(),
+        "billing": set(),
+        "new_unclassified": set(),
+    }
+    unclassified, stale, upward = _find_layer_violations(graph, layers)
+    assert unclassified == ["new_unclassified"]
+    assert stale == []
+    assert len(upward) == 1
+    assert "models.py (foundation) imports billing.py (domain_policies)" in upward[0]
+
+
+def test_synthetic_negative_raw_sql_guardrail():
+    bad_source = "def query(store):\n    return store.sql('SELECT 1')\n"
+    violations = _find_raw_sql_calls_in_source(bad_source, "synthetic_domain.py")
+    assert violations == ["synthetic_domain.py:2 calls .sql()"]
+
+    bad_private = "def query(store):\n    return store._sql('SELECT 1')\n"
+    private_violations = _find_raw_sql_calls_in_source(bad_private, "synthetic_domain.py")
+    assert private_violations == ["synthetic_domain.py:2 calls ._sql()"]
+
+
+def test_synthetic_negative_size_ratchet_guardrails():
+    growth, tighten = _check_size_ratchet(
+        {"bloated.py": 350, "over_baseline.py": 420, "shrunk.py": 340, "fixed.py": 250},
+        default_limit=300,
+        baseline_overrides={
+            "over_baseline.py": 400,
+            "shrunk.py": 380,
+            "fixed.py": 320,
+            "deleted.py": 310,
+        },
+        label="module",
+    )
+    assert len(growth) == 2
+    assert any("bloated.py has 350 lines (limit: 300)" in msg for msg in growth)
+    assert any("over_baseline.py has 420 lines (limit: 400)" in msg for msg in growth)
+
+    assert len(tighten) == 3
+    assert any("shrunk.py" in msg and "tighten" in msg for msg in tighten)
+    assert any("fixed.py" in msg and "remove it" in msg for msg in tighten)
+    assert any("deleted.py" in msg and "no longer exists" in msg for msg in tighten)
+
