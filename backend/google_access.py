@@ -29,7 +29,7 @@ from api_common import (
     mount_readonly,
     mount_session_queries,
 )
-from colab_attempt import retry_seconds
+from colab_errors import handle_colab_error
 from colab_exec import parse_region
 from colab_runtime import ColabRuntime
 from http_security import command_context
@@ -322,12 +322,10 @@ class GoogleAccess:
                 AttributeError,
             ) as exc:
                 problem = translate(exc)
-                if problem.code == "auth_expired":
-                    self.alert(vault.id, "account.auth_expired", True)
-                if problem.status == 429:
-                    delay = retry_seconds(problem.retry_after)
-                    with self.db.transaction(True) as store:
-                        store.defer(vault.id, delay if delay is not None else 60)
+                handle_colab_error(
+                    exc, account_id=vault.id, alert=self.alert, db=self.db,
+                    fallback_on_zero_delay=False,
+                )
                 raise problem from None
             self.alert(vault.id, "account.auth_expired", False)
             with self.db.transaction() as store:
