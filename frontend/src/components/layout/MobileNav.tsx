@@ -1,3 +1,5 @@
+import * as React from 'react'
+import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { NavLink } from 'react-router-dom'
 import { MoreHorizontal, X } from 'lucide-react'
 import { Badge } from '@/components/ui/Badge'
@@ -52,82 +54,96 @@ export function MobileDrawer() {
   const open = useUiStore((s) => s.mobileDrawerOpen)
   const setOpen = useUiStore((s) => s.setMobileDrawerOpen)
   const { data: health } = useHealth()
-
-  if (!open) return null
+  const previousFocusRef = React.useRef<HTMLElement | null>(null)
 
   return (
-    <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label="导航抽屉">
-      <div
-        className="fixed inset-0 bg-black/65"
-        onClick={() => setOpen(false)}
-        aria-hidden="true"
-      />
-      <div className="pt-safe pb-safe fixed inset-y-0 left-0 flex w-72 max-w-[82vw] flex-col border-r border-border-default bg-bg-surface shadow-xl">
-        <div className="flex h-13 items-center justify-between border-b border-border-subtle px-4">
-          <div className="flex items-center gap-2">
-            <span className="text-sm font-semibold text-text-primary">Colab Pilot</span>
-            {health?.provider === 'mock' ? <Badge tone="warn">Mock</Badge> : null}
+    <DialogPrimitive.Root open={open} onOpenChange={setOpen}>
+      <DialogPrimitive.Portal>
+        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/65 lg:hidden" />
+        <DialogPrimitive.Content
+          aria-describedby={undefined}
+          onOpenAutoFocus={() => {
+            if (document.activeElement instanceof HTMLElement) {
+              previousFocusRef.current = document.activeElement
+            }
+          }}
+          onCloseAutoFocus={(event) => {
+            const target = previousFocusRef.current
+            previousFocusRef.current = null
+            if (target?.isConnected) {
+              event.preventDefault()
+              target.focus()
+            }
+          }}
+          className="pt-safe pb-safe fixed inset-y-0 left-0 z-50 flex w-72 max-w-[82vw] flex-col border-r border-border-default bg-bg-surface shadow-xl focus:outline-none lg:hidden"
+        >
+          <div className="flex h-13 items-center justify-between border-b border-border-subtle px-4">
+            <div className="flex items-center gap-2">
+              <DialogPrimitive.Title className="text-sm font-semibold text-text-primary">
+                Colab Pilot
+              </DialogPrimitive.Title>
+              {health?.provider === 'mock' ? <Badge tone="warn">Mock</Badge> : null}
+            </div>
+            <DialogPrimitive.Close
+              type="button"
+              aria-label="关闭菜单"
+              className="flex h-8 w-8 items-center justify-center rounded-md text-text-tertiary hover:bg-bg-subtle hover:text-text-primary"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </DialogPrimitive.Close>
           </div>
-          <button
-            type="button"
-            onClick={() => setOpen(false)}
-            aria-label="关闭菜单"
-            className="flex h-8 w-8 items-center justify-center rounded-md text-text-tertiary hover:bg-bg-subtle hover:text-text-primary"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
 
-        <nav className="flex-1 overflow-y-auto px-3 py-3">
-          <div className="space-y-0.5">
-            {PRIMARY_NAV.map((item) => {
-              const Icon = item.icon
-              return (
-                <NavLink
-                  key={item.path}
-                  to={item.path}
-                  end={item.path === '/'}
-                  onClick={() => setOpen(false)}
-                  className={({ isActive }) =>
-                    cn(
-                      'flex min-h-[42px] items-center gap-3 rounded-md px-3 text-sm font-medium',
-                      isActive
-                        ? 'bg-accent-muted text-text-primary'
-                        : 'text-text-secondary hover:bg-bg-subtle hover:text-text-primary',
-                    )
-                  }
-                >
-                  <Icon className="h-4 w-4 shrink-0" />
-                  <span>{item.label}</span>
-                </NavLink>
-              )
-            })}
-          </div>
-          <div className="mt-4 space-y-0.5 border-t border-border-subtle pt-3">
-            {BOTTOM_NAV.map((item) => {
-              const Icon = item.icon
-              return (
-                <NavLink
-                  key={item.path}
-                  to={item.path}
-                  onClick={() => setOpen(false)}
-                  className={({ isActive }) =>
-                    cn(
-                      'flex min-h-[42px] items-center gap-3 rounded-md px-3 text-sm font-medium',
-                      isActive
-                        ? 'bg-accent-muted text-text-primary'
-                        : 'text-text-secondary hover:bg-bg-subtle hover:text-text-primary',
-                    )
-                  }
-                >
-                  <Icon className="h-4 w-4 shrink-0" />
-                  <span>{item.label}</span>
-                </NavLink>
-              )
-            })}
-          </div>
-        </nav>
-      </div>
-    </div>
+          <nav aria-label="移动端导航" className="flex-1 overflow-y-auto px-3 py-3">
+            <div className="space-y-0.5">
+              {PRIMARY_NAV.map((item) => {
+                const Icon = item.icon
+                return (
+                  <NavLink
+                    key={item.path}
+                    to={item.path}
+                    end={item.path === '/'}
+                    onClick={() => setOpen(false)}
+                    className={({ isActive }) =>
+                      cn(
+                        'flex min-h-[42px] items-center gap-3 rounded-md px-3 text-sm font-medium',
+                        isActive
+                          ? 'bg-accent-muted text-text-primary'
+                          : 'text-text-secondary hover:bg-bg-subtle hover:text-text-primary',
+                      )
+                    }
+                  >
+                    <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>{item.label}</span>
+                  </NavLink>
+                )
+              })}
+            </div>
+            <div className="mt-4 space-y-0.5 border-t border-border-subtle pt-3">
+              {BOTTOM_NAV.map((item) => {
+                const Icon = item.icon
+                return (
+                  <NavLink
+                    key={item.path}
+                    to={item.path}
+                    onClick={() => setOpen(false)}
+                    className={({ isActive }) =>
+                      cn(
+                        'flex min-h-[42px] items-center gap-3 rounded-md px-3 text-sm font-medium',
+                        isActive
+                          ? 'bg-accent-muted text-text-primary'
+                          : 'text-text-secondary hover:bg-bg-subtle hover:text-text-primary',
+                      )
+                    }
+                  >
+                    <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>{item.label}</span>
+                  </NavLink>
+                )
+              })}
+            </div>
+          </nav>
+        </DialogPrimitive.Content>
+      </DialogPrimitive.Portal>
+    </DialogPrimitive.Root>
   )
 }

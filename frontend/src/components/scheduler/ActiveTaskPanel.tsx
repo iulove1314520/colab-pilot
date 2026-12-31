@@ -189,10 +189,11 @@ export function ActiveTaskPanel({
                   <Button
                     variant="ghost"
                     size="sm"
+                    aria-label="上一页"
                     disabled={attemptsPageIdx === 0}
                     onClick={() => setAttemptsPageIdx((p) => Math.max(0, p - 1))}
                   >
-                    <ChevronLeft className="h-3.5 w-3.5" />
+                    <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
                   </Button>
                   <span className="mono-num text-[11px] text-text-tertiary">
                     {attemptsPageIdx + 1} /{' '}
@@ -201,12 +202,13 @@ export function ActiveTaskPanel({
                   <Button
                     variant="ghost"
                     size="sm"
+                    aria-label="下一页"
                     disabled={
                       (attemptsPageIdx + 1) * ATTEMPTS_LIMIT >= (attemptsPage?.total ?? 0)
                     }
                     onClick={() => setAttemptsPageIdx((p) => p + 1)}
                   >
-                    <ChevronRight className="h-3.5 w-3.5" />
+                    <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
                   </Button>
                 </div>
               ) : null}

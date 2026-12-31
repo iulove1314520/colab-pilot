@@ -25,6 +25,7 @@ function SidebarLink({ item, collapsed }: { item: NavItem; collapsed: boolean })
       to={item.path}
       end={item.path === '/'}
       title={collapsed ? item.label : undefined}
+      aria-label={collapsed ? item.label : undefined}
       className={({ isActive }) =>
         cn(
           'group flex items-center gap-2.5 rounded-md px-2.5 py-2 text-[13px] font-medium transition-colors',
