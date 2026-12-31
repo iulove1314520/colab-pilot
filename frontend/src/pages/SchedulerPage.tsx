@@ -1,4 +1,7 @@
+import * as React from 'react'
 import { ActiveTaskPanel } from '@/components/scheduler/ActiveTaskPanel'
+import { FinishedTaskBanner } from '@/components/scheduler/FinishedTaskBanner'
+import { FinishedTaskDiagnosticsDrawer } from '@/components/scheduler/FinishedTaskDiagnosticsDrawer'
 import { GpuHardwareSelector } from '@/components/scheduler/GpuHardwareSelector'
 import { GpuPriorityQueuePanel } from '@/components/scheduler/GpuPriorityQueuePanel'
 import { SchedulerPolicyPanel } from '@/components/scheduler/SchedulerPolicyPanel'
@@ -6,6 +9,9 @@ import { useSchedulerWorkflow } from '@/components/scheduler/useSchedulerWorkflo
 import { ErrorState, PageLoadingSkeleton } from '@/components/ui/StateViews'
 
 export function SchedulerPage() {
+  const [diagnosticsDrawerOpen, setDiagnosticsDrawerOpen] = React.useState(false)
+  const [dismissedTaskId, setDismissedTaskId] = React.useState<string | null>(null)
+
   const {
     draft,
     lastSubmitted,
@@ -40,10 +46,12 @@ export function SchedulerPage() {
   if (gpusLoading) return <PageLoadingSkeleton cards={5} />
   if (gpusError || !gpusPage) return <ErrorState onRetry={() => void refetchGpus()} />
 
+  const finishedTask = activeTask && !isTaskInFlight ? activeTask : null
+
   return (
     <div className="space-y-4">
-      {/* Live Scheduler Task Panel (No fake progress % or queue rank) */}
-      {activeTask ? (
+      {/* Live Scheduler Task Panel (only inline while task is in flight) */}
+      {activeTask && isTaskInFlight ? (
         <ActiveTaskPanel
           key={activeTask.id}
           task={activeTask}
@@ -55,6 +63,25 @@ export function SchedulerPage() {
           onResume={(id) => resumeMutation.mutate(id)}
           onCancel={(id, onSuccess) => cancelMutation.mutate(id, { onSuccess })}
         />
+      ) : null}
+
+      {/* Compact Finished Task Summary Banner + On-Demand Diagnostics Drawer */}
+      {finishedTask ? (
+        <>
+          {dismissedTaskId !== finishedTask.id ? (
+            <FinishedTaskBanner
+              task={finishedTask}
+              onOpenDiagnostics={() => setDiagnosticsDrawerOpen(true)}
+              onDismiss={() => setDismissedTaskId(finishedTask.id)}
+            />
+          ) : null}
+          <FinishedTaskDiagnosticsDrawer
+            key={finishedTask.id}
+            task={finishedTask}
+            open={diagnosticsDrawerOpen}
+            onOpenChange={setDiagnosticsDrawerOpen}
+          />
+        </>
       ) : null}
 
       {/* Main Workspace */}
@@ -69,7 +96,7 @@ export function SchedulerPage() {
             onToggleGpu={handleToggleGpu}
           />
 
-          {/* Priority Queue with Drag & Drop + per-candidate min_vram_mib */}
+          {/* Priority Queue with Drag & Drop + per-candidate min VRAM (GB) */}
           {draft.mode === 'priority' ? (
             <GpuPriorityQueuePanel
               priority={draft.policy.priority}
