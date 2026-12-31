@@ -24,6 +24,14 @@ def _kind_name(kind_or_model) -> str:
     return kind_or_model if isinstance(kind_or_model, str) else kind_or_model.__name__
 
 
+def _idempotency_digest(ctx: "CommandContext", data) -> str:
+    payload = json.dumps(
+        [ctx.method, ctx.path, data.model_dump(mode="json") if data else None],
+        sort_keys=True,
+    )
+    return hashlib.sha256(payload.encode()).hexdigest()
+
+
 @dataclass(frozen=True)
 class CommandContext:
     idempotency_key: str
@@ -89,15 +97,7 @@ class Database:
 
     def replay(self, ctx: CommandContext, data):
         key = ctx.idempotency_key
-        payload = json.dumps(
-            [
-                ctx.method,
-                ctx.path,
-                data.model_dump(mode="json") if data else None,
-            ],
-            sort_keys=True,
-        )
-        digest = hashlib.sha256(payload.encode()).hexdigest()
+        digest = _idempotency_digest(ctx, data)
         with self.transaction() as store:
             row = store._sql(
                 "SELECT digest,response,expires FROM receipts WHERE key=:key", key=key
@@ -110,15 +110,7 @@ class Database:
 
     def mutate(self, ctx: CommandContext, data, operation, *, finalize=False):
         key = ctx.idempotency_key
-        payload = json.dumps(
-            [
-                ctx.method,
-                ctx.path,
-                data.model_dump(mode="json") if data else None,
-            ],
-            sort_keys=True,
-        )
-        digest = hashlib.sha256(payload.encode()).hexdigest()
+        digest = _idempotency_digest(ctx, data)
         with self.transaction(True, ctx.request_id) as store:
             timestamp = int(time.time())
             store._sql("DELETE FROM receipts WHERE expires<=:t", t=timestamp)
@@ -174,6 +166,7 @@ class Store:
             return model.model_validate_json(raw)
         if required:
             raise Problem("not_found", 404)
+        return None
 
     def delete(self, kind_or_model, id: str) -> None:
         self._sql(
@@ -206,6 +199,7 @@ class Store:
         item = self.get(Cooldown, id, False)
         if item and item.until > now():
             return item.until
+        return None
 
     def check_throttle(self, id):
         until = self.retry_at(id)
@@ -348,9 +342,13 @@ class Store:
         )
 
     def emit(self, name, id=None, log=None):
-        data = dict(
-            type=name, at=now(), resource_id=id, request_id=self.request_id, log=log
-        )
+        data = {
+            "type": name,
+            "at": now(),
+            "resource_id": id,
+            "request_id": self.request_id,
+            "log": log,
+        }
         item = Event(sequence=1, **data)
         seq = self._sql(
             "INSERT INTO events(payload) VALUES(:payload)",

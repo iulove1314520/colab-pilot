@@ -125,18 +125,18 @@ def route(method, path, out, body=None, page=False, filters=None):
             claim_minutes=15,
             blockers=[],
             candidates=[
-                dict(
-                    gpu=c.gpu.value,
-                    min_vram_mib=c.min_vram_mib,
-                    rate={
+                {
+                    "gpu": c.gpu.value,
+                    "min_vram_mib": c.min_vram_mib,
+                    "rate": {
                         "source": "estimated",
                         "cu_per_hour": 10,
                         "observed_at": example["checked_at"],
                     },
-                    affordable_seconds=10800,
-                    projected_cu=20,
-                    blockers=[],
-                )
+                    "affordable_seconds": 10800,
+                    "projected_cu": 20,
+                    "blockers": [],
+                }
                 for c in m.Policy().priority
             ],
         )

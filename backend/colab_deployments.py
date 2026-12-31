@@ -1,6 +1,7 @@
 """Pilot-owned Colab deployment CRUD and stage execution."""
 
 import asyncio
+from contextlib import suppress
 from uuid import uuid4
 
 import colab_exec
@@ -167,7 +168,5 @@ class ColabDeploymentRunner:
                 current.status = "succeeded"
                 store.transition(current, "deployment.succeeded", False, "succeeded")
         if should_release and self._releaser is not None:
-            try:
+            with suppress(Problem):
                 self._releaser.release_owned(session_id)
-            except Problem:
-                pass

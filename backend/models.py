@@ -371,7 +371,7 @@ Notification = choices(
 
 
 def notifications():
-    return {name: True for name in Notification}
+    return dict.fromkeys(Notification, True)
 
 
 class Telegram(Model):

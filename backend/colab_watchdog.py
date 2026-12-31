@@ -44,7 +44,7 @@ class ColabWatchdogProbe:
             with self.db.transaction() as store:
                 session = store.get(Session, session_id, False)
                 if not session or session.status not in ("unclaimed", "active"):
-                    return
+                    return None
                 owned = store.get(OwnedEndpoint, session_id)
                 expires = min(session.stop_at, session.claim_by or session.stop_at)
             try:
@@ -90,6 +90,7 @@ class ColabWatchdogProbe:
                     current.watchdog = "armed" if ok else "failed"
                     store.transition(current, "session.updated", True)
                     return current
+            return None
 
     def can_probe(self, store, session_id, expected_task_id, at):
         session = store.get(Session, session_id, False)

@@ -21,16 +21,17 @@ def publish(folder, id, metrics):
         raise ValueError("Missing timestamp")
     if metrics.source != "operator_ssh":
         raise ValueError("Expected SSH sample")
-    file = tempfile.NamedTemporaryFile(dir=folder, delete=False)
-    tmp = Path(file.name)
+    tmp: Path | None = None
     try:
-        with file:
+        with tempfile.NamedTemporaryFile(dir=folder, delete=False) as file:
+            tmp = Path(file.name)
             file.write(metrics.model_dump_json().encode())
         if os.name == "posix" and tmp.stat().st_gid == 10001:
             tmp.chmod(0o640)
         os.replace(tmp, path)
     finally:
-        tmp.unlink(missing_ok=True)
+        if tmp is not None:
+            tmp.unlink(missing_ok=True)
 
 
 def enrich(session):

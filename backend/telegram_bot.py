@@ -2,6 +2,7 @@
 
 import asyncio
 import os
+from contextlib import suppress
 from pathlib import Path
 from uuid import uuid4
 
@@ -350,10 +351,8 @@ class TelegramService:
 
     async def clear_wait(self, bot, ids):
         await asyncio.sleep(5)
-        try:
+        with suppress(TelegramAPIError, TimeoutError):
             await bot.delete_messages(chat_id=self.user, message_ids=ids)
-        except (TelegramAPIError, TimeoutError):
-            pass
 
     def reply_keyboard(self):
         return quick_keyboard(
@@ -409,10 +408,8 @@ class TelegramService:
             return
         async with Bot(self.token) as bot:
             pending = set()
-            try:
+            with suppress(TelegramAPIError):
                 await bot.set_my_commands(BOT_MENU)
-            except TelegramAPIError:
-                pass
             while True:
                 cfg = await asyncio.to_thread(self.current)
                 if not cfg.enabled:

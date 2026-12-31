@@ -167,28 +167,27 @@ def reserve(db):
         if session:
             if session.ownership != "pilot" or session.account_id != "mock":
                 auto_schedule.mark_busy_if_pending(store, at)
-                return
+                return None
             if session.stop_at <= at or (session.claim_by and session.claim_by <= at):
                 release(store, session)
-                return
+                return None
             auto_schedule.mark_busy_if_pending(store, at)
-            current = deployments.running(store, session.id)
-            if current:
+            if current := deployments.running(store, session.id):
                 result = deployments.advance(store, session, current)
                 if (
                     result.status == "failed"
                     and store.settings().release_on_deploy_failure
                 ):
                     release(store, session)
-                    return
+                    return None
             warn_if_stopping(store, session, at)
-            return
+            return None
         task = store.active(Task)
         if not task:
             sched = auto_schedule.load(store)
             window = auto_schedule.pending_window(sched, at)
             if not window:
-                return
+                return None
             try:
                 with store.conn.begin_nested():
                     created = schedule(
@@ -230,7 +229,7 @@ def reserve(db):
                     retry_at=retry_until,
                     consume_window=not transient,
                 )
-                return
+                return None
             auto_schedule.record_outcome(
                 store,
                 window,
@@ -239,30 +238,30 @@ def reserve(db):
                 task_id=created.id,
                 consume_window=True,
             )
-            return
+            return None
         if task.status == "reconciling":
             auto_schedule.mark_busy_if_pending(store, at)
-            return
+            return None
         if task.status == "requesting":
             auto_schedule.mark_busy_if_pending(store, at)
             task.status = "reconciling"
             task.error = "allocation_uncertain"
             record_result(store, task)
             store.transition(task, "task.updated", True)
-            return
+            return None
         if task.deadline <= at:
             finish_task(store, task, "timed_out", "timeout")
-            return
+            return None
         auto_schedule.mark_busy_if_pending(store, at)
         if task.status == "paused" or (
             task.next_attempt_at and task.next_attempt_at > at
         ):
-            return
+            return None
         until = store.retry_at("mock")
         if until:
             task.next_attempt_at = min(task.deadline, until)
             store.save(task, True)
-            return
+            return None
         report = billing.evaluate(
             "mock",
             account(store),
@@ -275,7 +274,7 @@ def reserve(db):
             if "low_balance" in report.blockers:
                 store.emit("account.low_balance", "mock")
             finish_task(store, task, "failed", report.blockers[0])
-            return
+            return None
         return reserve_attempt(store, task, at)
 
 
@@ -354,6 +353,7 @@ def apply_result(store, task, result):
         item = deployments.deploy(store, session.id, task.template_id, automatic=True)
         if item.status == "failed" and config.release_on_deploy_failure:
             release(store, session)
+    return None
 
 
 async def tick(db, provider):

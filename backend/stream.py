@@ -24,7 +24,7 @@ def mount(app, db, secret, origin, auth_svc=None):
         await ws.accept()
         if not origin or ws.headers.get("origin") != origin:
             await ws.close(code=4403)
-            return
+            return None
         try:
             auth = await asyncio.wait_for(ws.receive_json(), 5)
             if not isinstance(auth, dict) or auth.get("type") != "authenticate":
@@ -47,7 +47,7 @@ def mount(app, db, secret, origin, auth_svc=None):
         except (TimeoutError, ValueError, KeyError):
             return await ws.close(4400)
         except WebSocketDisconnect:
-            return
+            return None
         latest, _ = await asyncio.to_thread(batch, db, None)
         await ws.send_json({"type": "ready", "latest": latest})
         if cursor is None:
@@ -76,7 +76,7 @@ def mount(app, db, secret, origin, auth_svc=None):
             if incoming.result()["type"] != "websocket.disconnect":
                 await ws.close(4400)
         except WebSocketDisconnect:
-            return
+            return None
         finally:
             incoming.cancel()
             with suppress(asyncio.CancelledError):
