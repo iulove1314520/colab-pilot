@@ -295,11 +295,11 @@ describe('Daily Auto-Schedule UI & Analytics heatmap handoff', () => {
       ws.onopen?.()
       ws.onmessage?.({ data: JSON.stringify({ type: 'ready', latest: 10 }) })
 
-      // Clear invalidation flags caused by initial ready frame
-      qc.setQueryData(queryKeys.autoSchedule, makeAutoSchedule())
-      qc.setQueryData(queryKeys.tasks, { items: [], total: 0 })
-      qc.setQueryData(queryKeys.dashboard, { ok: true })
-      qc.setQueryData(queryKeys.sessions, { items: [], total: 0 })
+      // Initial ready frame records latest sequence without invalidating active queries
+      expect(qc.getQueryState(queryKeys.autoSchedule)?.isInvalidated).toBe(false)
+      expect(qc.getQueryState(queryKeys.tasks)?.isInvalidated).toBe(false)
+      expect(qc.getQueryState(queryKeys.dashboard)?.isInvalidated).toBe(false)
+      expect(qc.getQueryState(queryKeys.sessions)?.isInvalidated).toBe(false)
 
       ws.onmessage?.({
         data: JSON.stringify({
@@ -317,6 +317,135 @@ describe('Daily Auto-Schedule UI & Analytics heatmap handoff', () => {
         expect(qc.getQueryState(queryKeys.dashboard)?.isInvalidated).toBe(true)
       })
       expect(qc.getQueryState(queryKeys.sessions)?.isInvalidated).toBe(false)
+    } finally {
+      realtimeClient.disconnect()
+      globalThis.WebSocket = originalWs
+    }
+  })
+
+  it('skips invalidation on initial ready and resets cursor on disconnect, while invalidating on cursor reset, sequence gap, and resync_required', async () => {
+    class MockWebSocket {
+      static instances: MockWebSocket[] = []
+      onopen: (() => void) | null = null
+      onmessage: ((ev: { data: string }) => void) | null = null
+      onclose: ((ev: { code: number }) => void) | null = null
+      onerror: (() => void) | null = null
+      sent: string[] = []
+      constructor() {
+        MockWebSocket.instances.push(this)
+      }
+      send(data: string) {
+        this.sent.push(data)
+      }
+      close() {}
+    }
+
+    const originalWs = globalThis.WebSocket
+    globalThis.WebSocket = MockWebSocket as unknown as typeof WebSocket
+    useAuthStore.setState({ operatorToken: 'test-token', authenticated: true })
+
+    const seedQueries = (qc: QueryClient) => {
+      qc.setQueryData(queryKeys.dashboard, { ok: true })
+      qc.setQueryData(queryKeys.sessions, { items: [], total: 0 })
+    }
+
+    try {
+      // 1. Initial ready does not invalidate; disconnect() resets lastSequence so next connect omits `after`
+      const qc1 = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } })
+      seedQueries(qc1)
+      const invalidateSpy1 = vi.spyOn(qc1, 'invalidateQueries')
+
+      realtimeClient.connect(qc1)
+      const ws1 = MockWebSocket.instances[0]
+      ws1.onopen?.()
+      expect(JSON.parse(ws1.sent[0])).toEqual({ type: 'authenticate', token: 'test-token' })
+
+      ws1.onmessage?.({ data: JSON.stringify({ type: 'ready', latest: 20 }) })
+      expect(invalidateSpy1).not.toHaveBeenCalled()
+      expect(qc1.getQueryState(queryKeys.dashboard)?.isInvalidated).toBe(false)
+      expect(qc1.getQueryState(queryKeys.sessions)?.isInvalidated).toBe(false)
+
+      realtimeClient.disconnect()
+
+      // Reconnecting after disconnect starts fresh without `after` and does not invalidate even if latest < previous 20
+      realtimeClient.connect(qc1)
+      const ws2 = MockWebSocket.instances[1]
+      ws2.onopen?.()
+      expect(JSON.parse(ws2.sent[0])).toEqual({ type: 'authenticate', token: 'test-token' })
+      ws2.onmessage?.({ data: JSON.stringify({ type: 'ready', latest: 5 }) })
+      expect(invalidateSpy1).not.toHaveBeenCalled()
+
+      // 2. Cursor reset on reconnect (lastSequence > parsed.latest) invalidates all queries
+      realtimeClient.reconnectNow()
+      const ws3 = MockWebSocket.instances[2]
+      ws3.onopen?.()
+      expect(JSON.parse(ws3.sent[0])).toEqual({
+        type: 'authenticate',
+        token: 'test-token',
+        after: 5,
+      })
+      ws3.onmessage?.({ data: JSON.stringify({ type: 'ready', latest: 2 }) })
+      await waitFor(() => {
+        expect(invalidateSpy1).toHaveBeenCalledTimes(1)
+        expect(qc1.getQueryState(queryKeys.dashboard)?.isInvalidated).toBe(true)
+        expect(qc1.getQueryState(queryKeys.sessions)?.isInvalidated).toBe(true)
+      })
+
+      realtimeClient.disconnect()
+
+      // 3. Sequence gap invalidates all queries
+      const qc2 = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } })
+      seedQueries(qc2)
+      const invalidateSpy2 = vi.spyOn(qc2, 'invalidateQueries')
+
+      realtimeClient.connect(qc2)
+      const ws4 = MockWebSocket.instances[3]
+      ws4.onopen?.()
+      ws4.onmessage?.({ data: JSON.stringify({ type: 'ready', latest: 10 }) })
+      expect(invalidateSpy2).not.toHaveBeenCalled()
+
+      ws4.onmessage?.({
+        data: JSON.stringify({
+          sequence: 12,
+          type: 'settings.updated',
+          resource_id: null,
+          at: '2026-01-01T00:00:00Z',
+          log: null,
+        }),
+      })
+      await waitFor(() => {
+        expect(invalidateSpy2).toHaveBeenCalledTimes(1)
+        expect(qc2.getQueryState(queryKeys.dashboard)?.isInvalidated).toBe(true)
+        expect(qc2.getQueryState(queryKeys.sessions)?.isInvalidated).toBe(true)
+      })
+
+      realtimeClient.disconnect()
+
+      // 4. resync_required invalidates all queries
+      const qc3 = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } })
+      seedQueries(qc3)
+      const invalidateSpy3 = vi.spyOn(qc3, 'invalidateQueries')
+
+      realtimeClient.connect(qc3)
+      const ws5 = MockWebSocket.instances[4]
+      ws5.onopen?.()
+      ws5.onmessage?.({ data: JSON.stringify({ type: 'ready', latest: 30 }) })
+      expect(invalidateSpy3).not.toHaveBeenCalled()
+
+      ws5.onmessage?.({
+        data: JSON.stringify({
+          sequence: 31,
+          type: 'resync_required',
+          resource_id: null,
+          at: '2026-01-01T00:00:00Z',
+          log: null,
+        }),
+      })
+      await waitFor(() => {
+        expect(invalidateSpy3).toHaveBeenCalledTimes(1)
+        expect(qc3.getQueryState(queryKeys.dashboard)?.isInvalidated).toBe(true)
+        expect(qc3.getQueryState(queryKeys.sessions)?.isInvalidated).toBe(true)
+      })
     } finally {
       realtimeClient.disconnect()
       globalThis.WebSocket = originalWs

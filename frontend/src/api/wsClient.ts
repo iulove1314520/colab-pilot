@@ -52,6 +52,7 @@ class RealtimeClient {
 
   disconnect() {
     this.active = false
+    this.lastSequence = null
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer)
       this.reconnectTimer = null
@@ -92,7 +93,11 @@ class RealtimeClient {
           if ('type' in parsed && parsed.type === 'ready') {
             this.reconnectAttempt = 0
             useUiStore.getState().setWsState('connected')
-            if (this.lastSequence === null || this.lastSequence > parsed.latest) {
+            if (this.lastSequence === null) {
+              this.lastSequence = parsed.latest
+              return
+            }
+            if (this.lastSequence > parsed.latest) {
               this.lastSequence = parsed.latest
               void this.queryClient?.invalidateQueries()
             }
