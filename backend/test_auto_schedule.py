@@ -17,6 +17,7 @@ import storage
 import telegram_bot
 from main import create_app
 from models import AutoSchedule, AutoScheduleInput, Policy, Session, Task
+from runtime_common import unavailable_rate
 from storage import Problem
 from telegram_bot import BOT_MENU
 from test_colab_live import fake_live_google, live_alloc_client
@@ -766,7 +767,7 @@ def test_blocker2_expired_task_and_session_handoff(tmp_path, monkeypatch):
                     gpu="T4",
                     region=None,
                     metrics=colab_runtime.empty_metrics(),
-                    rate=colab_runtime.unavailable_rate(),
+                    rate=unavailable_rate(),
                     estimated_cu=0,
                     started_at=datetime(2026, 12, 22, 1, 0, tzinfo=UTC),
                     uptime_seconds=3600,
