@@ -11,7 +11,7 @@
     "models.py": 414,
     "runtime.py": 378,
     "storage.py": 557,
-    "telegram_bot.py": 454,
+    "telegram_bot.py": 406,
     "telegram_views.py": 472,
     "web_auth.py": 357
   },
