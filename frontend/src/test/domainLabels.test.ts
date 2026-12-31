@@ -23,7 +23,9 @@ import {
   STAGE_LABELS,
   STAGE_STATUS_TEXT,
   TASK_STATE_BADGE,
+  WS_STATE_BADGE,
 } from '@/lib/domainLabels'
+import type { ConnectionState } from '@/types/api'
 
 const contractEnums = JSON.parse(contractEnumsRaw) as Record<string, string[]>
 
@@ -126,5 +128,66 @@ describe('domainLabels completeness against contracts/enums.json', () => {
       assertNonEmptyChineseOrDisplayLabel(badge.label, `getHistoryStatusBadge("${st}")`)
       expect(badge.label).not.toBe(st)
     }
+
+    expect(getHistoryStatusBadge('succeeded').tone).toBe('active')
+    expect(getHistoryStatusBadge('timed_out').tone).toBe('warn')
+    expect(getHistoryStatusBadge('failed').tone).toBe('danger')
+    expect(getHistoryStatusBadge('cancelled').tone).toBe('neutral')
+    expect(getHistoryStatusBadge('released').tone).toBe('neutral')
+    expect(getHistoryStatusBadge('unexpected_status')).toEqual({
+      label: 'unexpected_status',
+      tone: 'neutral',
+    })
+  })
+
+  it('maps every ConnectionState in WS_STATE_BADGE with expected tones and localized labels', () => {
+    const expectedStates: ConnectionState[] = [
+      'auth_failed',
+      'connected',
+      'disconnected',
+      'reconnecting',
+    ]
+    expect(Object.keys(WS_STATE_BADGE).sort()).toEqual(expectedStates)
+
+    expect(WS_STATE_BADGE.connected).toEqual({
+      label: 'WebSocket 已连接',
+      headerLabel: '后端已连接',
+      compactLabel: '在线',
+      tone: 'active',
+    })
+    expect(WS_STATE_BADGE.reconnecting).toEqual({
+      label: '正在重连',
+      headerLabel: '重连中',
+      compactLabel: '离线',
+      tone: 'warn',
+    })
+    expect(WS_STATE_BADGE.auth_failed).toEqual({
+      label: '认证失败',
+      headerLabel: '认证失败',
+      compactLabel: '离线',
+      tone: 'danger',
+    })
+    expect(WS_STATE_BADGE.disconnected).toEqual({
+      label: '已断开',
+      headerLabel: '未连接',
+      compactLabel: '离线',
+      tone: 'danger',
+    })
+  })
+
+  it('maps expected badge tones in HEALTH_PROVIDER_BADGE and TASK_STATE_BADGE', () => {
+    expect(HEALTH_PROVIDER_BADGE.colab.tone).toBe('active')
+    expect(HEALTH_PROVIDER_BADGE.mock.tone).toBe('warn')
+    expect(HEALTH_PROVIDER_BADGE.disabled.tone).toBe('danger')
+
+    expect(TASK_STATE_BADGE.queued.tone).toBe('active')
+    expect(TASK_STATE_BADGE.requesting.tone).toBe('active')
+    expect(TASK_STATE_BADGE.waiting.tone).toBe('active')
+    expect(TASK_STATE_BADGE.paused.tone).toBe('warn')
+    expect(TASK_STATE_BADGE.reconciling.tone).toBe('warn')
+    expect(TASK_STATE_BADGE.succeeded.tone).toBe('active')
+    expect(TASK_STATE_BADGE.failed.tone).toBe('danger')
+    expect(TASK_STATE_BADGE.timed_out.tone).toBe('warn')
+    expect(TASK_STATE_BADGE.cancelled.tone).toBe('neutral')
   })
 })
