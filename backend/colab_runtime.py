@@ -93,29 +93,29 @@ class ColabRuntime:
     def _execute_deployment_sync(self, dep_id):
         return self._deployments.execute_deployment_sync(dep_id)
 
-    def start_deployment(self, request, data):
-        return self._deployments.start_deployment(request, data)
+    def start_deployment(self, ctx, data):
+        return self._deployments.start_deployment(ctx, data)
 
-    def cancel_deployment(self, request, id):
-        return self._deployments.cancel_deployment(request, id)
+    def cancel_deployment(self, ctx, id):
+        return self._deployments.cancel_deployment(ctx, id)
 
-    def redeploy(self, request, id):
-        return self._deployments.redeploy(request, id)
+    def redeploy(self, ctx, id):
+        return self._deployments.redeploy(ctx, id)
 
     def preflight(self, data):
         return self._allocator.preflight(data)
 
-    def schedule(self, request, data, *, deadline=None):
-        return self._allocator.schedule(request, data, deadline=deadline)
+    def schedule(self, ctx, data, *, deadline=None):
+        return self._allocator.schedule(ctx, data, deadline=deadline)
 
-    def control(self, request, id, action):
-        return self._allocator.control(request, id, action)
+    def control(self, ctx, id, action):
+        return self._allocator.control(ctx, id, action)
 
     def release_owned(self, session_id, *, only_if_expired=False):
         return self._lease.release_owned(session_id, only_if_expired=only_if_expired)
 
-    def manage(self, request, id, action, body=None):
-        return self._lease.manage(request, id, action, body)
+    def manage(self, ctx, id, action, body=None):
+        return self._lease.manage(ctx, id, action, body)
 
     def _reserve(self):
         return self._allocator.reserve()

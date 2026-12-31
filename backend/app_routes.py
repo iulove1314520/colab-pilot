@@ -10,6 +10,7 @@ import mock_api
 import runtime
 import telemetry
 from contract import VERSION
+from http_security import command_context
 from models import (
     Account,
     AutoSchedule,
@@ -190,13 +191,13 @@ def router(*, mode: str, db, access, bot) -> APIRouter:
                 store.emit("settings.updated")
                 return store.save(data)
 
-            return db.mutate(request, data, update)
+            return db.mutate(command_context(request), data, update)
 
         @api.put("/api/v1/scheduler/schedule")
         def update_scheduler_schedule(request: Request, data: AutoScheduleInput):
             allow_enable = not access or access.allow_allocate
             return db.mutate(
-                request,
+                command_context(request),
                 data,
                 lambda store: auto_schedule.save_input(
                     store, data, allow_enable=allow_enable
@@ -207,10 +208,10 @@ def router(*, mode: str, db, access, bot) -> APIRouter:
 
         @api.post("/api/v1/telegram/test")
         async def test_push(request: Request):
-            return await bot.test_push(request)
+            return await bot.test_push(command_context(request))
 
         @api.put("/api/v1/telegram")
         def toggle(request: Request, data: Toggle):
-            return bot.toggle(request, data)
+            return bot.toggle(command_context(request), data)
 
     return api

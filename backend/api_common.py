@@ -7,13 +7,12 @@ from pydantic import AwareDatetime
 
 import runtime as rt
 from analytics import aggregate, resolve_timezone
+from http_security import command_context
 from models import (
-    AttemptRecord,
     Deployment,
     Extend,
     Gpu,
     History,
-    Log,
     Schedule,
     Session,
     SessionState,
@@ -116,24 +115,24 @@ def mount_mutations(api, *, schedule, control, manage):
 
     @api.post("/scheduler/tasks")
     def create_task(request: Request, data: Schedule):
-        return schedule(request, data)
+        return schedule(command_context(request), data)
 
     @api.post("/scheduler/tasks/{id}/pause")
     @api.post("/scheduler/tasks/{id}/resume")
     @api.post("/scheduler/tasks/{id}/cancel")
     def control_task(request: Request, id: str):
         action = request.url.path.split("/")[-1]
-        return control(request, id, action)
+        return control(command_context(request), id, action)
 
     @api.post("/sessions/{id}/claim")
     @api.post("/sessions/{id}/stop")
     def manage_session(request: Request, id: str):
         action = request.url.path.split("/")[-1]
-        return manage(request, id, action)
+        return manage(command_context(request), id, action)
 
     @api.post("/sessions/{id}/extend")
     def extend_session(request: Request, id: str, data: Extend):
-        return manage(request, id, "extend", data)
+        return manage(command_context(request), id, "extend", data)
 
 
 def mount_readonly(api, db, *, session_exists=None):
@@ -143,22 +142,10 @@ def mount_readonly(api, db, *, session_exists=None):
     def attempts(id: str, page: Pagination):
         with db.transaction() as store:
             store.get(Task, id)
-            clause = "FROM records WHERE kind='AttemptRecord' AND json_extract(payload,'$.task_id')=:id"
-            total = store.sql("SELECT count(*) " + clause, id=id).scalar()
-            rows = store.sql(
-                "SELECT payload "
-                + clause
-                + " ORDER BY rowid DESC LIMIT :limit OFFSET :offset",
-                id=id,
-                limit=page.limit,
-                offset=page.offset,
+            total, items = store.attempts_for_task(
+                id, limit=page.limit, offset=page.offset
             )
-            return {
-                "total": total,
-                "items": [
-                    AttemptRecord.model_validate_json(raw) for raw in rows.scalars()
-                ],
-            }
+            return {"total": total, "items": items}
 
     @api.get("/scheduler/tasks")
     def tasks(page: Pagination, status: TaskState | None = None):
@@ -191,28 +178,14 @@ def mount_readonly(api, db, *, session_exists=None):
                     raise Problem("not_found", 404)
             else:
                 store.get(model, id)
-            where = """ FROM records WHERE kind='Log' AND json_extract(payload,'$.resource_id')=:id"""
-            params = {"id": id}
-            for op, key, value in [
-                (">=", "start", period.start),
-                ("<", "end", period.end),
-            ]:
-                if value:
-                    where += f" AND julianday(json_extract(payload,'$.at')) {op} julianday(:{key})"
-                    params[key] = value.isoformat()
-            total = store.sql("SELECT count(*)" + where, **params).scalar()
-            rows = store.sql(
-                "SELECT payload"
-                + where
-                + " ORDER BY rowid DESC LIMIT :limit OFFSET :offset",
-                **params,
+            total, items = store.logs_for_resource(
+                id,
                 limit=page.limit,
                 offset=page.offset,
-            ).scalars()
-            return {
-                "total": total,
-                "items": [Log.model_validate_json(row) for row in rows],
-            }
+                start=period.start,
+                end=period.end,
+            )
+            return {"total": total, "items": items}
 
     @api.get("/history")
     def history(

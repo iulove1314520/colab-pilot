@@ -3,9 +3,7 @@
 import html
 from datetime import timedelta
 from math import ceil
-from types import SimpleNamespace
 from typing import NamedTuple
-from uuid import uuid4
 
 from aiogram.types import ForceReply
 from pydantic import ValidationError
@@ -15,7 +13,7 @@ import deployments
 import runtime as rt
 import storage
 from models import Extend, Log, Schedule, Session, Task, Template
-from storage import Problem
+from storage import CommandContext, Problem
 from telegram_daily import format_daily_summary, handle_daily, handle_readonly_daily
 from telegram_views import (
     COLAB_LIVE_COMMANDS,
@@ -37,15 +35,6 @@ from telegram_views import (
     zh_error,
     zh_state,
 )
-
-
-def tg_request(path):
-    return SimpleNamespace(
-        method="POST",
-        url=SimpleNamespace(path=path),
-        headers={"idempotency-key": uuid4().hex},
-        state=SimpleNamespace(request_id=uuid4().hex),
-    )
 
 
 class WaitUpdated(NamedTuple):
@@ -174,7 +163,7 @@ def process_live_colab(db, access, action, arg, target, *, at=None):
         if not task or (target and task.id != target):
             return "[Colab] " + zh_error("conflict"), None
         done = access.runtime.control(
-            tg_request(f"/api/v1/scheduler/tasks/{task.id}/cancel"),
+            CommandContext.for_internal(f"/api/v1/scheduler/tasks/{task.id}/cancel"),
             task.id,
             "cancel",
         )
@@ -213,14 +202,14 @@ def process_live_colab(db, access, action, arg, target, *, at=None):
             if seconds:
                 policy.max_wait_seconds = seconds
             created = access.runtime.schedule(
-                tg_request("/api/v1/scheduler/tasks"),
+                CommandContext.for_internal("/api/v1/scheduler/tasks"),
                 Schedule(account_id=account.id, policy=policy),
                 deadline=end,
             )
             return format_task_submitted(created), None
         if action == "cancel" and task:
             done = access.runtime.control(
-                tg_request(f"/api/v1/scheduler/tasks/{task.id}/cancel"),
+                CommandContext.for_internal(f"/api/v1/scheduler/tasks/{task.id}/cancel"),
                 task.id,
                 "cancel",
             )
@@ -228,7 +217,7 @@ def process_live_colab(db, access, action, arg, target, *, at=None):
         if session and action in ("claim", "extend", "stop"):
             body = Extend(minutes=arg or 10) if action == "extend" else None
             res = access.runtime.manage(
-                tg_request(f"/api/v1/sessions/{session.id}/{action}"),
+                CommandContext.for_internal(f"/api/v1/sessions/{session.id}/{action}"),
                 session.id,
                 action,
                 body,

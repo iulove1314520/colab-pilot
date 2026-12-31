@@ -50,7 +50,7 @@ def make_clock(monkeypatch, initial: datetime):
 
 def count_events(c, name: str) -> int:
     with c.app.state.db.transaction() as store:
-        return store.sql(
+        return store._sql(
             "SELECT count(*) FROM events WHERE json_extract(payload,'$.type')=:t",
             t=name,
         ).scalar()
@@ -907,7 +907,7 @@ def test_nonblockers_logout_race_low_balance_dedup_and_429_floor(tmp_path, monke
         def logout_mid_read():
             res = orig_read()
             with c.app.state.db.transaction(True) as store:
-                store.sql("DELETE FROM records WHERE kind='Vault' AND id=:id", id=acct)
+                store.delete("Vault", acct)
             return res
 
         monkeypatch.setattr(c.app.state.bot.access, "read", logout_mid_read)
@@ -1168,7 +1168,7 @@ def test_p1_legacy_row_upgrade_preserves_consumed_window(tmp_path, monkeypatch):
             }
         )
         with c.app.state.db.transaction(True) as store:
-            store.sql(
+            store._sql(
                 "INSERT INTO records(kind,id,slot,payload) VALUES('AutoScheduleState','settings',NULL,:payload)",
                 payload=legacy,
             )
@@ -1244,7 +1244,7 @@ def test_pre_upgrade_skipped_error_and_post_upgrade_blocked_recovery(
                     finished_at=datetime(2026, 12, 22, 1, 2, tzinfo=UTC),
                 )
             )
-            store.sql(
+            store._sql(
                 "INSERT INTO records(kind,id,slot,payload) VALUES('AutoScheduleState','settings',NULL,:payload)",
                 payload=legacy,
             )
@@ -1351,7 +1351,7 @@ def test_pre_upgrade_blocked_then_error_not_falsely_consumed(tmp_path, monkeypat
             }
         )
         with c.app.state.db.transaction(True) as store:
-            store.sql(
+            store._sql(
                 "INSERT INTO records(kind,id,slot,payload) VALUES('AutoScheduleState','settings',NULL,:payload)",
                 payload=legacy,
             )
@@ -1427,7 +1427,7 @@ def test_pre_upgrade_round6_task_bounds_no_false_block_or_duplicate(
                 datetime(2026, 12, 22, 1, 1, tzinfo=UTC),
                 datetime(2026, 12, 22, 15, 0, tzinfo=UTC),
             )
-            store.sql(
+            store._sql(
                 "INSERT INTO records(kind,id,slot,payload) VALUES('AutoScheduleState','settings',NULL,:payload)",
                 payload=legacy,
             )
@@ -1476,7 +1476,7 @@ def test_pre_upgrade_round6_task_bounds_no_false_block_or_duplicate(
                 datetime(2026, 12, 22, 1, 1, tzinfo=UTC),
                 datetime(2026, 12, 22, 15, 0, tzinfo=UTC),
             )
-            store.sql(
+            store._sql(
                 "INSERT INTO records(kind,id,slot,payload) VALUES('AutoScheduleState','settings',NULL,:payload)",
                 payload=legacy,
             )

@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 import auto_schedule
 from models import Ack, Notification, Session, Task, Telegram, Toggle, notifications
-from storage import Problem, now
+from storage import CommandContext, Problem, now
 from stream import batch
 from telegram_commands import (
     WaitUpdated,
@@ -21,7 +21,6 @@ from telegram_commands import (
     mock_command,
     process_live_colab,
     process_readonly_colab,
-    tg_request,
 )
 from telegram_daily import (
     DAILY_USAGE,
@@ -114,7 +113,6 @@ __all__ = [
     "select_gpu",
     "split_schedule_arg",
     "state",
-    "tg_request",
     "wait_hint",
     "wait_value",
     "zh_error",
@@ -170,14 +168,14 @@ class TelegramService:
             connected=self.connected and enabled,
         )
 
-    def toggle(self, request, data: Toggle):
+    def toggle(self, ctx: CommandContext, data: Toggle):
         def change(store):
             if data.enabled and not self.configured:
                 raise Problem("provider_unavailable", 503)
             cfg = state(store)
             if cfg.enabled != data.enabled:
                 cfg.enabled = data.enabled
-                cfg.cursor = store.sql("SELECT max(sequence) FROM events").scalar() or 0
+                cfg.cursor = store.latest_event_sequence()
             cfg.events.update(data.events)
             store.save(cfg)
             return Telegram(
@@ -187,7 +185,7 @@ class TelegramService:
                 connected=cfg.enabled and self.connected,
             )
 
-        return self.db.mutate(request, data, change)
+        return self.db.mutate(ctx, data, change)
 
     async def send_test(self):
         async with Bot(self.token) as bot:
@@ -197,11 +195,11 @@ class TelegramService:
                 parse_mode="HTML",
             )
 
-    async def test_push(self, request):
+    async def test_push(self, ctx: CommandContext):
         if not self.configured:
             raise Problem("provider_unavailable", 503)
         delivery_id = uuid4().hex
-        key = request.headers["idempotency-key"]
+        key = ctx.idempotency_key
 
         # Reserve before network I/O. Ambiguous deliveries must never be repeated.
         def reserve(store):
@@ -209,7 +207,7 @@ class TelegramService:
                 raise Problem()
             return Pending(id=delivery_id)
 
-        receipt = await asyncio.to_thread(self.db.mutate, request, None, reserve)
+        receipt = await asyncio.to_thread(self.db.mutate, ctx, None, reserve)
         if isinstance(receipt, dict):
             if receipt.get("ok"):
                 return Ack.model_validate(receipt)
@@ -226,11 +224,7 @@ class TelegramService:
 
         def confirm():
             with self.db.transaction(True) as store:
-                store.sql(
-                    "UPDATE receipts SET response=:result WHERE key=:key",
-                    result=ack.model_dump_json(),
-                    key=key,
-                )
+                store.update_receipt_response(key, ack)
 
         await asyncio.to_thread(confirm)
         return ack

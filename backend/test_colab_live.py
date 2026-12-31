@@ -568,7 +568,7 @@ def test_long_cooldown_records_overdue_cleanup(tmp_path, monkeypatch):
             assert pending.retry_at == store.retry_at(task.account_id)
             assert store.active(cr.Task).error == "rate_limited"
             assert not state["unassigned"]
-            store.sql("DELETE FROM records WHERE kind='Cooldown'")
+            store.delete_by_kind("Cooldown")
             pending.retry_at = None
             store.save(pending)
         asyncio.run(runtime.tick())

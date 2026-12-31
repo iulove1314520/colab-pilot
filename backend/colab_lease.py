@@ -175,12 +175,12 @@ class ColabLeaseManager:
             session.stop_at = None
             return store.transition(session, "session.released", False)
 
-    def manage(self, request, id, action, body=None):
+    def manage(self, ctx, id, action, body=None):
         if not self.access.allow_allocate:
             raise Problem("unsupported", 501)
         account = inventory = None
         if action == "extend":
-            cached = self.db.replay(request, body)
+            cached = self.db.replay(ctx, body)
             if cached is not None:
                 with self.db.transaction() as store:
                     current = store.get(Session, id, False)
@@ -241,7 +241,7 @@ class ColabLeaseManager:
             store.save(owned)
             return store.transition(session, "session.updated", True)
 
-        result = self.db.mutate(request, body, update)
+        result = self.db.mutate(ctx, body, update)
         if isinstance(result, dict):
             with self.db.transaction() as store:
                 current = store.get(Session, id)
@@ -358,17 +358,7 @@ class ColabLeaseManager:
             store.save(current, True)
             deadline = min(current.stop_at, current.claim_by or current.stop_at)
             if not should_release and deadline <= at + timedelta(minutes=5):
-                limit = deadline.isoformat()
-                row = store.sql(
-                    "SELECT payload FROM records WHERE kind='Warning' AND id=:id",
-                    id=current.id,
-                ).scalar()
-                if row != limit:
-                    store.sql(
-                        "INSERT OR REPLACE INTO records(kind,id,payload) VALUES('Warning',:id,:deadline)",
-                        id=current.id,
-                        deadline=limit,
-                    )
+                if store.record_warning(current.id, deadline):
                     store.emit("session.stopping", current.id)
         if should_release:
             await asyncio.to_thread(self.release_owned, session.id)

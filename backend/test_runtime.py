@@ -96,7 +96,7 @@ def test_deadlines(tmp_path):
         send(c, TASK, {"account_id": "mock"})
         db = c.app.state.db
         with db.transaction(True) as store:
-            assert store.sql("PRAGMA journal_mode").scalar() == "wal"
+            assert store._sql("PRAGMA journal_mode").scalar() == "wal"
             t = store.active(Task)
             t.deadline = now() - timedelta(seconds=1)
             store.save(t, True)

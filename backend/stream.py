@@ -1,5 +1,4 @@
 import asyncio
-import json
 from contextlib import suppress
 from secrets import compare_digest
 
@@ -11,17 +10,12 @@ from storage import now
 
 def batch(db, cursor):
     with db.transaction() as store:
-        low, high = store.sql("SELECT min(sequence),max(sequence) FROM events").one()
-        high = high or 0
+        low, high = store.event_bounds()
         if cursor is None:
             return high, []
         if cursor > high or (low and cursor < low - 1):
             return high, None
-        rows = store.sql(
-            "SELECT sequence,payload FROM events WHERE sequence>:n ORDER BY sequence LIMIT 100",
-            n=cursor,
-        )
-        return high, [Event(sequence=n, **json.loads(raw)) for n, raw in rows]
+        return high, store.events_after(cursor, limit=100)
 
 
 def mount(app, db, secret, origin, auth_svc=None):

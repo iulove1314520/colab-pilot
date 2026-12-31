@@ -51,14 +51,14 @@ def router(db):
     )
     mount_mutations(
         api,
-        schedule=lambda request, data: db.mutate(
-            request, data, lambda s: rt.schedule(s, data)
+        schedule=lambda ctx, data: db.mutate(
+            ctx, data, lambda s: rt.schedule(s, data)
         ),
-        control=lambda request, id, action: db.mutate(
-            request, None, lambda s: rt.control(s, id, action)
+        control=lambda ctx, id, action: db.mutate(
+            ctx, None, lambda s: rt.control(s, id, action)
         ),
-        manage=lambda request, id, action, data=None: db.mutate(
-            request, data, lambda s: rt.manage(s, id, action, data)
+        manage=lambda ctx, id, action, data=None: db.mutate(
+            ctx, data, lambda s: rt.manage(s, id, action, data)
         ),
     )
     mount_readonly(api, db)

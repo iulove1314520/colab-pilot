@@ -3,6 +3,7 @@ from uuid import uuid4
 from fastapi import Request
 
 import deployments
+from http_security import command_context
 from launch_plan import preview
 from models import (
     Ack,
@@ -57,11 +58,11 @@ def mount(api, db, page_type, *, allow_deploy=True, deploy_handlers=None):
     @api.post("/templates")
     @api.post("/templates/import")
     def create(request: Request, data: TemplateInput):
-        return db.mutate(request, data, lambda s: save(s, data))
+        return db.mutate(command_context(request), data, lambda s: save(s, data))
 
     @api.put("/templates/{id}")
     def update(request: Request, id: str, data: TemplateInput):
-        return db.mutate(request, data, lambda s: save(s, data, id))
+        return db.mutate(command_context(request), data, lambda s: save(s, data, id))
 
     @api.post("/templates/{id}/copy")
     def copy(request: Request, id: str):
@@ -70,7 +71,7 @@ def mount(api, db, page_type, *, allow_deploy=True, deploy_handlers=None):
             data.name = data.name[:93] + " (copy)"
             return save(store, data)
 
-        return db.mutate(request, None, duplicate)
+        return db.mutate(command_context(request), None, duplicate)
 
     @api.post("/templates/{id}/default")
     def default(request: Request, id: str):
@@ -85,7 +86,7 @@ def mount(api, db, page_type, *, allow_deploy=True, deploy_handlers=None):
             store.emit("template.updated", id)
             return store.save(item)
 
-        return db.mutate(request, None, change)
+        return db.mutate(command_context(request), None, change)
 
     @api.delete("/templates/{id}")
     def delete(request: Request, id: str):
@@ -94,11 +95,11 @@ def mount(api, db, page_type, *, allow_deploy=True, deploy_handlers=None):
             task = store.active(Task)
             if task and task.template_id == id:
                 raise Problem()
-            store.sql("DELETE FROM records WHERE kind='Template' AND id=:id", id=id)
+            store.delete(Template, id)
             store.emit("template.updated", id)
             return Ack(id=id, ok=True)
 
-        return db.mutate(request, None, remove)
+        return db.mutate(command_context(request), None, remove)
 
     @api.get("/deployments")
     def list_deployments(
@@ -135,21 +136,21 @@ def mount(api, db, page_type, *, allow_deploy=True, deploy_handlers=None):
 
             @api.post("/deployments")
             def start(request: Request, data: Deploy):
-                return start_fn(request, data)
+                return start_fn(command_context(request), data)
 
             @api.post("/deployments/{id}/cancel")
             def cancel(request: Request, id: str):
-                return cancel_fn(request, id)
+                return cancel_fn(command_context(request), id)
 
             @api.post("/deployments/{id}/redeploy")
             def redeploy(request: Request, id: str):
-                return redeploy_fn(request, id)
+                return redeploy_fn(command_context(request), id)
         else:
 
             @api.post("/deployments")
             def start(request: Request, data: Deploy):
                 return db.mutate(
-                    request,
+                    command_context(request),
                     data,
                     lambda s: deployments.deploy(s, data.session_id, data.template_id),
                 )
@@ -157,7 +158,7 @@ def mount(api, db, page_type, *, allow_deploy=True, deploy_handlers=None):
             @api.post("/deployments/{id}/cancel")
             def cancel(request: Request, id: str):
                 return db.mutate(
-                    request,
+                    command_context(request),
                     None,
                     lambda store: deployments.cancel(store, store.get(Deployment, id)),
                 )
@@ -170,4 +171,4 @@ def mount(api, db, page_type, *, allow_deploy=True, deploy_handlers=None):
                         store, item.session_id, item.template_id, item.configuration
                     )
 
-                return db.mutate(request, None, repeat)
+                return db.mutate(command_context(request), None, repeat)

@@ -39,9 +39,7 @@ class AuthStore:
     def save_session(self, session: WebSession, *, current_time=None) -> WebSession:
         if self.db:
             with self.db.transaction(True) as store:
-                store.sql(
-                    "DELETE FROM records WHERE kind='WebSession' AND julianday(json_extract(payload,'$.expires_at'))<=julianday('now')"
-                )
+                store.delete_expired_web_sessions()
                 return store.save(session)
         at = current_time or now()
         with self._lock:
@@ -54,10 +52,7 @@ class AuthStore:
     def delete_session(self, sid: str) -> None:
         if self.db:
             with self.db.transaction(True) as store:
-                store.sql(
-                    "DELETE FROM records WHERE kind='WebSession' AND id=:id",
-                    id=sid,
-                )
+                store.delete(WebSession, sid)
             return
         with self._lock:
             self._mem_sessions.pop(sid, None)
@@ -101,7 +96,4 @@ class AuthStore:
     def delete_passkey(self, cred_id: str) -> None:
         with self.db.transaction(True) as store:
             store.get(PasskeyRecord, cred_id)
-            store.sql(
-                "DELETE FROM records WHERE kind='PasskeyRecord' AND id=:id",
-                id=cred_id,
-            )
+            store.delete(PasskeyRecord, cred_id)

@@ -10,7 +10,16 @@ from starlette.exceptions import HTTPException
 
 from auth_schemas import COOKIE_NAME, PUBLIC_AUTH_PATHS
 from models import Error
-from storage import Problem
+from storage import CommandContext, Problem
+
+
+def command_context(request: Request) -> CommandContext:
+    return CommandContext(
+        idempotency_key=request.headers["idempotency-key"],
+        method=request.method,
+        path=request.url.path,
+        request_id=getattr(request.state, "request_id", None),
+    )
 
 
 def failure(request: Request, status: int, code: str, delay: int | None = None) -> JSONResponse:
