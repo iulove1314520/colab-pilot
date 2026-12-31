@@ -1,13 +1,15 @@
 import * as React from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { Outlet } from 'react-router-dom'
+import { Outlet, useLocation } from 'react-router-dom'
 import { realtimeClient } from '@/api/wsClient'
+import { ErrorBoundary } from '@/components/ui/ErrorBoundary'
 import { MobileBottomNav, MobileDrawer } from './MobileNav'
 import { Sidebar } from './Sidebar'
 import { TopHeader } from './TopHeader'
 
 export function AppShell() {
   const queryClient = useQueryClient()
+  const { pathname } = useLocation()
 
   React.useEffect(() => {
     realtimeClient.connect(queryClient)
@@ -22,7 +24,9 @@ export function AppShell() {
       <div className="flex min-w-0 flex-1 flex-col">
         <TopHeader />
         <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-5 pb-24 sm:px-6 sm:py-6 lg:px-8 lg:py-6 lg:pb-8">
-          <Outlet />
+          <ErrorBoundary resetKeys={[pathname]} title="当前页面渲染异常">
+            <Outlet />
+          </ErrorBoundary>
         </main>
       </div>
       <MobileBottomNav />

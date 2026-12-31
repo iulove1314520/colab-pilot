@@ -5,6 +5,10 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
 }
 
+export function getErrorMessage(error: unknown): string | undefined {
+  return error instanceof Error && error.message ? error.message : undefined
+}
+
 export function formatNumber(value: number, decimals = 1): string {
   return value.toLocaleString('zh-CN', {
     minimumFractionDigits: decimals,

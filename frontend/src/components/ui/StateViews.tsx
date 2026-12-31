@@ -1,5 +1,6 @@
 import * as React from 'react'
 import { AlertCircle, Clock, Inbox, RefreshCw } from 'lucide-react'
+import { cn } from '@/lib/utils'
 import { Button } from './Button'
 import { Skeleton } from './Skeleton'
 
@@ -49,6 +50,55 @@ export function ErrorState({
         <Button variant="secondary" size="sm" className="mt-4" onClick={onRetry}>
           <RefreshCw className="h-3.5 w-3.5" />
           重新加载
+        </Button>
+      ) : null}
+    </div>
+  )
+}
+
+export function InlineErrorBanner({
+  title = '数据加载失败',
+  message,
+  onRetry,
+  isRetrying,
+  className,
+}: {
+  title?: string
+  message?: string
+  onRetry?: () => void
+  isRetrying?: boolean
+  className?: string
+}) {
+  return (
+    <div
+      role="alert"
+      className={cn(
+        'flex flex-wrap items-center justify-between gap-2 rounded-md border border-status-danger/30 bg-status-danger-bg px-3 py-2.5 text-xs',
+        className,
+      )}
+    >
+      <div className="flex min-w-0 items-start gap-2">
+        <AlertCircle
+          className="mt-0.5 h-3.5 w-3.5 shrink-0 text-status-danger"
+          aria-hidden="true"
+        />
+        <div className="min-w-0">
+          <p className="font-medium text-text-primary">{title}</p>
+          {message ? (
+            <p className="mt-0.5 break-words text-[11px] text-text-secondary">{message}</p>
+          ) : null}
+        </div>
+      </div>
+      {onRetry ? (
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={onRetry}
+          loading={isRetrying}
+          className="shrink-0"
+        >
+          <RefreshCw className="h-3 w-3" />
+          重试
         </Button>
       ) : null}
     </div>
