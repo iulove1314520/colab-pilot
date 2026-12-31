@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/Button'
 import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { Input, Label, SelectField } from '@/components/ui/Input'
+import { NumberInput } from '@/components/ui/NumberInput'
 import { ErrorState, PageLoadingSkeleton } from '@/components/ui/StateViews'
 import { Switch } from '@/components/ui/Switch'
 import {
@@ -137,78 +138,74 @@ export function SettingsPage() {
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             <div>
               <Label htmlFor="set-run-mins">默认运行时长 (run_minutes)</Label>
-              <Input
+              <NumberInput
                 id="set-run-mins"
-                type="number"
                 className="mono-num"
                 min={15}
+                fallback={120}
+                integer
                 value={form.run_minutes}
-                onChange={(e) =>
-                  updateForm({ run_minutes: Math.max(15, Number(e.target.value) || 120) })
-                }
+                onValueChange={(next) => updateForm({ run_minutes: next })}
               />
             </div>
             <div>
               <Label htmlFor="set-max-cu">单次消费上限 (max_session_cu)</Label>
-              <Input
+              <NumberInput
                 id="set-max-cu"
-                type="number"
                 className="mono-num"
                 min={1}
+                fallback={30}
                 value={form.max_session_cu}
-                onChange={(e) =>
-                  updateForm({ max_session_cu: Math.max(1, Number(e.target.value) || 30) })
-                }
+                onValueChange={(next) => updateForm({ max_session_cu: next })}
               />
             </div>
             <div>
               <Label htmlFor="set-reserve-cu">最低余额保护 (reserve_cu)</Label>
-              <Input
+              <NumberInput
                 id="set-reserve-cu"
-                type="number"
                 className="mono-num"
                 min={0}
+                fallback={50}
                 value={form.reserve_cu}
-                onChange={(e) =>
-                  updateForm({ reserve_cu: Math.max(0, Number(e.target.value) || 50) })
-                }
+                onValueChange={(next) => updateForm({ reserve_cu: next })}
               />
             </div>
             <div>
               <Label htmlFor="set-claim-mins">未接管回收时间 (claim_minutes)</Label>
-              <Input
+              <NumberInput
                 id="set-claim-mins"
-                type="number"
                 className="mono-num"
                 min={1}
+                fallback={15}
+                integer
                 value={form.claim_minutes}
-                onChange={(e) =>
-                  updateForm({ claim_minutes: Math.max(1, Number(e.target.value) || 15) })
-                }
+                onValueChange={(next) => updateForm({ claim_minutes: next })}
               />
             </div>
             <div>
               <Label htmlFor="set-max-sess">最大并发实例 (max_sessions)</Label>
-              <Input
+              <NumberInput
                 id="set-max-sess"
-                type="number"
                 className="mono-num"
                 min={1}
                 max={1}
+                fallback={1}
+                integer
                 value={form.max_sessions}
-                onChange={() => updateForm({ max_sessions: 1 })}
+                onValueChange={() => updateForm({ max_sessions: 1 })}
               />
             </div>
             <div>
               <Label htmlFor="set-max-req">最大并发调度 (max_concurrent_requests)</Label>
-              <Input
+              <NumberInput
                 id="set-max-req"
-                type="number"
                 className="mono-num"
                 min={1}
                 max={1}
+                fallback={1}
+                integer
                 value={form.max_concurrent_requests}
-                onChange={() => updateForm({ max_concurrent_requests: 1 })}
+                onValueChange={() => updateForm({ max_concurrent_requests: 1 })}
               />
             </div>
           </div>

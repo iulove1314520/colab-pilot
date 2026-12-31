@@ -12,6 +12,7 @@ import {
 import { Button } from '@/components/ui/Button'
 import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
 import { Input, Label, SelectField } from '@/components/ui/Input'
+import { NumberInput } from '@/components/ui/NumberInput'
 import { cn } from '@/lib/utils'
 import type { SchedulerFormDraft } from '@/stores/draftStore'
 import type { Account, Policy, Preflight, Template } from '@/types/api'
@@ -33,57 +34,6 @@ interface SchedulerPolicyPanelProps {
   onStart: () => void
 }
 
-interface NumericPolicyInputProps {
-  id: string
-  value: number
-  min: number
-  max?: number
-  step?: number
-  onCommit: (next: number) => void
-}
-
-function NumericPolicyInput({
-  id,
-  value,
-  min,
-  max,
-  step,
-  onCommit,
-}: NumericPolicyInputProps) {
-  const [editingText, setEditingText] = React.useState<string | null>(null)
-  const displayValue = editingText ?? String(value)
-
-  const handleChange = (raw: string) => {
-    const trimmed = raw.trim()
-    if (trimmed === '') {
-      setEditingText('')
-      return
-    }
-    const parsed = Number(trimmed)
-    const withinMax = max === undefined || parsed <= max
-    if (Number.isFinite(parsed) && parsed >= min && withinMax) {
-      setEditingText(null)
-      onCommit(parsed)
-      return
-    }
-    setEditingText(raw)
-  }
-
-  return (
-    <Input
-      id={id}
-      type="number"
-      min={min}
-      max={max}
-      step={step}
-      className="mono-num"
-      value={displayValue}
-      onChange={(e) => handleChange(e.target.value)}
-      onBlur={() => setEditingText(null)}
-    />
-  )
-}
-
 interface AdvancedPolicyFieldsProps {
   policy: Policy
   onUpdatePolicy: (patch: Partial<Policy>) => void
@@ -99,33 +49,32 @@ function AdvancedPolicyFields({ policy, onUpdatePolicy }: AdvancedPolicyFieldsPr
     >
       <div>
         <Label htmlFor="global-vram">全局最低显存 (GB)</Label>
-        <Input
+        <NumberInput
           id="global-vram"
-          type="number"
           min={0}
           step={1}
+          fallback={0}
+          integer
+          zeroAsEmpty
           placeholder="不限制（留空）"
           className="mono-num"
-          value={globalVramGb === 0 ? '' : globalVramGb}
-          onChange={(e) => {
-            const raw = e.target.value.trim()
-            onUpdatePolicy({
-              min_vram_mib: raw === '' ? 0 : gbToMib(Number(raw)),
-            })
-          }}
+          value={globalVramGb}
+          onValueChange={(gb) => onUpdatePolicy({ min_vram_mib: gbToMib(gb) })}
         />
       </div>
       <div>
         <Label htmlFor="retry-init">初始重试间隔 (秒)</Label>
-        <NumericPolicyInput
+        <NumberInput
           id="retry-init"
           min={10}
+          integer
+          className="mono-num"
           value={policy.retry.initial_seconds}
-          onCommit={(next) =>
+          onValueChange={(next) =>
             onUpdatePolicy({
               retry: {
                 ...policy.retry,
-                initial_seconds: Math.max(10, Math.round(next)),
+                initial_seconds: next,
               },
             })
           }
@@ -133,15 +82,17 @@ function AdvancedPolicyFields({ policy, onUpdatePolicy }: AdvancedPolicyFieldsPr
       </div>
       <div>
         <Label htmlFor="retry-cap">最大退避上限 (秒)</Label>
-        <NumericPolicyInput
+        <NumberInput
           id="retry-cap"
           min={30}
+          integer
+          className="mono-num"
           value={policy.retry.cap_seconds}
-          onCommit={(next) =>
+          onValueChange={(next) =>
             onUpdatePolicy({
               retry: {
                 ...policy.retry,
-                cap_seconds: Math.max(30, Math.round(next)),
+                cap_seconds: next,
               },
             })
           }
@@ -149,17 +100,18 @@ function AdvancedPolicyFields({ policy, onUpdatePolicy }: AdvancedPolicyFieldsPr
       </div>
       <div>
         <Label htmlFor="retry-mult">退避倍率</Label>
-        <NumericPolicyInput
+        <NumberInput
           id="retry-mult"
           min={1}
           max={5}
           step={0.1}
+          className="mono-num"
           value={policy.retry.multiplier}
-          onCommit={(next) =>
+          onValueChange={(next) =>
             onUpdatePolicy({
               retry: {
                 ...policy.retry,
-                multiplier: Math.max(1, next),
+                multiplier: next,
               },
             })
           }
@@ -187,28 +139,6 @@ export function SchedulerPolicyPanel({
 }: SchedulerPolicyPanelProps) {
   const [advancedOpen, setAdvancedOpen] = React.useState(false)
   const waitMinutes = secondsToMinutes(draft.policy.max_wait_seconds)
-  const [editingWaitText, setEditingWaitText] = React.useState<string | null>(null)
-
-  const waitInputValue = editingWaitText ?? String(waitMinutes)
-
-  const handleWaitMinutesChange = (raw: string) => {
-    const trimmed = raw.trim()
-    if (trimmed === '') {
-      setEditingWaitText('')
-      return
-    }
-    const parsed = Number(trimmed)
-    if (Number.isFinite(parsed) && parsed >= 1) {
-      setEditingWaitText(null)
-      onUpdatePolicy({ max_wait_seconds: minutesToSeconds(parsed) })
-      return
-    }
-    setEditingWaitText(raw)
-  }
-
-  const handleWaitMinutesBlur = () => {
-    setEditingWaitText(null)
-  }
 
   return (
     <Panel className="sticky top-18">
@@ -247,15 +177,16 @@ export function SchedulerPolicyPanel({
         <div className="grid grid-cols-2 gap-3">
           <div>
             <Label htmlFor="max-wait">最大等待时间 (分钟)</Label>
-            <Input
+            <NumberInput
               id="max-wait"
-              type="number"
               min={1}
               step={10}
+              integer
               className="mono-num"
-              value={waitInputValue}
-              onChange={(e) => handleWaitMinutesChange(e.target.value)}
-              onBlur={handleWaitMinutesBlur}
+              value={waitMinutes}
+              onValueChange={(minutes) =>
+                onUpdatePolicy({ max_wait_seconds: minutesToSeconds(minutes) })
+              }
             />
             <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
               {WAIT_PRESETS.map((preset) => {
@@ -265,7 +196,6 @@ export function SchedulerPolicyPanel({
                     key={preset.minutes}
                     type="button"
                     onClick={() => {
-                      setEditingWaitText(null)
                       onUpdatePolicy({
                         max_wait_seconds: minutesToSeconds(preset.minutes),
                       })

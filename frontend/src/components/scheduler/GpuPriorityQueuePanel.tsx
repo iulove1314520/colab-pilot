@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, GripVertical } from 'lucide-react'
 import { gbToMib, mibToGb } from '@/components/scheduler/schedulerUnits'
 import { Button } from '@/components/ui/Button'
 import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
+import { NumberInput } from '@/components/ui/NumberInput'
 import { cn, formatCuRate } from '@/lib/utils'
 import type { Candidate, Gpu, Hardware } from '@/types/api'
 
@@ -70,22 +71,17 @@ export function GpuPriorityQueuePanel({
                 <label className="flex items-center gap-1.5 text-[11px] text-text-tertiary">
                   <span>最低显存</span>
                   <div className="flex items-center rounded border border-border-default bg-bg-inset focus-within:border-accent">
-                    <input
-                      type="number"
+                    <NumberInput
                       min={0}
                       step={1}
+                      fallback={0}
+                      integer
+                      zeroAsEmpty
                       placeholder="不限"
                       aria-label={`${candidate.gpu} 最低显存 (GB)`}
-                      value={vramGb === 0 ? '' : vramGb}
-                      onChange={(e) => {
-                        const raw = e.target.value.trim()
-                        if (raw === '') {
-                          onUpdateMinVram(candidate.gpu, 0)
-                          return
-                        }
-                        onUpdateMinVram(candidate.gpu, gbToMib(Number(raw)))
-                      }}
-                      className="mono-num w-14 bg-transparent px-1.5 py-0.5 text-right text-xs text-text-primary placeholder:text-text-tertiary focus:outline-none"
+                      value={vramGb}
+                      onValueChange={(gb) => onUpdateMinVram(candidate.gpu, gbToMib(gb))}
+                      className="mono-num h-auto min-h-0 w-14 rounded-none border-0 bg-transparent px-1.5 py-0.5 text-right text-xs focus:border-transparent focus:outline-none"
                     />
                     <span className="pr-1.5 text-[10px] text-text-tertiary">GB</span>
                   </div>
