@@ -11,15 +11,8 @@ from colab_attempt import SingleAttempt
 from colab_auto_schedule import ColabAutoScheduler
 from colab_deployments import ColabDeploymentRunner
 from colab_hardware import ColabHardwareVerifier
-from colab_lease import (
-    ColabLeaseManager,
-    LeaseLocks,
-    mark_sync_needed,
-    remaining_seconds,
-)
+from colab_lease import ColabLeaseManager, LeaseLocks
 from colab_transport import (
-    KEEPALIVE_INTERVAL_SECONDS,
-    KEEPALIVE_RETRY_SECONDS,
     CancelIntent,
     ColabTransport,
     LiveSession,
@@ -30,14 +23,12 @@ from colab_transport import (
 from colab_watchdog import ColabWatchdogProbe
 from models import AttemptRecord, Session, Task
 from runtime_common import empty_metrics
-from storage import Problem, now
+from storage import Problem
 
 __all__ = [
     "AttemptRecord",
     "CancelIntent",
     "ColabRuntime",
-    "KEEPALIVE_INTERVAL_SECONDS",
-    "KEEPALIVE_RETRY_SECONDS",
     "LiveSession",
     "OwnedEndpoint",
     "PendingHardware",
@@ -49,9 +40,6 @@ __all__ = [
     "client",
     "colab_exec",
     "empty_metrics",
-    "mark_sync_needed",
-    "now",
-    "remaining_seconds",
 ]
 
 
@@ -83,15 +71,6 @@ class ColabRuntime:
             self._hardware,
         )
         self._hardware.set_completer(self._allocator)
-
-    def _sync_watchdog(self, session_id):
-        return self._watchdog.sync_watchdog(session_id)
-
-    def _keepalive_probe_sync(self, session_id, expected_task_id):
-        return self._watchdog.keepalive_probe_sync(session_id, expected_task_id)
-
-    def _execute_deployment_sync(self, dep_id):
-        return self._deployments.execute_deployment_sync(dep_id)
 
     def start_deployment(self, ctx, data):
         return self._deployments.start_deployment(ctx, data)
