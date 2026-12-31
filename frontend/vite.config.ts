@@ -10,6 +10,36 @@ export default defineConfig({
       '@': path.resolve(import.meta.dirname, './src'),
     },
   },
+  build: {
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            {
+              name: 'react-vendor',
+              test: /node_modules[\\/](react|react-dom|react-router|scheduler)[\\/]/,
+              priority: 40,
+            },
+            {
+              name: 'query-vendor',
+              test: /node_modules[\\/]@tanstack[\\/]react-query[\\/]/,
+              priority: 30,
+            },
+            {
+              name: 'ui-vendor',
+              test: /node_modules[\\/](@radix-ui|lucide-react|sonner)[\\/]/,
+              priority: 20,
+            },
+            {
+              name: 'charts-vendor',
+              test: /node_modules[\\/]recharts[\\/]/,
+              priority: 10,
+            },
+          ],
+        },
+      },
+    },
+  },
   server: {
     port: 5173,
     proxy: {
