@@ -1,19 +1,39 @@
 import { Input, Label, SelectField } from '@/components/ui/Input'
 import { Switch } from '@/components/ui/Switch'
+import { cn } from '@/lib/utils'
 import type { JsonSchemaObject, ScalarParamValue } from '@/types/api'
 
 interface SchemaFormProps {
   schema: JsonSchemaObject
   values: Record<string, ScalarParamValue>
   errors?: Record<string, string>
+  dirtyKeys?: ReadonlySet<string>
   onChange: (next: Record<string, ScalarParamValue>) => void
   idPrefix?: string
+}
+
+function FieldLabel({
+  htmlFor,
+  label,
+  required,
+}: {
+  htmlFor: string
+  label: string
+  required: boolean
+}) {
+  return (
+    <Label htmlFor={htmlFor}>
+      {label}
+      {required ? <span className="ml-0.5 text-status-danger">*</span> : null}
+    </Label>
+  )
 }
 
 export function SchemaForm({
   schema,
   values,
   errors = {},
+  dirtyKeys,
   onChange,
   idPrefix = 'schema',
 }: SchemaFormProps) {
@@ -39,13 +59,17 @@ export function SchemaForm({
         const label = prop.title ?? key
         const isReq = required.has(key)
         const err = errors[key]
+        const dirtyInputClass = dirtyKeys?.has(key) ? 'border-accent ring-1 ring-accent/25' : undefined
         const inputId = `${idPrefix}-${key}`
 
         if (prop.type === 'boolean') {
           return (
             <div
               key={key}
-              className="sm:col-span-2 flex items-center justify-between rounded-md border border-border-subtle bg-bg-subtle/40 px-3 py-2.5"
+              className={cn(
+                'sm:col-span-2 flex items-center justify-between rounded-md border border-border-subtle bg-bg-subtle/40 px-3 py-2.5',
+                dirtyInputClass,
+              )}
             >
               <div>
                 <div className="text-xs font-medium text-text-primary">{label}</div>
@@ -66,12 +90,10 @@ export function SchemaForm({
         if (prop.enum && prop.enum.length > 0) {
           return (
             <div key={key}>
-              <Label htmlFor={inputId}>
-                {label}
-                {isReq ? <span className="ml-0.5 text-status-danger">*</span> : null}
-              </Label>
+              <FieldLabel htmlFor={inputId} label={label} required={isReq} />
               <SelectField
                 id={inputId}
+                className={dirtyInputClass}
                 value={String(val)}
                 onChange={(e) => updateKey(key, e.target.value)}
               >
@@ -89,14 +111,11 @@ export function SchemaForm({
         if (prop.type === 'integer' || prop.type === 'number') {
           return (
             <div key={key}>
-              <Label htmlFor={inputId}>
-                {label}
-                {isReq ? <span className="ml-0.5 text-status-danger">*</span> : null}
-              </Label>
+              <FieldLabel htmlFor={inputId} label={label} required={isReq} />
               <Input
                 id={inputId}
                 type="number"
-                className="mono-num"
+                className={cn('mono-num', dirtyInputClass)}
                 min={prop.minimum}
                 max={prop.maximum}
                 step={prop.type === 'integer' ? 1 : 'any'}
@@ -115,14 +134,11 @@ export function SchemaForm({
 
         return (
           <div key={key} className="sm:col-span-2">
-            <Label htmlFor={inputId}>
-              {label}
-              {isReq ? <span className="ml-0.5 text-status-danger">*</span> : null}
-            </Label>
+            <FieldLabel htmlFor={inputId} label={label} required={isReq} />
             <Input
               id={inputId}
               type="text"
-              className="font-mono"
+              className={cn('font-mono', dirtyInputClass)}
               placeholder={prop.pattern ? `匹配 ${prop.pattern}` : undefined}
               value={String(val)}
               onChange={(e) => updateKey(key, e.target.value)}

@@ -29,11 +29,13 @@ import type {
   Task,
   Telegram,
   Template,
+  TemplateInput,
   ToggleRequest,
 } from '@/types/api'
 
 export interface ApiFetchMockOptions {
   provider?: HealthProvider
+  extraTemplates?: Template[]
 }
 
 export interface ApiFetchMockHandle {
@@ -267,6 +269,7 @@ export function installApiFetchMock(options: ApiFetchMockOptions = {}): ApiFetch
       is_default: false,
       updated_at: isoNow,
     },
+    ...(options.extraTemplates ?? []),
   ]
 
   const templatePlans: Record<string, DeploymentPlan> = {
@@ -316,7 +319,7 @@ export function installApiFetchMock(options: ApiFetchMockOptions = {}): ApiFetch
       needs: ['gpu'],
       parameters_schema: {
         type: 'object',
-        properties: { port: { type: 'integer', default: 8188 } },
+        properties: { port: { type: 'integer', default: 8188, minimum: 1024, maximum: 65535 } },
       },
     },
     {
@@ -446,6 +449,76 @@ export function installApiFetchMock(options: ApiFetchMockOptions = {}): ApiFetch
   const weekdayHourBuckets = buildWeekdayHourBuckets()
 
   const requests: ApiFetchMockHandle['requests'] = []
+
+  function handleTemplateRoute(method: string, path: string, body: unknown): Response | null {
+    if (method === 'GET' && path === '/templates') {
+      const page: Page<Template> = { items: templates, total: templates.length }
+      return jsonResponse(page)
+    }
+
+    if (method === 'POST' && path === '/templates') {
+      const payload = body as TemplateInput
+      const created: Template = {
+        id: `tpl_created_${templates.length + 1}`,
+        name: payload.name,
+        kind: payload.kind,
+        parameters: payload.parameters ?? {},
+        plugin: payload.plugin ?? null,
+        is_default: false,
+        updated_at: new Date().toISOString(),
+      }
+      templates.push(created)
+      templatePlans[created.id] = {
+        kind: created.kind,
+        simulation_only: true,
+        deployable: created.kind !== 'minimax_h3',
+        required_files: [],
+        services:
+          created.kind === 'comfyui'
+            ? [`127.0.0.1:${String(created.parameters.port ?? 8188)}`]
+            : [],
+        skipped_stages: [],
+        blockers: created.kind === 'minimax_h3' ? ['plugin_untrusted'] : [],
+      }
+      return jsonResponse(created, 201)
+    }
+
+    const updateTplMatch = path.match(/^\/templates\/([^/]+)$/)
+    if (method === 'PUT' && updateTplMatch) {
+      const payload = body as TemplateInput
+      const idx = templates.findIndex((t) => t.id === updateTplMatch[1])
+      if (idx === -1) {
+        return jsonResponse(
+          { code: 'not_found', message: 'Template not found', request_id: 'req_test_404', retry_after_seconds: null },
+          404,
+        )
+      }
+      const updated: Template = {
+        ...templates[idx],
+        name: payload.name,
+        kind: payload.kind,
+        parameters: payload.parameters ?? {},
+        plugin: payload.plugin ?? null,
+        updated_at: new Date().toISOString(),
+      }
+      templates[idx] = updated
+      if (updated.kind === 'comfyui') {
+        templatePlans[updated.id] = {
+          ...(templatePlans[updated.id] ?? templatePlans.tpl_comfyui),
+          services: [`127.0.0.1:${String(updated.parameters.port ?? 8188)}`],
+        }
+      }
+      return jsonResponse(updated)
+    }
+
+    const planMatch = path.match(/^\/templates\/([^/]+)\/plan$/)
+    if (method === 'GET' && planMatch) {
+      const plan = templatePlans[planMatch[1]] ?? templatePlans.tpl_clean
+      return jsonResponse(plan)
+    }
+
+    return null
+  }
 
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const rawUrl = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
@@ -624,15 +697,9 @@ export function installApiFetchMock(options: ApiFetchMockOptions = {}): ApiFetch
       return jsonResponse(page)
     }
 
-    if (method === 'GET' && path === '/templates') {
-      const page: Page<Template> = { items: templates, total: templates.length }
-      return jsonResponse(page)
-    }
-
-    const planMatch = path.match(/^\/templates\/([^/]+)\/plan$/)
-    if (method === 'GET' && planMatch) {
-      const plan = templatePlans[planMatch[1]] ?? templatePlans.tpl_clean
-      return jsonResponse(plan)
+    const templateResponse = handleTemplateRoute(method, path, body)
+    if (templateResponse) {
+      return templateResponse
     }
 
     if (method === 'GET' && path === '/deployments') {
