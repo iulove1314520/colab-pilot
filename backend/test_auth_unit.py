@@ -170,7 +170,7 @@ def test_web_auth_challenge_cache_limit_and_passkey_login_returns_cookie(
     try:
         auth = web_auth.WebAuth(db, SECRET, "https://pilot.example.invalid")
         cache = {}
-        for idx in range(64):
+        for idx in range(web_auth.MAX_CLIENT_CHALLENGES):
             auth._remember(cache, f"c-{idx}".encode("ascii"))
         with pytest.raises(Problem) as exc_info:
             auth._remember(cache, b"overflow")
@@ -217,3 +217,59 @@ def test_web_auth_challenge_cache_limit_and_passkey_login_returns_cookie(
         assert auth.verify_cookie(cookie.value) is True
     finally:
         db.engine.dispose()
+
+
+def test_web_auth_limit_login_per_client_isolation_and_bucket_eviction(monkeypatch):
+    auth = web_auth.WebAuth(None, SECRET, "https://pilot.example.invalid")
+    for _ in range(web_auth.LOGIN_LIMIT):
+        auth.limit_login("198.51.100.10")
+    with pytest.raises(Problem) as exc_info:
+        auth.limit_login("198.51.100.10")
+    assert exc_info.value.status == 429
+    assert exc_info.value.retry_after == str(web_auth.LOGIN_WINDOW)
+
+    # Another client is unaffected by the first client's exhausted bucket.
+    auth.limit_login("203.0.113.20")
+
+    # Bounded client map evicts oldest idle buckets instead of growing unbounded.
+    monkeypatch.setattr(web_auth, "MAX_LOGIN_CLIENTS", 3)
+    bounded = web_auth.WebAuth(None, SECRET, "https://pilot.example.invalid")
+    for client in ("c1", "c2", "c3", "c4"):
+        bounded.limit_login(client)
+    assert list(bounded._attempts.keys()) == ["c2", "c3", "c4"]
+
+
+def test_web_auth_challenge_cache_evicts_oldest_globally_without_starving_other_clients():
+    auth = web_auth.WebAuth(None, SECRET, "https://pilot.example.invalid")
+    cache = {}
+    clients_needed = web_auth.MAX_CHALLENGES // web_auth.MAX_CLIENT_CHALLENGES
+    for c_idx in range(clients_needed):
+        for idx in range(web_auth.MAX_CLIENT_CHALLENGES):
+            auth._remember(cache, f"c-{c_idx}-{idx}".encode("ascii"), f"client-{c_idx}")
+    assert len(cache) == web_auth.MAX_CHALLENGES
+
+    # A new client still succeeds by evicting the oldest global entry.
+    auth._remember(cache, b"operator-challenge", "operator")
+    assert len(cache) == web_auth.MAX_CHALLENGES
+    assert b"c-0-0" not in cache
+    assert auth._consume(cache, _make_credential(b"operator-challenge")) == b"operator-challenge"
+
+
+def test_client_key_trusted_proxy_and_none_client(monkeypatch):
+    import auth_routes
+
+    def make_req(host: str | None, xff: str | None = None):
+        client = SimpleNamespace(host=host) if host is not None else None
+        headers = {"x-forwarded-for": xff} if xff is not None else {}
+        return SimpleNamespace(client=client, headers=headers)
+
+    monkeypatch.delenv("PILOT_TRUSTED_PROXIES", raising=False)
+    assert auth_routes._client_key(make_req(None)) == "unknown"
+    assert auth_routes._client_key(make_req("198.51.100.5", "203.0.113.9")) == "198.51.100.5"
+    assert auth_routes._client_key(make_req("127.0.0.1", "203.0.113.9")) == "203.0.113.9"
+    assert auth_routes._client_key(make_req("::1", "1.2.3.4, 203.0.113.9")) == "203.0.113.9"
+    assert auth_routes._client_key(make_req("127.0.0.1")) == "127.0.0.1"
+
+    monkeypatch.setenv("PILOT_TRUSTED_PROXIES", "10.0.0.0/24")
+    assert auth_routes._client_key(make_req("10.0.0.5", "203.0.113.20")) == "203.0.113.20"
+    assert auth_routes._client_key(make_req("127.0.0.1", "203.0.113.20")) == "127.0.0.1"

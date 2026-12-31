@@ -13,7 +13,7 @@
     "storage.py": 378,
     "telegram_bot.py": 435,
     "telegram_views.py": 472,
-    "web_auth.py": 315
+    "web_auth.py": 311
   },
   "default_max_function_lines": 80,
   "max_function_lines": {}

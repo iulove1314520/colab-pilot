@@ -5,7 +5,7 @@ import hashlib
 import hmac
 import json
 import threading
-from collections import deque
+from collections import OrderedDict, deque
 from dataclasses import dataclass
 from datetime import timedelta
 from secrets import compare_digest
@@ -50,28 +50,27 @@ from storage import Problem, now
 
 SESSION_TTL = 7 * 86400
 CHALLENGE_TTL = 300
+LOGIN_LIMIT = 30
+LOGIN_WINDOW = 60
+MAX_LOGIN_CLIENTS = 1024
+MAX_CHALLENGES = 64
+MAX_CLIENT_CHALLENGES = 16
 
 __all__ = [
-    "CHALLENGE_TTL",
-    "COOKIE_NAME",
-    "PUBLIC_AUTH_PATHS",
-    "SESSION_TTL",
-    "AuthSessionStatus",
-    "AuthStore",
-    "PasskeyList",
-    "PasskeyLoginVerify",
-    "PasskeyOptions",
-    "PasskeyRecord",
-    "PasskeyRegisterVerify",
-    "PasskeySummary",
-    "SessionCookie",
-    "TokenLogin",
-    "WebAuth",
-    "WebSession",
-    "bytes_to_base64url",
-    "verify_authentication_response",
-    "verify_registration_response",
+    "CHALLENGE_TTL", "COOKIE_NAME", "LOGIN_LIMIT", "LOGIN_WINDOW",
+    "MAX_CHALLENGES", "MAX_CLIENT_CHALLENGES", "MAX_LOGIN_CLIENTS",
+    "PUBLIC_AUTH_PATHS", "SESSION_TTL", "AuthSessionStatus", "AuthStore",
+    "PasskeyList", "PasskeyLoginVerify", "PasskeyOptions", "PasskeyRecord",
+    "PasskeyRegisterVerify", "PasskeySummary", "SessionCookie", "TokenLogin",
+    "WebAuth", "WebSession", "bytes_to_base64url",
+    "verify_authentication_response", "verify_registration_response",
 ]
+
+
+def _rate_limited() -> Problem:
+    error = Problem("rate_limited", 429)
+    error.retry_after = str(LOGIN_WINDOW)
+    return error
 
 
 @dataclass(frozen=True)
@@ -97,30 +96,42 @@ class WebAuth:
         self._lock = threading.RLock()
         self._reg_challenge = {}
         self._auth_challenge = {}
-        self._attempts = deque()
+        self._attempts: OrderedDict[str, deque[float]] = OrderedDict()
 
-    def limit_login(self):
+    def limit_login(self, client_key: str = "default") -> None:
+        key = client_key or "default"
         with self._lock:
             at = monotonic()
-            while self._attempts and self._attempts[0] <= at - 60:
-                self._attempts.popleft()
-            if len(self._attempts) >= 30:
-                error = Problem("rate_limited", 429)
-                error.retry_after = "60"
-                raise error
-            self._attempts.append(at)
+            bucket = self._attempts.get(key)
+            if bucket is None:
+                if len(self._attempts) >= MAX_LOGIN_CLIENTS:
+                    self._attempts.popitem(last=False)
+                bucket = self._attempts[key] = deque()
+            else:
+                self._attempts.move_to_end(key)
+            while bucket and bucket[0] <= at - LOGIN_WINDOW:
+                bucket.popleft()
+            if len(bucket) >= LOGIN_LIMIT:
+                raise _rate_limited()
+            bucket.append(at)
 
-    def _remember(self, cache, challenge):
+    def _remember(self, cache, challenge, client_key: str = "default") -> None:
+        key = client_key or "default"
         with self._lock:
             at = now()
-            for key in list(cache):
-                if cache[key] <= at:
-                    del cache[key]
-            if len(cache) >= 64:
-                error = Problem("rate_limited", 429)
-                error.retry_after = "60"
-                raise error
-            cache[challenge] = at + timedelta(seconds=CHALLENGE_TTL)
+            for item in list(cache):
+                entry = cache[item]
+                if (entry[0] if isinstance(entry, tuple) else entry) <= at:
+                    del cache[item]
+            client_count = sum(
+                1 for e in cache.values()
+                if (e[1] if isinstance(e, tuple) else "default") == key
+            )
+            if client_count >= MAX_CLIENT_CHALLENGES:
+                raise _rate_limited()
+            while len(cache) >= MAX_CHALLENGES:
+                cache.pop(next(iter(cache)))
+            cache[challenge] = (at + timedelta(seconds=CHALLENGE_TTL), key)
 
     def _consume(self, cache, credential):
         try:
@@ -134,29 +145,23 @@ class WebAuth:
         except (KeyError, TypeError, ValueError, RecursionError):
             return None
         with self._lock:
-            expiry = cache.pop(key, None)
+            entry = cache.pop(key, None)
+            expiry = entry[0] if isinstance(entry, tuple) else entry
             return key if expiry and expiry > now() else None
 
     def _sign(self, sid: str, exp: int) -> str:
         payload = f"{sid}.{exp}".encode("ascii")
         sig = hmac.new(self.secret.encode("ascii"), payload, hashlib.sha256).digest()
-        return (
-            f"{sid}.{exp}.{base64.urlsafe_b64encode(sig).decode('ascii').rstrip('=')}"
-        )
+        return f"{sid}.{exp}.{base64.urlsafe_b64encode(sig).decode('ascii').rstrip('=')}"
 
     def _parse_cookie(self, raw: str | None) -> str | None:
-        if not raw:
+        if not raw or not raw.isascii():
             return None
         parts = raw.split(".")
         if len(parts) != 3:
             return None
         sid, exp_s, _ = parts
-        if (
-            not raw.isascii()
-            or len(sid) != 32
-            or len(exp_s) > 12
-            or not exp_s.isdecimal()
-        ):
+        if len(sid) != 32 or len(exp_s) > 12 or not exp_s.isdecimal():
             return None
         exp = int(exp_s)
         if exp <= int(now().timestamp()):
@@ -176,17 +181,11 @@ class WebAuth:
     def issue_cookie(self) -> SessionCookie:
         sid = uuid4().hex
         expires_at = now() + timedelta(seconds=SESSION_TTL)
-        sess = WebSession(id=sid, expires_at=expires_at)
-        self.store.save_session(sess)
+        self.store.save_session(WebSession(id=sid, expires_at=expires_at))
         value = self._sign(sid, int(expires_at.timestamp()))
         return SessionCookie(
-            name=COOKIE_NAME,
-            value=value,
-            max_age=SESSION_TTL,
-            path="/api/v1",
-            httponly=True,
-            secure=self.secure_cookie,
-            samesite="strict",
+            name=COOKIE_NAME, value=value, max_age=SESSION_TTL, path="/api/v1",
+            httponly=True, secure=self.secure_cookie, samesite="strict",
         )
 
     def revoke_cookie(self, raw: str | None) -> None:
@@ -203,10 +202,7 @@ class WebAuth:
 
     def register_options(self) -> dict[str, Any]:
         self._require_rp()
-        existing = [
-            PublicKeyCredentialDescriptor(id=base64url_to_bytes(p.id))
-            for p in self.passkeys()
-        ]
+        existing = [PublicKeyCredentialDescriptor(id=base64url_to_bytes(p.id)) for p in self.passkeys()]
         opts = generate_registration_options(
             rp_id=self.rp_id,
             rp_name="Colab Pilot",
@@ -252,7 +248,7 @@ class WebAuth:
             last_used_at=record.last_used_at,
         )
 
-    def login_options(self) -> dict[str, Any]:
+    def login_options(self, client_key: str = "default") -> dict[str, Any]:
         self._require_rp()
         keys = self.passkeys()
         if not keys:
@@ -265,7 +261,7 @@ class WebAuth:
             allow_credentials=allow,
             user_verification=UserVerificationRequirement.REQUIRED,
         )
-        self._remember(self._auth_challenge, opts.challenge)
+        self._remember(self._auth_challenge, opts.challenge, client_key=client_key)
         return json.loads(options_to_json(opts))
 
     def login_verify(
