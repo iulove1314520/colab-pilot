@@ -149,6 +149,108 @@ def _valid_template_id(store, template_id):
     return template_id
 
 
+_UNSET = object()
+
+
+def _daily_input(
+    current,
+    *,
+    timezone,
+    template_id,
+    enabled=None,
+    start_time=None,
+    end_time=None,
+    policy=_UNSET,
+):
+    resolved_policy = (
+        current.policy.model_copy(deep=True)
+        if policy is _UNSET and current.policy
+        else None
+        if policy is _UNSET
+        else policy
+    )
+    return AutoScheduleInput(
+        enabled=current.enabled if enabled is None else enabled,
+        timezone=timezone,
+        start_time=current.start_time if start_time is None else start_time,
+        end_time=current.end_time if end_time is None else end_time,
+        weekdays=current.weekdays,
+        policy=resolved_policy,
+        template_id=template_id,
+    )
+
+
+def _parse_daily_schedule(store, current, low, tz_name, template_id):
+    usage_error = f"⚠️ {html.escape(DAILY_USAGE)}"
+    match = re.fullmatch(
+        r"([0-9]{1,2}):([0-9]{2})\s*[-~～–—]\s*([0-9]{1,2}):([0-9]{2})(?:\s+([a-z0-9]+)(?:\s+([a-z0-9]+))?)?",
+        low,
+    )
+    if not match:
+        return None, usage_error
+    sh, sm, eh, em = map(int, match.group(1, 2, 3, 4))
+    mode_arg, vram_arg = match.group(5), match.group(6)
+    if not (0 <= sh <= 23 and 0 <= sm <= 59 and 0 <= eh <= 23 and 0 <= em <= 59) or (
+        sh,
+        sm,
+    ) == (eh, em):
+        return None, usage_error
+    if vram_arg is not None and (mode_arg != "a100" or vram_arg not in A100_VRAM_TIERS):
+        return None, usage_error
+    if mode_arg is None:
+        policy = _UNSET
+    elif mode_arg == "auto":
+        policy = None
+    elif mode_arg in GPU_COMMANDS:
+        policy = store.settings().policy.model_copy(deep=True)
+        select_gpu(policy, mode_arg, min_vram_mib=A100_VRAM_TIERS.get(vram_arg))
+    else:
+        return None, usage_error
+    data = _daily_input(
+        current,
+        timezone=tz_name,
+        template_id=template_id,
+        enabled=True,
+        start_time=f"{sh:02d}:{sm:02d}",
+        end_time=f"{eh:02d}:{em:02d}",
+        policy=policy,
+    )
+    return data, None
+
+
+def _parse_daily_input(store, current, action, arg, target, tz_name, template_id):
+    if action == "daily_toggle":
+        if target not in ("on", "off"):
+            return None, f"⚠️ {html.escape(zh_error('invalid_request'))}"
+        return (
+            _daily_input(
+                current,
+                timezone=tz_name,
+                template_id=template_id,
+                enabled=target == "on",
+            ),
+            None,
+        )
+    raw_parts = arg.strip().split(None, 1)
+    low = arg.strip().lower()
+    if len(raw_parts) == 2 and raw_parts[0].lower() == "tz":
+        tz_arg = raw_parts[1].strip()
+        if not (1 <= len(tz_arg) <= 64):
+            return None, f"⚠️ {html.escape(DAILY_USAGE)}"
+        return _daily_input(current, timezone=tz_arg, template_id=template_id), None
+    if low in ("on", "off"):
+        return (
+            _daily_input(
+                current,
+                timezone=tz_name,
+                template_id=template_id,
+                enabled=low == "on",
+            ),
+            None,
+        )
+    return _parse_daily_schedule(store, current, low, tz_name, template_id)
+
+
 def handle_daily(store, action, arg, target, *, allow_enable=True, at=None):
     current_time = at if at is not None else storage.now()
     current = auto_schedule.load(store)
@@ -162,86 +264,11 @@ def handle_daily(store, action, arg, target, *, allow_enable=True, at=None):
         if current.updated_at is not None
         else configured_timezone_name()
     )
-    if action == "daily_toggle":
-        if target not in ("on", "off"):
-            return f"⚠️ {html.escape(zh_error('invalid_request'))}", None
-        data = AutoScheduleInput(
-            enabled=target == "on",
-            timezone=tz_name,
-            start_time=current.start_time,
-            end_time=current.end_time,
-            weekdays=current.weekdays,
-            policy=current.policy.model_copy(deep=True) if current.policy else None,
-            template_id=template_id,
-        )
-    else:
-        raw_parts = arg.strip().split(None, 1)
-        low = arg.strip().lower()
-        if len(raw_parts) == 2 and raw_parts[0].lower() == "tz":
-            tz_arg = raw_parts[1].strip()
-            if not (1 <= len(tz_arg) <= 64):
-                return f"⚠️ {html.escape(DAILY_USAGE)}", None
-            data = AutoScheduleInput(
-                enabled=current.enabled,
-                timezone=tz_arg,
-                start_time=current.start_time,
-                end_time=current.end_time,
-                weekdays=current.weekdays,
-                policy=current.policy.model_copy(deep=True) if current.policy else None,
-                template_id=template_id,
-            )
-        elif low in ("on", "off"):
-            data = AutoScheduleInput(
-                enabled=low == "on",
-                timezone=tz_name,
-                start_time=current.start_time,
-                end_time=current.end_time,
-                weekdays=current.weekdays,
-                policy=current.policy.model_copy(deep=True) if current.policy else None,
-                template_id=template_id,
-            )
-        else:
-            match = re.fullmatch(
-                r"([0-9]{1,2}):([0-9]{2})\s*[-~～–—]\s*([0-9]{1,2}):([0-9]{2})(?:\s+([a-z0-9]+)(?:\s+([a-z0-9]+))?)?",
-                low,
-            )
-            if not match:
-                return f"⚠️ {html.escape(DAILY_USAGE)}", None
-            sh, sm, eh, em = map(int, match.group(1, 2, 3, 4))
-            mode_arg = match.group(5)
-            vram_arg = match.group(6)
-            if not (
-                0 <= sh <= 23 and 0 <= sm <= 59 and 0 <= eh <= 23 and 0 <= em <= 59
-            ) or (sh, sm) == (eh, em):
-                return f"⚠️ {html.escape(DAILY_USAGE)}", None
-            if vram_arg is not None and (
-                mode_arg != "a100" or vram_arg not in A100_VRAM_TIERS
-            ):
-                return f"⚠️ {html.escape(DAILY_USAGE)}", None
-            if mode_arg is None:
-                policy = (
-                    current.policy.model_copy(deep=True) if current.policy else None
-                )
-            elif mode_arg == "auto":
-                policy = None
-            elif mode_arg in GPU_COMMANDS:
-                policy = store.settings().policy.model_copy(deep=True)
-                select_gpu(
-                    policy,
-                    mode_arg,
-                    min_vram_mib=A100_VRAM_TIERS.get(vram_arg),
-                )
-            else:
-                return f"⚠️ {html.escape(DAILY_USAGE)}", None
-            data = AutoScheduleInput(
-                enabled=True,
-                timezone=tz_name,
-                start_time=f"{sh:02d}:{sm:02d}",
-                end_time=f"{eh:02d}:{em:02d}",
-                weekdays=current.weekdays,
-                policy=policy,
-                template_id=template_id,
-            )
+    data, error = _parse_daily_input(
+        store, current, action, arg, target, tz_name, template_id
+    )
+    if error:
+        return error, None
     try:
         updated = auto_schedule.save_input(
             store, data, allow_enable=allow_enable, at=current_time
