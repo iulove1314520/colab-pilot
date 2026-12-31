@@ -63,6 +63,7 @@ export function TemplatesPage() {
   const [editor, setEditor] = React.useState<EditorState>(EMPTY_EDITOR)
   const [formErrors, setFormErrors] = React.useState<Record<string, string>>({})
   const [deleteTarget, setDeleteTarget] = React.useState<Template | null>(null)
+  const [exportingId, setExportingId] = React.useState<string | null>(null)
   const fileInputRef = React.useRef<HTMLInputElement>(null)
 
   const { data: page, isLoading, isError, refetch } = useTemplates()
@@ -86,12 +87,14 @@ export function TemplatesPage() {
     onSuccess: () => {
       toast.success('已复制模板')
     },
+    onError: (err) => toast.error(err instanceof Error ? err.message : '复制模板失败'),
   })
 
   const defaultMutation = useSetDefaultTemplate({
     onSuccess: () => {
       toast.success('已设为默认模板')
     },
+    onError: (err) => toast.error(err instanceof Error ? err.message : '设为默认模板失败'),
   })
 
   const deleteMutation = useDeleteTemplate({
@@ -99,12 +102,14 @@ export function TemplatesPage() {
       toast.info('模板已删除')
       setDeleteTarget(null)
     },
+    onError: (err) => toast.error(err instanceof Error ? err.message : '删除模板失败'),
   })
 
   const exportMutation = useExportTemplate()
   const importMutation = useImportTemplate()
 
   const handleExportSingle = async (tpl: Template) => {
+    setExportingId(tpl.id)
     try {
       const exported = await exportMutation.mutateAsync(tpl.id)
       downloadFile(
@@ -115,6 +120,8 @@ export function TemplatesPage() {
       toast.success(`已导出模板「${tpl.name}」（TemplateInput，不含 ID 与凭据）`)
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '导出失败')
+    } finally {
+      setExportingId(null)
     }
   }
 
@@ -253,6 +260,7 @@ export function TemplatesPage() {
                       <Button
                         variant="ghost"
                         size="sm"
+                        loading={defaultMutation.isPending && defaultMutation.variables === tpl.id}
                         onClick={() => defaultMutation.mutate(tpl.id)}
                       >
                         <Star className="h-3.5 w-3.5" />
@@ -283,6 +291,7 @@ export function TemplatesPage() {
                     <Button
                       variant="ghost"
                       size="sm"
+                      loading={copyMutation.isPending && copyMutation.variables === tpl.id}
                       onClick={() => copyMutation.mutate(tpl.id)}
                     >
                       <Copy className="h-3.5 w-3.5" />
@@ -291,6 +300,7 @@ export function TemplatesPage() {
                     <Button
                       variant="ghost"
                       size="sm"
+                      loading={exportingId === tpl.id}
                       onClick={() => void handleExportSingle(tpl)}
                     >
                       <Download className="h-3.5 w-3.5" />

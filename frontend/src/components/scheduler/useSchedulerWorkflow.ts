@@ -130,18 +130,21 @@ export function useSchedulerWorkflow() {
     onSuccess: () => {
       toast.info('调度任务已暂停（绝对截止时间保持不变）')
     },
+    onError: (err) => toast.error(err instanceof Error ? err.message : '暂停调度任务失败'),
   })
 
   const resumeMutation = useResumeTask({
     onSuccess: () => {
       toast.success('调度任务已恢复')
     },
+    onError: (err) => toast.error(err instanceof Error ? err.message : '恢复调度任务失败'),
   })
 
   const cancelMutation = useCancelTask({
     onSuccess: () => {
       toast.info('调度任务已取消')
     },
+    onError: (err) => toast.error(err instanceof Error ? err.message : '取消调度任务失败'),
   })
 
   const handleModeChange = React.useCallback(
