@@ -160,122 +160,113 @@ def manage(store, id, action, body=None):
     return store.transition(session, "session.updated", True)
 
 
+def _maintain_session(store, session, at):
+    if session.ownership != "pilot" or session.account_id != "mock":
+        auto_schedule.mark_busy_if_pending(store, at)
+        return
+    if session.stop_at <= at or (session.claim_by and session.claim_by <= at):
+        release(store, session)
+        return
+    auto_schedule.mark_busy_if_pending(store, at)
+    if current := deployments.running(store, session.id):
+        result = deployments.advance(store, session, current)
+        if result.status == "failed" and store.settings().release_on_deploy_failure:
+            release(store, session)
+            return
+    warn_if_stopping(store, session, at)
+
+
+def _trigger_auto_schedule(store, at):
+    sched = auto_schedule.load(store)
+    window = auto_schedule.pending_window(sched, at)
+    if not window:
+        return
+    try:
+        with store.conn.begin_nested():
+            policy = sched.policy.model_copy(deep=True) if sched.policy else None
+            created = schedule(
+                store,
+                Schedule(account_id="mock", policy=policy, template_id=sched.template_id),
+                deadline=window.end,
+            )
+    except Problem as exc:
+        transient = exc.code in auto_schedule.TRANSIENT_ERRORS
+        retry_until = store.retry_at("mock") if exc.code == "rate_limited" else None
+        if retry_until:
+            backoff = add_seconds(at, auto_schedule.TRANSIENT_BACKOFF_SECONDS)
+            retry_until = max(retry_until, backoff)
+        outcome = (
+            "skipped_busy"
+            if exc.code == "conflict"
+            else "skipped_error"
+            if transient
+            else "skipped_blocked"
+        )
+        if exc.code == "low_balance":
+            store.emit("account.low_balance", "mock")
+        auto_schedule.record_outcome(
+            store,
+            window,
+            outcome,
+            at=at,
+            error=exc.code,
+            retry_at=retry_until,
+            consume_window=not transient,
+        )
+        return
+    auto_schedule.record_outcome(
+        store, window, "triggered", at=at, task_id=created.id, consume_window=True
+    )
+
+
+def _dispatch_task(store, task, at):
+    if task.status == "reconciling":
+        auto_schedule.mark_busy_if_pending(store, at)
+        return None
+    if task.status == "requesting":
+        auto_schedule.mark_busy_if_pending(store, at)
+        task.status = "reconciling"
+        task.error = "allocation_uncertain"
+        record_result(store, task)
+        store.transition(task, "task.updated", True)
+        return None
+    if task.deadline <= at:
+        finish_task(store, task, "timed_out", "timeout")
+        return None
+    auto_schedule.mark_busy_if_pending(store, at)
+    if task.status == "paused" or (task.next_attempt_at and task.next_attempt_at > at):
+        return None
+    if until := store.retry_at("mock"):
+        task.next_attempt_at = min(task.deadline, until)
+        store.save(task, True)
+        return None
+    report = billing.evaluate(
+        "mock",
+        account(store),
+        0,
+        store.settings(),
+        task.policy,
+        {g: rate(HOURLY) for g in Gpu},
+    )
+    if not report.allowed:
+        if "low_balance" in report.blockers:
+            store.emit("account.low_balance", "mock")
+        finish_task(store, task, "failed", report.blockers[0])
+        return None
+    return reserve_attempt(store, task, at)
+
+
 def reserve(db):
     with db.transaction(True) as store:
         at = now()
-        session = snapshot(store.active(Session), at)
-        if session:
-            if session.ownership != "pilot" or session.account_id != "mock":
-                auto_schedule.mark_busy_if_pending(store, at)
-                return None
-            if session.stop_at <= at or (session.claim_by and session.claim_by <= at):
-                release(store, session)
-                return None
-            auto_schedule.mark_busy_if_pending(store, at)
-            if current := deployments.running(store, session.id):
-                result = deployments.advance(store, session, current)
-                if (
-                    result.status == "failed"
-                    and store.settings().release_on_deploy_failure
-                ):
-                    release(store, session)
-                    return None
-            warn_if_stopping(store, session, at)
+        if session := snapshot(store.active(Session), at):
+            _maintain_session(store, session, at)
             return None
         task = store.active(Task)
         if not task:
-            sched = auto_schedule.load(store)
-            window = auto_schedule.pending_window(sched, at)
-            if not window:
-                return None
-            try:
-                with store.conn.begin_nested():
-                    created = schedule(
-                        store,
-                        Schedule(
-                            account_id="mock",
-                            policy=sched.policy.model_copy(deep=True)
-                            if sched.policy
-                            else None,
-                            template_id=sched.template_id,
-                        ),
-                        deadline=window.end,
-                    )
-            except Problem as exc:
-                transient = exc.code in auto_schedule.TRANSIENT_ERRORS
-                retry_until = (
-                    store.retry_at("mock") if exc.code == "rate_limited" else None
-                )
-                if retry_until:
-                    retry_until = max(
-                        retry_until,
-                        add_seconds(at, auto_schedule.TRANSIENT_BACKOFF_SECONDS),
-                    )
-                outcome = (
-                    "skipped_busy"
-                    if exc.code == "conflict"
-                    else "skipped_error"
-                    if transient
-                    else "skipped_blocked"
-                )
-                if exc.code == "low_balance":
-                    store.emit("account.low_balance", "mock")
-                auto_schedule.record_outcome(
-                    store,
-                    window,
-                    outcome,
-                    at=at,
-                    error=exc.code,
-                    retry_at=retry_until,
-                    consume_window=not transient,
-                )
-                return None
-            auto_schedule.record_outcome(
-                store,
-                window,
-                "triggered",
-                at=at,
-                task_id=created.id,
-                consume_window=True,
-            )
+            _trigger_auto_schedule(store, at)
             return None
-        if task.status == "reconciling":
-            auto_schedule.mark_busy_if_pending(store, at)
-            return None
-        if task.status == "requesting":
-            auto_schedule.mark_busy_if_pending(store, at)
-            task.status = "reconciling"
-            task.error = "allocation_uncertain"
-            record_result(store, task)
-            store.transition(task, "task.updated", True)
-            return None
-        if task.deadline <= at:
-            finish_task(store, task, "timed_out", "timeout")
-            return None
-        auto_schedule.mark_busy_if_pending(store, at)
-        if task.status == "paused" or (
-            task.next_attempt_at and task.next_attempt_at > at
-        ):
-            return None
-        until = store.retry_at("mock")
-        if until:
-            task.next_attempt_at = min(task.deadline, until)
-            store.save(task, True)
-            return None
-        report = billing.evaluate(
-            "mock",
-            account(store),
-            0,
-            store.settings(),
-            task.policy,
-            {g: rate(HOURLY) for g in Gpu},
-        )
-        if not report.allowed:
-            if "low_balance" in report.blockers:
-                store.emit("account.low_balance", "mock")
-            finish_task(store, task, "failed", report.blockers[0])
-            return None
-        return reserve_attempt(store, task, at)
+        return _dispatch_task(store, task, at)
 
 
 def complete(db, task, result):

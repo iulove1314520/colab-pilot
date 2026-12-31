@@ -45,51 +45,49 @@ def resolve_timezone(zone: str):
         raise ValueError("invalid_timezone") from exc
 
 
-def aggregate(store, period, group, metric="tasks", zone="UTC", gpu=None):
-    totals = defaultdict(Totals)
-    tz = resolve_timezone(zone)
-
+def _bucket_key(at, gpu, group, tz):
+    localized = at.astimezone(tz)
     if group == "weekday_hour":
-        for day in range(1, 8):
-            for hour in range(24):
-                totals[f"{day}-{hour:02d}"] = Totals()
+        return f"{localized.isoweekday()}-{localized.hour:02d}"
+    if group == "gpu":
+        return gpu
+    return localized.strftime({"hour": "%H", "day": "%Y-%m-%d", "month": "%Y-%m"}[group])
 
-    def key(at, gpu):
-        at = at.astimezone(tz)
-        if group == "weekday_hour":
-            return f"{at.isoweekday()}-{at.hour:02d}"
-        return (
-            gpu
-            if group == "gpu"
-            else at.strftime({"hour": "%H", "day": "%Y-%m-%d", "month": "%Y-%m"}[group])
+
+def _record_sample(record, attempts):
+    if attempts:
+        counted = (
+            record.status == "succeeded"
+            or record.error == "capacity_exhausted"
+            or (
+                record.status == "waiting"
+                and record.error == "provider_unavailable"
+                and record.allocated_gpu is None
+            )
         )
+        return (record.started_at, record.gpu) if counted else None
+    if record.status not in ("succeeded", "failed", "timed_out"):
+        return None
+    return record.created_at, record.policy.priority[0].gpu
 
+
+def _accumulate_requests(store, totals, period, group, tz, metric, gpu):
     attempts = metric == "attempts"
     for record in store.all(AttemptRecord if attempts else Task):
-        if attempts:
-            if not (
-                record.status == "succeeded"
-                or record.error == "capacity_exhausted"
-                or (
-                    record.status == "waiting"
-                    and record.error == "provider_unavailable"
-                    and record.allocated_gpu is None
-                )
-            ):
-                continue
-            start, requested = record.started_at, record.gpu
-        else:
-            if record.status not in ("succeeded", "failed", "timed_out"):
-                continue
-            start, requested = record.created_at, record.policy.priority[0].gpu
+        sample = _record_sample(record, attempts)
+        if sample is None:
+            continue
+        start, requested = sample
         if not record.finished_at or not period(start) or (gpu and requested != gpu):
             continue
-        item = totals[key(start, requested)]
+        item = totals[_bucket_key(start, requested, group, tz)]
         item.requests += 1
         if record.status == "succeeded":
             item.successes += 1
             item.wait += (record.finished_at - start).total_seconds()
-    at = now()
+
+
+def _accumulate_sessions(store, totals, period, group, tz, gpu, at):
     for session in store.all(Session):
         if (
             not session.started_at
@@ -111,7 +109,7 @@ def aggregate(store, period, group, metric="tasks", zone="UTC", gpu=None):
                     + timedelta(hours=1),
                 )
             )
-            item = totals[key(start, session.gpu)]
+            item = totals[_bucket_key(start, session.gpu, group, tz)]
             seconds = (stop - start).total_seconds()
             item.runtime += seconds
             price = session.rate.cu_per_hour
@@ -120,6 +118,17 @@ def aggregate(store, period, group, metric="tasks", zone="UTC", gpu=None):
             elif item.estimated is not None:
                 item.estimated += seconds * price / 3600
             start = stop
+
+
+def aggregate(store, period, group, metric="tasks", zone="UTC", gpu=None):
+    totals = defaultdict(Totals)
+    tz = resolve_timezone(zone)
+    if group == "weekday_hour":
+        for day in range(1, 8):
+            for hour in range(24):
+                totals[f"{day}-{hour:02d}"] = Totals()
+    _accumulate_requests(store, totals, period, group, tz, metric, gpu)
+    _accumulate_sessions(store, totals, period, group, tz, gpu, now())
     return [
         totals[k].bucket(k) for k in sorted(totals, reverse=group != "weekday_hour")
     ]

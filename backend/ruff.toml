@@ -19,11 +19,5 @@ extend-immutable-calls = [
 
 [lint.per-file-ignores]
 # Tracked legacy complexity hotspots; new modules and functions must obey C901 <= 12.
-"analytics.py" = ["C901"]
-"billing.py" = ["C901"]
-"runtime.py" = ["C901"]
-"telegram_bot.py" = ["C901"]
-"telegram_commands.py" = ["C901"]
-"telegram_daily.py" = ["C901"]
 "test_private_access.py" = ["C901"]
 
