@@ -2,6 +2,7 @@ import * as React from 'react'
 import { AlertTriangle, ChevronLeft, ChevronRight, Timer } from 'lucide-react'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
+import { EMPTY_LOGS } from '@/components/ui/logConstants'
 import { LogViewer } from '@/components/ui/LogViewer'
 import { useTaskAttempts, useTaskLogs } from '@/hooks'
 import { TASK_STATE_BADGE } from '@/lib/domainLabels'
@@ -116,8 +117,10 @@ function AttemptsTable({ attemptsPage, attemptsPageIdx, onPageChange }: Attempts
   )
 }
 
-export function TaskDiagnosticsBody({ task, isTaskInFlight }: TaskDiagnosticsBodyProps) {
-  const [attemptsPageIdx, setAttemptsPageIdx] = React.useState(0)
+const TaskDiagnosticsSummary = React.memo(function TaskDiagnosticsSummary({
+  task,
+  isTaskInFlight,
+}: TaskDiagnosticsBodyProps) {
   const [nowMs, setNowMs] = React.useState(() => Date.now())
 
   React.useEffect(() => {
@@ -125,6 +128,50 @@ export function TaskDiagnosticsBody({ task, isTaskInFlight }: TaskDiagnosticsBod
     const id = setInterval(() => setNowMs(Date.now()), 1000)
     return () => clearInterval(id)
   }, [isTaskInFlight])
+
+  const endTimeMs = task.finished_at ? new Date(task.finished_at).getTime() : nowMs
+  const elapsedSeconds = Math.max(
+    0,
+    Math.floor((endTimeMs - new Date(task.created_at).getTime()) / 1000),
+  )
+  const nextRetrySeconds =
+    isTaskInFlight && task.next_attempt_at
+      ? Math.max(0, Math.floor((new Date(task.next_attempt_at).getTime() - nowMs) / 1000))
+      : null
+
+  return (
+    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="rounded-md border border-border-subtle bg-bg-subtle/50 px-3 py-2.5">
+        <div className="text-[11px] text-text-tertiary">当前申请型号</div>
+        <div className="mono-num mt-1 text-base font-semibold text-text-primary">
+          {task.current_gpu ? `NVIDIA ${task.current_gpu}` : '--'}
+        </div>
+      </div>
+      <div className="rounded-md border border-border-subtle bg-bg-subtle/50 px-3 py-2.5">
+        <div className="text-[11px] text-text-tertiary">已等待时间</div>
+        <div className="mono-num mt-1 text-base font-semibold text-text-primary">
+          {formatDurationSeconds(elapsedSeconds)}
+        </div>
+      </div>
+      <div className="rounded-md border border-border-subtle bg-bg-subtle/50 px-3 py-2.5">
+        <div className="text-[11px] text-text-tertiary">尝试次数</div>
+        <div className="mono-num mt-1 text-base font-semibold text-text-primary">
+          {task.attempts} 次
+        </div>
+      </div>
+      <div className="rounded-md border border-border-subtle bg-bg-subtle/50 px-3 py-2.5">
+        <div className="text-[11px] text-text-tertiary">下次重试倒计时</div>
+        <div className="mono-num mt-1 flex items-center gap-1.5 text-base font-semibold text-accent">
+          <Timer className="h-4 w-4" aria-hidden="true" />
+          {nextRetrySeconds !== null ? formatCountdown(nextRetrySeconds) : '--'}
+        </div>
+      </div>
+    </div>
+  )
+})
+
+export function TaskDiagnosticsBody({ task, isTaskInFlight }: TaskDiagnosticsBodyProps) {
+  const [attemptsPageIdx, setAttemptsPageIdx] = React.useState(0)
 
   const pollInterval = isTaskInFlight ? undefined : false
 
@@ -143,45 +190,9 @@ export function TaskDiagnosticsBody({ task, isTaskInFlight }: TaskDiagnosticsBod
     },
   )
 
-  const endTimeMs = task.finished_at ? new Date(task.finished_at).getTime() : nowMs
-  const elapsedSeconds = Math.max(
-    0,
-    Math.floor((endTimeMs - new Date(task.created_at).getTime()) / 1000),
-  )
-  const nextRetrySeconds =
-    isTaskInFlight && task.next_attempt_at
-      ? Math.max(0, Math.floor((new Date(task.next_attempt_at).getTime() - nowMs) / 1000))
-      : null
-
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <div className="rounded-md border border-border-subtle bg-bg-subtle/50 px-3 py-2.5">
-          <div className="text-[11px] text-text-tertiary">当前申请型号</div>
-          <div className="mono-num mt-1 text-base font-semibold text-text-primary">
-            {task.current_gpu ? `NVIDIA ${task.current_gpu}` : '--'}
-          </div>
-        </div>
-        <div className="rounded-md border border-border-subtle bg-bg-subtle/50 px-3 py-2.5">
-          <div className="text-[11px] text-text-tertiary">已等待时间</div>
-          <div className="mono-num mt-1 text-base font-semibold text-text-primary">
-            {formatDurationSeconds(elapsedSeconds)}
-          </div>
-        </div>
-        <div className="rounded-md border border-border-subtle bg-bg-subtle/50 px-3 py-2.5">
-          <div className="text-[11px] text-text-tertiary">尝试次数</div>
-          <div className="mono-num mt-1 text-base font-semibold text-text-primary">
-            {task.attempts} 次
-          </div>
-        </div>
-        <div className="rounded-md border border-border-subtle bg-bg-subtle/50 px-3 py-2.5">
-          <div className="text-[11px] text-text-tertiary">下次重试倒计时</div>
-          <div className="mono-num mt-1 flex items-center gap-1.5 text-base font-semibold text-accent">
-            <Timer className="h-4 w-4" aria-hidden="true" />
-            {nextRetrySeconds !== null ? formatCountdown(nextRetrySeconds) : '--'}
-          </div>
-        </div>
-      </div>
+      <TaskDiagnosticsSummary task={task} isTaskInFlight={isTaskInFlight} />
 
       {task.error ? (
         <div className="flex items-start gap-2 rounded-md border border-status-warn/30 bg-status-warn-bg px-3 py-2 text-xs text-status-warn">
@@ -194,7 +205,7 @@ export function TaskDiagnosticsBody({ task, isTaskInFlight }: TaskDiagnosticsBod
       ) : null}
 
       <LogViewer
-        logs={taskLogsPage?.items ?? []}
+        logs={taskLogsPage?.items ?? EMPTY_LOGS}
         title={isTaskInFlight ? '调度器实时日志' : '调度器任务日志'}
         maxHeightClass="max-h-52"
       />
