@@ -27,6 +27,7 @@ import { ProgressBar } from '@/components/ui/Progress'
 import {
   EmptyState,
   ErrorState,
+  InlineErrorBanner,
   PageLoadingSkeleton,
   StaleDataBanner,
 } from '@/components/ui/StateViews'
@@ -38,7 +39,103 @@ import {
   formatDateTime,
   formatDurationSeconds,
   formatNumber,
+  getErrorMessage,
 } from '@/lib/utils'
+
+import type { HistoryItem } from '@/types/api'
+
+function RecentHistoryContent({
+  items,
+  isError,
+  error,
+  isFetching,
+  onRetry,
+}: {
+  items: HistoryItem[]
+  isError: boolean
+  error: unknown
+  isFetching: boolean
+  onRetry: () => void
+}) {
+  if (isError) {
+    return (
+      <PanelBody>
+        <InlineErrorBanner
+          title="最近运行记录加载失败"
+          message={getErrorMessage(error)}
+          onRetry={onRetry}
+          isRetrying={isFetching}
+        />
+      </PanelBody>
+    )
+  }
+
+  if (items.length === 0) {
+    return (
+      <PanelBody>
+        <EmptyState
+          title="暂无历史记录"
+          description="完成 GPU 调度或实例运行后，记录会自动汇总在此。"
+        />
+      </PanelBody>
+    )
+  }
+
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-left text-xs">
+        <thead className="border-b border-border-subtle bg-bg-subtle/50 text-[11px] text-text-tertiary">
+          <tr>
+            <th className="px-4 py-2.5 font-medium">任务 / 实例 ID</th>
+            <th className="px-4 py-2.5 font-medium">GPU</th>
+            <th className="px-4 py-2.5 font-medium">状态</th>
+            <th className="px-4 py-2.5 font-medium text-right">等待时长</th>
+            <th className="px-4 py-2.5 font-medium text-right">实测消费</th>
+            <th className="px-4 py-2.5 font-medium text-right">创建时间</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-border-subtle">
+          {items.map((item, idx) => {
+            const id = item.session?.id ?? item.task.id ?? `row-${idx}`
+            const gpu = item.session?.gpu ?? item.task.current_gpu ?? '--'
+            const status = item.task.status
+            const createdAt = item.task.created_at
+            return (
+              <tr key={id} className="hover:bg-bg-subtle/40 transition-colors">
+                <td className="mono-num px-4 py-2.5 font-medium text-text-primary">{id}</td>
+                <td className="px-4 py-2.5 text-text-secondary">{gpu}</td>
+                <td className="px-4 py-2.5">
+                  <Badge
+                    tone={
+                      status === 'succeeded'
+                        ? 'active'
+                        : status === 'timed_out'
+                          ? 'warn'
+                          : status === 'failed'
+                            ? 'danger'
+                            : 'neutral'
+                    }
+                  >
+                    {status}
+                  </Badge>
+                </td>
+                <td className="mono-num px-4 py-2.5 text-right text-text-secondary">
+                  {formatDurationSeconds(item.wait_seconds)}
+                </td>
+                <td className="mono-num px-4 py-2.5 text-right text-text-primary">
+                  {item.measured_cu !== null ? formatCu(item.measured_cu) : '不可用'}
+                </td>
+                <td className="mono-num px-4 py-2.5 text-right text-text-tertiary">
+                  {createdAt ? formatDateTime(createdAt) : '--'}
+                </td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+    </div>
+  )
+}
 
 export function DashboardPage() {
   const {
@@ -50,17 +147,35 @@ export function DashboardPage() {
     isFetching,
   } = useDashboard()
 
-  const { data: sessionsPage } = useSessions()
+  const {
+    data: sessionsPage,
+    isError: sessionsError,
+    error: sessionsErr,
+    refetch: refetchSessions,
+    isFetching: sessionsFetching,
+  } = useSessions()
 
-  const { data: dayAnalytics } = useAnalytics({ group_by: 'day', limit: 14 })
+  const {
+    data: dayAnalytics,
+    isError: dayAnalyticsError,
+    error: dayAnalyticsErr,
+    refetch: refetchDayAnalytics,
+    isFetching: dayAnalyticsFetching,
+  } = useAnalytics({ group_by: 'day', limit: 14 })
 
-  const { data: recentHistory } = useHistory({ limit: 6, offset: 0 })
+  const {
+    data: recentHistory,
+    isError: historyError,
+    error: historyErr,
+    refetch: refetchHistory,
+    isFetching: historyFetching,
+  } = useHistory({ limit: 6, offset: 0 })
 
   if (isLoading) return <PageLoadingSkeleton cards={4} />
   if (isError || !dashboard) {
     return (
       <ErrorState
-        message={error instanceof Error ? error.message : undefined}
+        message={getErrorMessage(error)}
         onRetry={() => void refetch()}
       />
     )
@@ -199,16 +314,26 @@ export function DashboardPage() {
         />
         <MetricCard
           label="运行实例数量"
-          value={activeSessions.length}
+          value={sessionsError ? '不可用' : activeSessions.length}
           icon={<Server className="h-4 w-4" />}
           subtext={
-            <Link
-              to="/sessions"
-              className="inline-flex items-center gap-1 text-accent hover:underline"
-            >
-              管理运行实例
-              <ArrowRight className="h-3 w-3" />
-            </Link>
+            sessionsError ? (
+              <InlineErrorBanner
+                title="实例列表加载失败"
+                message={getErrorMessage(sessionsErr)}
+                onRetry={() => void refetchSessions()}
+                isRetrying={sessionsFetching}
+                className="mt-1 px-2.5 py-1.5"
+              />
+            ) : (
+              <Link
+                to="/sessions"
+                className="inline-flex items-center gap-1 text-accent hover:underline"
+              >
+                管理运行实例
+                <ArrowRight className="h-3 w-3" />
+              </Link>
+            )
           }
         />
       </div>
@@ -226,7 +351,14 @@ export function DashboardPage() {
             }
           />
           <PanelBody className="pt-3">
-            {chartData.length === 0 ? (
+            {dayAnalyticsError ? (
+              <InlineErrorBanner
+                title="近期算力消费曲线加载失败"
+                message={getErrorMessage(dayAnalyticsErr)}
+                onRetry={() => void refetchDayAnalytics()}
+                isRetrying={dayAnalyticsFetching}
+              />
+            ) : chartData.length === 0 ? (
               <EmptyState
                 title="暂无算力消费采样"
                 description="产生运行实例并完成计费采样后，此处将展示消费趋势。"
@@ -353,6 +485,13 @@ export function DashboardPage() {
                   </div>
                 </div>
               </div>
+            ) : sessionsError ? (
+              <InlineErrorBanner
+                title="实例状态加载失败"
+                message={getErrorMessage(sessionsErr)}
+                onRetry={() => void refetchSessions()}
+                isRetrying={sessionsFetching}
+              />
             ) : (
               <EmptyState
                 title="暂无运行中的 GPU"
@@ -383,69 +522,13 @@ export function DashboardPage() {
             </Link>
           }
         />
-        {(recentHistory?.items ?? []).length === 0 ? (
-          <PanelBody>
-            <EmptyState
-              title="暂无历史记录"
-              description="完成 GPU 调度或实例运行后，记录会自动汇总在此。"
-            />
-          </PanelBody>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-border-subtle bg-bg-subtle/50 text-[11px] text-text-tertiary">
-                <tr>
-                  <th className="px-4 py-2.5 font-medium">任务 / 实例 ID</th>
-                  <th className="px-4 py-2.5 font-medium">GPU</th>
-                  <th className="px-4 py-2.5 font-medium">状态</th>
-                  <th className="px-4 py-2.5 font-medium text-right">等待时长</th>
-                  <th className="px-4 py-2.5 font-medium text-right">实测消费</th>
-                  <th className="px-4 py-2.5 font-medium text-right">创建时间</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border-subtle">
-                {(recentHistory?.items ?? []).map((item, idx) => {
-                  const id = item.session?.id ?? item.task.id ?? `row-${idx}`
-                  const gpu = item.session?.gpu ?? item.task.current_gpu ?? '--'
-                  const status = item.task.status
-                  const createdAt = item.task.created_at
-                  return (
-                    <tr key={id} className="hover:bg-bg-subtle/40 transition-colors">
-                      <td className="mono-num px-4 py-2.5 font-medium text-text-primary">
-                        {id}
-                      </td>
-                      <td className="px-4 py-2.5 text-text-secondary">{gpu}</td>
-                      <td className="px-4 py-2.5">
-                        <Badge
-                          tone={
-                            status === 'succeeded'
-                              ? 'active'
-                              : status === 'timed_out'
-                                ? 'warn'
-                                : status === 'failed'
-                                  ? 'danger'
-                                  : 'neutral'
-                          }
-                        >
-                          {status}
-                        </Badge>
-                      </td>
-                      <td className="mono-num px-4 py-2.5 text-right text-text-secondary">
-                        {formatDurationSeconds(item.wait_seconds)}
-                      </td>
-                      <td className="mono-num px-4 py-2.5 text-right text-text-primary">
-                        {item.measured_cu !== null ? formatCu(item.measured_cu) : '不可用'}
-                      </td>
-                      <td className="mono-num px-4 py-2.5 text-right text-text-tertiary">
-                        {createdAt ? formatDateTime(createdAt) : '--'}
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
+        <RecentHistoryContent
+          items={recentHistory?.items ?? []}
+          isError={historyError}
+          error={historyErr}
+          isFetching={historyFetching}
+          onRetry={() => void refetchHistory()}
+        />
       </Panel>
     </div>
   )

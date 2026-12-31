@@ -18,7 +18,7 @@ import {
   useVerifyPasskeyRegister,
 } from '@/hooks'
 import { API_BASE_URL } from '@/lib/env'
-import { formatDateTime } from '@/lib/utils'
+import { formatDateTime, getErrorMessage } from '@/lib/utils'
 import {
   isWebAuthnSupported,
   parseCreationOptionsFromJSON,
@@ -32,7 +32,7 @@ export function SettingsPage() {
   const theme = useUiStore((s) => s.theme)
   const setTheme = useUiStore((s) => s.setTheme)
 
-  const { data, isLoading, isError, refetch } = useSettings()
+  const { data, isLoading, isError, error, refetch } = useSettings()
 
   const { data: health } = useHealth()
 
@@ -101,8 +101,15 @@ export function SettingsPage() {
     onError: (err) => toast.error(err instanceof Error ? err.message : '保存设置失败'),
   })
 
-  if (isLoading || !form) return <PageLoadingSkeleton cards={2} />
-  if (isError || !data) return <ErrorState onRetry={() => void refetch()} />
+  if (isLoading) return <PageLoadingSkeleton cards={2} />
+  if (isError || !data || !form) {
+    return (
+      <ErrorState
+        message={getErrorMessage(error)}
+        onRetry={() => void refetch()}
+      />
+    )
+  }
 
   return (
     <div className="space-y-4 max-w-4xl">

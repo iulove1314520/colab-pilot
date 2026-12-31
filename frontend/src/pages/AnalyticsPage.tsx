@@ -15,9 +15,9 @@ import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
 import { SelectField } from '@/components/ui/Input'
 import { MetricCard } from '@/components/ui/MetricCard'
 import { ProgressBar } from '@/components/ui/Progress'
-import { ErrorState, PageLoadingSkeleton } from '@/components/ui/StateViews'
+import { ErrorState, InlineErrorBanner, PageLoadingSkeleton } from '@/components/ui/StateViews'
 import { useAnalytics } from '@/hooks'
-import { formatCu, formatDurationSeconds, formatNumber } from '@/lib/utils'
+import { formatCu, formatDurationSeconds, formatNumber, getErrorMessage } from '@/lib/utils'
 import type { Bucket, Gpu } from '@/types/api'
 
 const MIN_NORMAL_SAMPLES = 5
@@ -76,6 +76,199 @@ function getHeatCellStyle(bucket: Bucket | undefined): React.CSSProperties | und
   return { backgroundColor: 'var(--heat-high-bg)', color: 'var(--heat-high-fg)' }
 }
 
+function DailyCuChartBody({
+  buckets,
+  isError,
+  error,
+  isFetching,
+  onRetry,
+}: {
+  buckets: Bucket[]
+  isError: boolean
+  error: unknown
+  isFetching: boolean
+  onRetry: () => void
+}) {
+  if (isError) {
+    return (
+      <InlineErrorBanner
+        title="每日消费趋势加载失败"
+        message={getErrorMessage(error)}
+        onRetry={onRetry}
+        isRetrying={isFetching}
+      />
+    )
+  }
+
+  return (
+    <div className="h-56 w-full">
+      <ResponsiveContainer width="100%" height="100%">
+        <LineChart
+          data={buckets.map((b) => ({
+            label: b.key.slice(5),
+            cu: b.measured_cu,
+          }))}
+          margin={{ top: 8, right: 12, left: -14, bottom: 0 }}
+        >
+          <CartesianGrid
+            stroke="var(--border-subtle)"
+            strokeDasharray="3 3"
+            vertical={false}
+          />
+          <XAxis
+            dataKey="label"
+            tick={{ fill: 'var(--text-tertiary)', fontSize: 11 }}
+            axisLine={{ stroke: 'var(--border-subtle)' }}
+            tickLine={false}
+          />
+          <YAxis
+            tick={{ fill: 'var(--text-tertiary)', fontSize: 11 }}
+            axisLine={false}
+            tickLine={false}
+          />
+          <Tooltip
+            contentStyle={{
+              backgroundColor: 'var(--bg-elevated)',
+              borderColor: 'var(--border-default)',
+              borderRadius: '6px',
+              fontSize: '12px',
+            }}
+            formatter={(v) => [
+              v !== null ? `${Number(v).toFixed(2)} CU` : '不可用',
+              '实测消费',
+            ]}
+          />
+          <Line
+            type="monotone"
+            dataKey="cu"
+            stroke="var(--accent)"
+            strokeWidth={2}
+            dot={{ r: 2.5, fill: 'var(--accent)' }}
+            isAnimationActive={false}
+            connectNulls={false}
+          />
+        </LineChart>
+      </ResponsiveContainer>
+    </div>
+  )
+}
+
+function MonthlyCuChartBody({
+  buckets,
+  isError,
+  error,
+  isFetching,
+  onRetry,
+}: {
+  buckets: Bucket[]
+  isError: boolean
+  error: unknown
+  isFetching: boolean
+  onRetry: () => void
+}) {
+  if (isError) {
+    return (
+      <InlineErrorBanner
+        title="每月消费统计加载失败"
+        message={getErrorMessage(error)}
+        onRetry={onRetry}
+        isRetrying={isFetching}
+      />
+    )
+  }
+
+  return (
+    <div className="h-56 w-full">
+      <ResponsiveContainer width="100%" height="100%">
+        <BarChart
+          data={buckets.map((b) => ({
+            month: b.key,
+            cu: b.measured_cu ?? 0,
+          }))}
+          margin={{ top: 8, right: 12, left: -14, bottom: 0 }}
+        >
+          <CartesianGrid
+            stroke="var(--border-subtle)"
+            strokeDasharray="3 3"
+            vertical={false}
+          />
+          <XAxis
+            dataKey="month"
+            tick={{ fill: 'var(--text-tertiary)', fontSize: 11 }}
+            axisLine={{ stroke: 'var(--border-subtle)' }}
+            tickLine={false}
+          />
+          <YAxis
+            tick={{ fill: 'var(--text-tertiary)', fontSize: 11 }}
+            axisLine={false}
+            tickLine={false}
+          />
+          <Tooltip
+            contentStyle={{
+              backgroundColor: 'var(--bg-elevated)',
+              borderColor: 'var(--border-default)',
+              borderRadius: '6px',
+              fontSize: '12px',
+            }}
+            formatter={(v) => [`${Number(v).toFixed(1)} CU`, '月消费']}
+          />
+          <Bar
+            dataKey="cu"
+            fill="var(--accent)"
+            radius={[3, 3, 0, 0]}
+            isAnimationActive={false}
+          />
+        </BarChart>
+      </ResponsiveContainer>
+    </div>
+  )
+}
+
+function HeatmapHoverBar({
+  hoveredCell,
+  heatmapTimezone,
+  heatmapGpu,
+}: {
+  hoveredCell: { dayLabel: string; hour: string; bucket: Bucket | undefined } | null
+  heatmapTimezone: string
+  heatmapGpu: Gpu | 'ALL'
+}) {
+  if (!hoveredCell) {
+    return (
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-md border border-border-subtle bg-bg-subtle/40 px-3 py-2 text-xs">
+        <span className="text-text-tertiary">
+          悬停或点击任意时间格子查看按次尝试成功率与样本数（1-00 表示 {heatmapTimezone} 周一 00:00）
+        </span>
+      </div>
+    )
+  }
+
+  const { bucket } = hoveredCell
+  let summaryText: string
+  if (!bucket || bucket.requests <= 0 || bucket.success_ratio === null) {
+    summaryText = '无样本（0 次有效尝试）'
+  } else if (bucket.requests < MIN_NORMAL_SAMPLES) {
+    summaryText = `成功率 ${formatHeatPercent(bucket.success_ratio)}（样本少：仅 ${bucket.requests} 次尝试，成功 ${bucket.successes} 次）`
+  } else {
+    summaryText = `成功率 ${formatHeatPercent(bucket.success_ratio)} · 尝试 ${bucket.requests} 次（成功 ${bucket.successes} 次）`
+  }
+
+  return (
+    <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-md border border-border-subtle bg-bg-subtle/40 px-3 py-2 text-xs">
+      <span className="font-medium text-text-primary">
+        {hoveredCell.dayLabel}{' '}
+        <span className="mono-num">
+          {heatmapTimezone} {hoveredCell.hour}:00 - {hoveredCell.hour}:59
+        </span>
+        {heatmapGpu !== 'ALL' ? (
+          <span className="ml-1.5 text-text-tertiary">· NVIDIA {heatmapGpu}</span>
+        ) : null}
+      </span>
+      <span className="mono-num text-text-secondary">{summaryText}</span>
+    </div>
+  )
+}
+
 export function AnalyticsPage() {
   const heatmapTimezone = React.useMemo(() => getBrowserTimezone(), [])
   const [heatmapGpu, setHeatmapGpu] = React.useState<Gpu | 'ALL'>('ALL')
@@ -106,7 +299,12 @@ export function AnalyticsPage() {
     return <PageLoadingSkeleton cards={4} />
   }
   if (gpuQuery.isError || !gpuQuery.data) {
-    return <ErrorState onRetry={() => void gpuQuery.refetch()} />
+    return (
+      <ErrorState
+        message={getErrorMessage(gpuQuery.error)}
+        onRetry={() => void gpuQuery.refetch()}
+      />
+    )
   }
 
   const gpuBuckets = gpuQuery.data.items
@@ -177,104 +375,26 @@ export function AnalyticsPage() {
         <Panel>
           <PanelHeader title="每日 CU 消费趋势 (UTC)" description="group_by=day" />
           <PanelBody>
-            <div className="h-56 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <LineChart
-                  data={dayBuckets.map((b) => ({
-                    label: b.key.slice(5),
-                    cu: b.measured_cu,
-                  }))}
-                  margin={{ top: 8, right: 12, left: -14, bottom: 0 }}
-                >
-                  <CartesianGrid
-                    stroke="var(--border-subtle)"
-                    strokeDasharray="3 3"
-                    vertical={false}
-                  />
-                  <XAxis
-                    dataKey="label"
-                    tick={{ fill: 'var(--text-tertiary)', fontSize: 11 }}
-                    axisLine={{ stroke: 'var(--border-subtle)' }}
-                    tickLine={false}
-                  />
-                  <YAxis
-                    tick={{ fill: 'var(--text-tertiary)', fontSize: 11 }}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                  <Tooltip
-                    contentStyle={{
-                      backgroundColor: 'var(--bg-elevated)',
-                      borderColor: 'var(--border-default)',
-                      borderRadius: '6px',
-                      fontSize: '12px',
-                    }}
-                    formatter={(v) => [
-                      v !== null ? `${Number(v).toFixed(2)} CU` : '不可用',
-                      '实测消费',
-                    ]}
-                  />
-                  <Line
-                    type="monotone"
-                    dataKey="cu"
-                    stroke="var(--accent)"
-                    strokeWidth={2}
-                    dot={{ r: 2.5, fill: 'var(--accent)' }}
-                    isAnimationActive={false}
-                    connectNulls={false}
-                  />
-                </LineChart>
-              </ResponsiveContainer>
-            </div>
+            <DailyCuChartBody
+              buckets={dayBuckets}
+              isError={dayQuery.isError}
+              error={dayQuery.error}
+              isFetching={dayQuery.isFetching}
+              onRetry={() => void dayQuery.refetch()}
+            />
           </PanelBody>
         </Panel>
 
         <Panel>
           <PanelHeader title="每月 CU 消费统计 (UTC)" description="group_by=month" />
           <PanelBody>
-            <div className="h-56 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart
-                  data={monthBuckets.map((b) => ({
-                    month: b.key,
-                    cu: b.measured_cu ?? 0,
-                  }))}
-                  margin={{ top: 8, right: 12, left: -14, bottom: 0 }}
-                >
-                  <CartesianGrid
-                    stroke="var(--border-subtle)"
-                    strokeDasharray="3 3"
-                    vertical={false}
-                  />
-                  <XAxis
-                    dataKey="month"
-                    tick={{ fill: 'var(--text-tertiary)', fontSize: 11 }}
-                    axisLine={{ stroke: 'var(--border-subtle)' }}
-                    tickLine={false}
-                  />
-                  <YAxis
-                    tick={{ fill: 'var(--text-tertiary)', fontSize: 11 }}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                  <Tooltip
-                    contentStyle={{
-                      backgroundColor: 'var(--bg-elevated)',
-                      borderColor: 'var(--border-default)',
-                      borderRadius: '6px',
-                      fontSize: '12px',
-                    }}
-                    formatter={(v) => [`${Number(v).toFixed(1)} CU`, '月消费']}
-                  />
-                  <Bar
-                    dataKey="cu"
-                    fill="var(--accent)"
-                    radius={[3, 3, 0, 0]}
-                    isAnimationActive={false}
-                  />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
+            <MonthlyCuChartBody
+              buckets={monthBuckets}
+              isError={monthQuery.isError}
+              error={monthQuery.error}
+              isFetching={monthQuery.isFetching}
+              onRetry={() => void monthQuery.refetch()}
+            />
           </PanelBody>
         </Panel>
       </div>
@@ -425,106 +545,94 @@ export function AnalyticsPage() {
           }
         />
         <PanelBody>
-          <div className="overflow-x-auto pb-2">
-            <div className="min-w-[880px]">
-              <div className="mb-1.5 grid grid-cols-[44px_repeat(24,minmax(0,1fr))] gap-1 text-center text-[10px] text-text-tertiary mono-num">
-                <div />
-                {HOURS.map((h) => (
-                  <div key={h}>{h}</div>
-                ))}
-              </div>
-
-              <div className="space-y-1">
-                {ISO_WEEKDAYS.map((day) => (
-                  <div
-                    key={day.iso}
-                    className="grid grid-cols-[44px_repeat(24,minmax(0,1fr))] items-center gap-1"
-                  >
-                    <span className="text-[11px] text-text-secondary">{day.label}</span>
-                    {HOURS.map((hour) => {
-                      const key = `${day.iso}-${hour}`
-                      const bucket = cellMap.get(key)
-                      const noSamples =
-                        !bucket || bucket.requests <= 0 || bucket.success_ratio === null
-                      const lowSample =
-                        !noSamples && bucket.requests < MIN_NORMAL_SAMPLES
-                      const pctLabel = noSamples
-                        ? ''
-                        : formatHeatPercent(bucket.success_ratio!)
-                      return (
-                        <button
-                          key={key}
-                          type="button"
-                          onMouseEnter={() =>
-                            setHoveredCell({ dayLabel: day.label, hour, bucket })
-                          }
-                          onFocus={() =>
-                            setHoveredCell({ dayLabel: day.label, hour, bucket })
-                          }
-                          aria-label={
-                            noSamples
-                              ? `${day.label} ${heatmapTimezone} ${hour}:00 无样本`
-                              : lowSample
-                                ? `${day.label} ${heatmapTimezone} ${hour}:00 成功率 ${pctLabel}（样本少，仅 ${bucket.requests} 次）`
-                                : `${day.label} ${heatmapTimezone} ${hour}:00 成功率 ${pctLabel}（${bucket.requests} 次）`
-                          }
-                          className={`relative flex h-7 w-full items-center justify-center rounded-[3px] border text-[10px] font-medium mono-num leading-none transition-transform hover:scale-105 hover:border-text-primary/60 cursor-pointer ${
-                            noSamples
-                              ? 'heat-insufficient-cell border-border-subtle'
-                              : lowSample
-                                ? 'border-dashed border-text-primary/45'
-                                : 'border-transparent'
-                          }`}
-                          style={getHeatCellStyle(bucket)}
-                        >
-                          {!noSamples ? (
-                            <>
-                              <span>{pctLabel}</span>
-                              {lowSample ? (
-                                <span
-                                  aria-hidden="true"
-                                  className="absolute right-0.5 top-0.5 h-1 w-1 rounded-full bg-current opacity-80"
-                                />
-                              ) : null}
-                            </>
-                          ) : null}
-                        </button>
-                      )
-                    })}
+          {weekdayHourQuery.isError ? (
+            <InlineErrorBanner
+              title="申请成功率热力图加载失败"
+              message={getErrorMessage(weekdayHourQuery.error)}
+              onRetry={() => void weekdayHourQuery.refetch()}
+              isRetrying={weekdayHourQuery.isFetching}
+            />
+          ) : (
+            <>
+              <div className="overflow-x-auto pb-2">
+                <div className="min-w-[880px]">
+                  <div className="mb-1.5 grid grid-cols-[44px_repeat(24,minmax(0,1fr))] gap-1 text-center text-[10px] text-text-tertiary mono-num">
+                    <div />
+                    {HOURS.map((h) => (
+                      <div key={h}>{h}</div>
+                    ))}
                   </div>
-                ))}
-              </div>
-            </div>
-          </div>
 
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-md border border-border-subtle bg-bg-subtle/40 px-3 py-2 text-xs">
-            {hoveredCell ? (
-              <>
-                <span className="font-medium text-text-primary">
-                  {hoveredCell.dayLabel}{' '}
-                  <span className="mono-num">
-                    {heatmapTimezone} {hoveredCell.hour}:00 - {hoveredCell.hour}:59
-                  </span>
-                  {heatmapGpu !== 'ALL' ? (
-                    <span className="ml-1.5 text-text-tertiary">· NVIDIA {heatmapGpu}</span>
-                  ) : null}
-                </span>
-                <span className="mono-num text-text-secondary">
-                  {!hoveredCell.bucket ||
-                  hoveredCell.bucket.requests <= 0 ||
-                  hoveredCell.bucket.success_ratio === null
-                    ? '无样本（0 次有效尝试）'
-                    : hoveredCell.bucket.requests < MIN_NORMAL_SAMPLES
-                      ? `成功率 ${formatHeatPercent(hoveredCell.bucket.success_ratio)}（样本少：仅 ${hoveredCell.bucket.requests} 次尝试，成功 ${hoveredCell.bucket.successes} 次）`
-                      : `成功率 ${formatHeatPercent(hoveredCell.bucket.success_ratio)} · 尝试 ${hoveredCell.bucket.requests} 次（成功 ${hoveredCell.bucket.successes} 次）`}
-                </span>
-              </>
-            ) : (
-              <span className="text-text-tertiary">
-                悬停或点击任意时间格子查看按次尝试成功率与样本数（1-00 表示 {heatmapTimezone} 周一 00:00）
-              </span>
-            )}
-          </div>
+                  <div className="space-y-1">
+                    {ISO_WEEKDAYS.map((day) => (
+                      <div
+                        key={day.iso}
+                        className="grid grid-cols-[44px_repeat(24,minmax(0,1fr))] items-center gap-1"
+                      >
+                        <span className="text-[11px] text-text-secondary">{day.label}</span>
+                        {HOURS.map((hour) => {
+                          const key = `${day.iso}-${hour}`
+                          const bucket = cellMap.get(key)
+                          const noSamples =
+                            !bucket || bucket.requests <= 0 || bucket.success_ratio === null
+                          const lowSample =
+                            !noSamples && bucket.requests < MIN_NORMAL_SAMPLES
+                          const pctLabel = noSamples
+                            ? ''
+                            : formatHeatPercent(bucket.success_ratio!)
+                          return (
+                            <button
+                              key={key}
+                              type="button"
+                              onMouseEnter={() =>
+                                setHoveredCell({ dayLabel: day.label, hour, bucket })
+                              }
+                              onFocus={() =>
+                                setHoveredCell({ dayLabel: day.label, hour, bucket })
+                              }
+                              aria-label={
+                                noSamples
+                                  ? `${day.label} ${heatmapTimezone} ${hour}:00 无样本`
+                                  : lowSample
+                                    ? `${day.label} ${heatmapTimezone} ${hour}:00 成功率 ${pctLabel}（样本少，仅 ${bucket.requests} 次）`
+                                    : `${day.label} ${heatmapTimezone} ${hour}:00 成功率 ${pctLabel}（${bucket.requests} 次）`
+                              }
+                              className={`relative flex h-7 w-full items-center justify-center rounded-[3px] border text-[10px] font-medium mono-num leading-none transition-transform hover:scale-105 hover:border-text-primary/60 cursor-pointer ${
+                                noSamples
+                                  ? 'heat-insufficient-cell border-border-subtle'
+                                  : lowSample
+                                    ? 'border-dashed border-text-primary/45'
+                                    : 'border-transparent'
+                              }`}
+                              style={getHeatCellStyle(bucket)}
+                            >
+                              {!noSamples ? (
+                                <>
+                                  <span>{pctLabel}</span>
+                                  {lowSample ? (
+                                    <span
+                                      aria-hidden="true"
+                                      className="absolute right-0.5 top-0.5 h-1 w-1 rounded-full bg-current opacity-80"
+                                    />
+                                  ) : null}
+                                </>
+                              ) : null}
+                            </button>
+                          )
+                        })}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <HeatmapHoverBar
+                hoveredCell={hoveredCell}
+                heatmapTimezone={heatmapTimezone}
+                heatmapGpu={heatmapGpu}
+              />
+            </>
+          )}
         </PanelBody>
       </Panel>
     </div>
