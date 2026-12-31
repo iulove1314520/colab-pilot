@@ -9,12 +9,16 @@ import {
   Terminal,
 } from 'lucide-react'
 import { Link } from 'react-router'
-import { toast } from 'sonner'
 import { SessionExtendControl } from '@/components/sessions/SessionExtendControl'
+import { StopSessionConfirmDialog } from '@/components/sessions/StopSessionConfirmDialog'
+import {
+  canMutateSession,
+  getSessionDeadlineCountdown,
+  useSessionLifecycleActions,
+} from '@/components/sessions/useSessionLifecycleActions'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
-import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { EMPTY_LOGS } from '@/components/ui/logConstants'
 import { LogViewer } from '@/components/ui/LogViewer'
 import { PercentTelemetryBar, VramTelemetryBar } from '@/components/ui/TelemetryBar'
@@ -25,16 +29,12 @@ import {
   StaleDataBanner,
 } from '@/components/ui/StateViews'
 import {
-  useClaimSession,
-  useExtendSession,
   useHealth,
   useSessionLogs,
   useSessionMetrics,
   useSessions,
-  useStopSession,
 } from '@/hooks'
 import {
-  formatApiError,
   getMetricsSourceBadge,
   RATE_SOURCE_LABEL,
   SESSION_ACCESS_LABEL,
@@ -54,37 +54,12 @@ import {
   formatRelativeTime,
 } from '@/lib/utils'
 import { useDraftStore } from '@/stores/draftStore'
-import type { Session } from '@/types/api'
 
 const METRICS_STALE_SECONDS = 60
 
 function isMetricsStale(sampledAt: string | null | undefined, nowMs: number): boolean {
   if (!sampledAt) return false
   return Math.floor((nowMs - new Date(sampledAt).getTime()) / 1000) > METRICS_STALE_SECONDS
-}
-
-function getDeadlineCountdown(
-  claimBy: string | null,
-  stopAt: string | null,
-  nowMs: number,
-): {
-  label: string
-  seconds: number | null
-} {
-  const candidates: Array<{ label: string; ms: number }> = []
-  if (claimBy) {
-    candidates.push({ label: '接管截止', ms: new Date(claimBy).getTime() })
-  }
-  if (stopAt) {
-    candidates.push({ label: '自动停止', ms: new Date(stopAt).getTime() })
-  }
-  if (candidates.length === 0) return { label: '自动停止', seconds: null }
-  candidates.sort((a, b) => a.ms - b.ms)
-  const earliest = candidates[0]
-  return {
-    label: earliest.label,
-    seconds: Math.max(0, Math.floor((earliest.ms - nowMs) / 1000)),
-  }
 }
 
 interface SessionDeadlineCountdownProps {
@@ -105,7 +80,7 @@ const SessionDeadlineCountdown = React.memo(function SessionDeadlineCountdown({
     return () => clearInterval(id)
   }, [hasDeadline])
 
-  const deadline = getDeadlineCountdown(claimBy, stopAt, nowMs)
+  const deadline = getSessionDeadlineCountdown(claimBy, stopAt, nowMs)
   return (
     <>
       {deadline.seconds !== null
@@ -151,7 +126,6 @@ const MetricsStaleBanner = React.memo(function MetricsStaleBanner({
 
 export function SessionsPage() {
   const [selectedId, setSelectedId] = React.useState<string | null>(null)
-  const [stopTarget, setStopTarget] = React.useState<Session | null>(null)
   const setDeploySelection = useDraftStore((s) => s.setDeploySelection)
 
   const { data: health } = useHealth()
@@ -176,28 +150,8 @@ export function SessionsPage() {
 
   const { data: logsPage } = useSessionLogs(activeSession?.id)
 
-  const claimMutation = useClaimSession({
-    onSuccess: () => {
-      toast.success('已确认接管实例，接管倒计时已清除')
-    },
-    onError: (err) => toast.error(err instanceof Error ? err.message : '接管失败'),
-  })
-
-  const extendMutation = useExtendSession({
-    onSuccess: (updated, vars) => {
-      const suffix = updated.stop_at ? `（新自动停止：${formatDateTime(updated.stop_at)}）` : ''
-      toast.success(`已延长运行时间 +${vars.minutes} 分钟${suffix}`)
-    },
-    onError: (err) => toast.error(formatApiError(err, '延长时间失败')),
-  })
-
-  const stopMutation = useStopSession({
-    onSuccess: () => {
-      setStopTarget(null)
-      toast.info('实例正在释放中，等待远端确认释放')
-    },
-    onError: (err) => toast.error(err instanceof Error ? err.message : '停止实例失败'),
-  })
+  const { claimMutation, extendMutation, stopMutation, stopTarget, setStopTarget } =
+    useSessionLifecycleActions()
 
   if (isLoading) return <PageLoadingSkeleton cards={3} />
   if (isError || !sessionsPage) return <ErrorState onRetry={() => void refetch()} />
@@ -217,12 +171,7 @@ export function SessionsPage() {
   }
 
   const isPilotOwned = activeSession?.ownership === 'pilot'
-  const canMutate =
-    isPilotOwned &&
-    activeSession !== null &&
-    activeSession.status !== 'releasing' &&
-    activeSession.status !== 'released' &&
-    activeSession.status !== 'unknown'
+  const canMutate = canMutateSession(activeSession)
 
   const liveMetrics = metricsQuery.data ?? activeSession?.metrics ?? null
   const metricsSourceInfo = getMetricsSourceBadge(liveMetrics?.source, health?.provider)
@@ -523,20 +472,11 @@ export function SessionsPage() {
         </div>
       ) : null}
 
-      <ConfirmDialog
-        open={Boolean(stopTarget)}
-        onOpenChange={(open) => {
-          if (!open) setStopTarget(null)
-        }}
-        title={`停止实例 ${stopTarget?.id ?? ''}`}
-        description="停止操作将进入释放中状态，直至后端确认远端 Colab 运行时彻底释放。"
-        warningNote="警告：实例本地磁盘（/content）中未保存至 Google Drive 或外部存储的临时数据可能永久丢失。"
-        confirmLabel="确认停止实例"
-        destructive
+      <StopSessionConfirmDialog
+        session={stopTarget}
         loading={stopMutation.isPending}
-        onConfirm={() => {
-          if (stopTarget) stopMutation.mutate(stopTarget.id)
-        }}
+        onClose={() => setStopTarget(null)}
+        onConfirm={(sessionId) => stopMutation.mutate(sessionId)}
       />
     </div>
   )
