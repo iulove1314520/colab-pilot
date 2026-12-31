@@ -12,11 +12,7 @@ on:
         type: string
         default: ""
 
-permissions:
-  contents: write
-  pull-requests: write
-  checks: read
-  actions: write
+permissions: {}
 
 concurrency:
   group: auto-merge
@@ -27,6 +23,11 @@ jobs:
     name: Auto Merge Eligible PRs
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+      checks: read
+      actions: write
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'workflow_run' &&
@@ -47,7 +48,7 @@ jobs:
           permission-checks: read
 
       - name: Evaluate and squash-merge eligible PRs
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         env:
           HAS_APP_TOKEN: ${{ steps.app-token.outputs.token != '' }}
         with:
