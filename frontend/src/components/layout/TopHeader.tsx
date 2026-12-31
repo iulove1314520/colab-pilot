@@ -14,7 +14,7 @@ import {
   Wifi,
   WifiOff,
 } from 'lucide-react'
-import { Link, useLocation } from 'react-router-dom'
+import { Link, useLocation } from 'react-router'
 import { toast } from 'sonner'
 import { realtimeClient } from '@/api/wsClient'
 import { Badge } from '@/components/ui/Badge'

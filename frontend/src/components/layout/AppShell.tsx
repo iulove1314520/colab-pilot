@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { Outlet, useLocation } from 'react-router-dom'
+import { Outlet, useLocation } from 'react-router'
 import { realtimeClient } from '@/api/wsClient'
 import { ErrorBoundary } from '@/components/ui/ErrorBoundary'
 import { useAuthStore } from '@/stores/authStore'

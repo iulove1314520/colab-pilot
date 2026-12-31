@@ -1,7 +1,7 @@
 import * as React from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { BarChart3, CalendarClock, Clock, Cpu, TrendingUp } from 'lucide-react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router'
 import { MetricChart } from '@/components/charts/MetricChart'
 import {
   computeDefaultEndTime,

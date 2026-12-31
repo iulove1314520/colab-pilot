@@ -6,7 +6,7 @@ import {
   Server,
   Zap,
 } from 'lucide-react'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import { MetricChart } from '@/components/charts/MetricChart'
 import { CurrentGpuStatusPanel } from '@/components/dashboard/CurrentGpuStatusPanel'
 import { DashboardActionStrip } from '@/components/dashboard/DashboardActionStrip'

@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { useLocation, useSearchParams } from 'react-router-dom'
+import { useLocation, useSearchParams } from 'react-router'
 import { ActiveTaskPanel } from '@/components/scheduler/ActiveTaskPanel'
 import { DailyAutoScheduleView } from '@/components/scheduler/DailyAutoScheduleView'
 import type { DailySchedulePrefill } from '@/components/scheduler/dailyScheduleUtils'
