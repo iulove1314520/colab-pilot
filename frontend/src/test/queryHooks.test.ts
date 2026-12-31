@@ -289,7 +289,7 @@ describe('WebSocket-aware query hook polling', () => {
       .spyOn(api, 'getSessionLogs')
       .mockResolvedValue({ items: [], total: 0 })
     const dashboardSpy = vi.spyOn(api, 'getDashboard').mockResolvedValue({
-      health: { status: 'ok', version: '0.9.0', provider: 'mock' },
+      health: { status: 'ok', version: '0.9.0', provider: 'mock', colab_allow_allocate: false },
       account: null,
       task: null,
       session: null,
@@ -406,7 +406,12 @@ describe('WebSocket-aware query hook polling', () => {
 
     const healthSpy = vi
       .spyOn(api, 'getHealth')
-      .mockResolvedValue({ status: 'ok', version: '0.9.0', provider: 'mock' })
+      .mockResolvedValue({
+        status: 'ok',
+        version: '0.9.0',
+        provider: 'mock',
+        colab_allow_allocate: false,
+      })
     const metricsSpy = vi.spyOn(api, 'getSessionMetrics').mockResolvedValue({
       source: 'mock',
       sampled_at: '2026-01-01T00:00:00Z',

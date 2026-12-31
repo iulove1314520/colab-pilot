@@ -245,6 +245,8 @@ describe('SettingsPage and SchedulerPage NumberInput integration', () => {
   })
 
   it('allows entering 0 for reserve_cu without snapping to 50 and submits 0 on Save', async () => {
+    fetchHandle.restore()
+    fetchHandle = installApiFetchMock({ dashboardSession: null })
     const user = userEvent.setup()
     renderWithProviders(<SettingsPage />, ['/settings'])
 
@@ -283,6 +285,8 @@ describe('SettingsPage and SchedulerPage NumberInput integration', () => {
   })
 
   it('restores fallback 50 when reserve_cu is cleared and blurred', async () => {
+    fetchHandle.restore()
+    fetchHandle = installApiFetchMock({ dashboardSession: null })
     const user = userEvent.setup()
     renderWithProviders(<SettingsPage />, ['/settings'])
 

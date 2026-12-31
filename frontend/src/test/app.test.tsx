@@ -475,14 +475,14 @@ describe('Colab Pilot Frontend (Contract v0.2.0)', () => {
   it('displays mock provider indicators from runtime /system/health instead of build-time flags', async () => {
     renderAt('/settings')
     expect(await screen.findByText('运行模式：模拟')).toBeInTheDocument()
-    expect(await screen.findByText('模拟运行环境')).toBeInTheDocument()
+    expect(await screen.findByText('模拟分配环境')).toBeInTheDocument()
 
     fetchHandle.restore()
-    fetchHandle = installApiFetchMock({ provider: 'colab' })
+    fetchHandle = installApiFetchMock({ provider: 'colab', colabAllowAllocate: false })
 
     renderAt('/settings')
     expect(await screen.findByText('运行模式：Colab')).toBeInTheDocument()
-    expect(await screen.findByText('真实后端服务')).toBeInTheDocument()
+    expect(await screen.findByText('只读模式（未启用分配）')).toBeInTheDocument()
   })
 
   it('forwards query parameters and Idempotency-Key headers through apiRequest', async () => {

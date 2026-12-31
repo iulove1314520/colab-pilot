@@ -180,10 +180,24 @@ def test_build_health_ok_and_degraded():
     ok = app_routes.build_health("mock", job=running, polling=None)
     assert ok.status == "ok"
     assert ok.provider == "mock"
+    assert ok.colab_allow_allocate is False
 
     degraded = app_routes.build_health("colab", job=running, polling=stopped)
     assert degraded.status == "degraded"
     assert degraded.provider == "colab"
+    assert degraded.colab_allow_allocate is False
+
+    live_colab = app_routes.build_health(
+        "colab", job=running, polling=None, colab_allow_allocate=True
+    )
+    assert live_colab.status == "ok"
+    assert live_colab.provider == "colab"
+    assert live_colab.colab_allow_allocate is True
+
+    mock_ignores_flag = app_routes.build_health(
+        "mock", job=running, polling=None, colab_allow_allocate=True
+    )
+    assert mock_ignores_flag.colab_allow_allocate is False
 
 
 def test_assemble_dashboard_disabled_mock_and_colab_telemetry(monkeypatch):

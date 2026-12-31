@@ -907,6 +907,11 @@ export interface components {
              * @enum {string}
              */
             provider: "disabled" | "mock" | "colab";
+            /**
+             * Colab Allow Allocate
+             * @default false
+             */
+            colab_allow_allocate: boolean;
         };
         /** Error */
         Error: {
@@ -2041,7 +2046,8 @@ export interface operations {
                      * @example {
                      *       "status": "ok",
                      *       "version": "0.9.0",
-                     *       "provider": "disabled"
+                     *       "provider": "disabled",
+                     *       "colab_allow_allocate": false
                      *     }
                      */
                     "application/json": components["schemas"]["Health"];
@@ -2080,7 +2086,8 @@ export interface operations {
                      *       "health": {
                      *         "status": "ok",
                      *         "version": "0.9.0",
-                     *         "provider": "disabled"
+                     *         "provider": "disabled",
+                     *         "colab_allow_allocate": false
                      *       },
                      *       "account": null,
                      *       "task": null,

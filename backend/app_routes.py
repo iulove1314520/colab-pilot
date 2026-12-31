@@ -30,11 +30,18 @@ from runtime_common import add_seconds, validate_policy
 from storage import Problem, now
 
 
-def build_health(mode: str, *, job=None, polling=None) -> Health:
+def build_health(
+    mode: str,
+    *,
+    job=None,
+    polling=None,
+    colab_allow_allocate: bool = False,
+) -> Health:
     return Health(
         status="degraded" if any(w and w.done() for w in (job, polling)) else "ok",
         version=VERSION,
         provider=mode,
+        colab_allow_allocate=bool(mode == "colab" and colab_allow_allocate),
     )
 
 
@@ -127,6 +134,7 @@ async def _read_dashboard(mode: str, db, access, request: Request) -> Dashboard:
         mode,
         job=request.app.state.job,
         polling=request.app.state.polling,
+        colab_allow_allocate=bool(getattr(access, "allow_allocate", False)),
     )
     if not db:
         return assemble_dashboard(health=info)
@@ -154,6 +162,7 @@ def _mount_read_routes(api: APIRouter, *, mode: str, db, access, bot) -> None:
             mode,
             job=request.app.state.job,
             polling=request.app.state.polling,
+            colab_allow_allocate=bool(getattr(access, "allow_allocate", False)),
         )
 
     @api.get("/api/v1/dashboard")
