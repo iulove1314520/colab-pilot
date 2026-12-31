@@ -1239,3 +1239,108 @@ def test_mid_flight_logout_prevents_stale_cache_proxy_and_vault_resurrection(
         assert access.cache is None
         assert access.proxy_for(sid) is None
         assert access.read() == (None, [])
+
+
+def test_single_session_lookup_uses_primary_key_without_full_scan(
+    tmp_path, monkeypatch
+):
+    from storage import Store
+
+    external = {
+        "endpoint": "m-s-external-pk",
+        "variant": 1,
+        "accelerator": "A100",
+        "machineShape": 0,
+        "runtimeProxyInfo": {
+            "token": "ext-pk-tok",
+            "tokenExpiresInSeconds": 3600,
+            "url": "https://example.invalid",
+        },
+    }
+    state = fake_live_google(monkeypatch)
+    original_all = Store.all
+
+    def forbid_session_scan(self, model):
+        if model is cr.Session:
+            pytest.fail("unexpected store.all(Session) full scan")
+        return original_all(self, model)
+
+    with live_alloc_client(tmp_path, monkeypatch) as c:
+        account_id = authorize(c)
+        access = c.app.state.bot.access
+
+        policy = {"priority": [{"gpu": "T4", "min_vram_mib": 0}], "min_vram_mib": 0}
+        send(c, TASK, {"account_id": account_id, "policy": policy})
+        asyncio.run(access.runtime.tick())
+        sid = c.get("/api/v1/dashboard").json()["session"]["id"]
+        send(c, f"/api/v1/sessions/{sid}/claim")
+
+        # 1. Active local session: skips both store.all(Session) and access.read().
+        with monkeypatch.context() as patch:
+            patch.setattr(Store, "all", forbid_session_scan)
+            patch.setattr(
+                access, "read", lambda: pytest.fail("unexpected access.read")
+            )
+            active = c.get(f"/api/v1/sessions/{sid}")
+            assert active.status_code == 200
+            assert active.json()["id"] == sid
+            assert active.json()["ownership"] == "pilot"
+            assert active.json()["status"] == "active"
+
+            active_metrics = c.get(f"/api/v1/sessions/{sid}/metrics")
+            assert active_metrics.status_code == 200
+            assert active_metrics.json()["source"] == "unavailable"
+
+            active_logs = c.get(f"/api/v1/sessions/{sid}/logs")
+            assert active_logs.status_code == 200
+            assert active_logs.json()["total"] >= 1
+
+        # Stop the local session so it becomes released, then add an external assignment.
+        stopped = send(c, f"/api/v1/sessions/{sid}/stop")
+        assert stopped["status"] == "released"
+        state["assignments"].append(external)
+        access.invalidate_cache()
+        _, remote_sessions = access.read()
+        ext_id = remote_sessions[0].id
+
+        # 2. Released local session without a matching remote assignment,
+        #    external remote-only session, and missing ID: never scan Session table.
+        with monkeypatch.context() as patch:
+            patch.setattr(Store, "all", forbid_session_scan)
+
+            released = c.get(f"/api/v1/sessions/{sid}")
+            assert released.status_code == 200
+            assert released.json()["id"] == sid
+            assert released.json()["ownership"] == "pilot"
+            assert released.json()["status"] == "released"
+            assert c.get(f"/api/v1/sessions/{sid}/metrics").status_code == 200
+            assert c.get(f"/api/v1/sessions/{sid}/logs").json()["total"] >= 1
+
+            # 3. External remote-only session lookup, metrics, and logs.
+            ext_resp = c.get(f"/api/v1/sessions/{ext_id}")
+            assert ext_resp.status_code == 200
+            assert ext_resp.json()["id"] == ext_id
+            assert ext_resp.json()["ownership"] == "external"
+            assert ext_resp.json()["gpu"] == "A100"
+            assert c.get(f"/api/v1/sessions/{ext_id}/metrics").status_code == 200
+            ext_logs = c.get(f"/api/v1/sessions/{ext_id}/logs")
+            assert ext_logs.status_code == 200
+            assert ext_logs.json() == {"total": 0, "items": []}
+
+            # 4. Missing ID returns 404 across session, metrics, and logs routes.
+            assert c.get("/api/v1/sessions/missing-id").status_code == 404
+            assert c.get("/api/v1/sessions/missing-id/metrics").status_code == 404
+            assert c.get("/api/v1/sessions/missing-id/logs").status_code == 404
+
+            # 5. Released local session whose ID reappears in live Colab assignments
+            #    returns the live remote session without scanning Session table.
+            reappeared = _sample_assignment(endpoint="m-s-t4-live", token="tok-back")
+            state["assignments"].append(reappeared)
+            access.invalidate_cache()
+            live_again = c.get(f"/api/v1/sessions/{sid}")
+            assert live_again.status_code == 200
+            assert live_again.json()["id"] == sid
+            assert live_again.json()["ownership"] == "external"
+            assert live_again.json()["status"] == "unknown"
+            assert c.get(f"/api/v1/sessions/{sid}/metrics").status_code == 200
+
