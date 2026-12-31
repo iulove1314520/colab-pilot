@@ -35,6 +35,9 @@ import type {
 
 export interface ApiFetchMockOptions {
   provider?: HealthProvider
+  colabAllowAllocate?: boolean
+  dashboardTask?: Task | null
+  dashboardSession?: Session | null
   extraTemplates?: Template[]
 }
 
@@ -149,6 +152,8 @@ export function installApiFetchMock(options: ApiFetchMockOptions = {}): ApiFetch
     status: 'ok',
     version: '0.9.0',
     provider: options.provider ?? 'mock',
+    colab_allow_allocate:
+      (options.provider ?? 'mock') === 'colab' ? Boolean(options.colabAllowAllocate) : false,
   }
 
   const account: Account = {
@@ -561,8 +566,8 @@ export function installApiFetchMock(options: ApiFetchMockOptions = {}): ApiFetch
       const dashboard: Dashboard = {
         health,
         account,
-        task: tasks[0] ?? null,
-        session: pilotSession,
+        task: options.dashboardTask !== undefined ? options.dashboardTask : (tasks[0] ?? null),
+        session: options.dashboardSession !== undefined ? options.dashboardSession : pilotSession,
         last_deployment: deployments[0] ?? null,
       }
       return jsonResponse(dashboard)

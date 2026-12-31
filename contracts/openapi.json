@@ -39,7 +39,8 @@
                 "example": {
                   "status": "ok",
                   "version": "0.9.0",
-                  "provider": "disabled"
+                  "provider": "disabled",
+                  "colab_allow_allocate": false
                 }
               }
             }
@@ -103,7 +104,8 @@
                   "health": {
                     "status": "ok",
                     "version": "0.9.0",
-                    "provider": "disabled"
+                    "provider": "disabled",
+                    "colab_allow_allocate": false
                   },
                   "account": null,
                   "task": null,
@@ -6181,6 +6183,11 @@
             ],
             "title": "Provider",
             "type": "string"
+          },
+          "colab_allow_allocate": {
+            "default": false,
+            "title": "Colab Allow Allocate",
+            "type": "boolean"
           }
         },
         "required": [

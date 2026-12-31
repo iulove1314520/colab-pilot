@@ -3,7 +3,8 @@
     "response": {
       "status": "ok",
       "version": "0.9.0",
-      "provider": "disabled"
+      "provider": "disabled",
+      "colab_allow_allocate": false
     }
   },
   "get_dashboard": {
@@ -11,7 +12,8 @@
       "health": {
         "status": "ok",
         "version": "0.9.0",
-        "provider": "disabled"
+        "provider": "disabled",
+        "colab_allow_allocate": false
       },
       "account": null,
       "task": null,

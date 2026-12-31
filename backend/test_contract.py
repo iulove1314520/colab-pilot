@@ -343,3 +343,30 @@ def test_live_colab_mode_responses_match_openapi_schemas(tmp_path, monkeypatch):
             "/api/v1/deployments/last",
             expected_status=404,
         )
+
+
+@pytest.mark.parametrize(
+    ("mode", "allow_env", "expected"),
+    [
+        ("mock", None, False),
+        ("mock", "1", False),
+        ("colab", None, False),
+        ("colab", "false", False),
+        ("colab", "1", True),
+        ("colab", "true", True),
+    ],
+)
+def test_health_exposes_colab_allow_allocate(
+    mode, allow_env, expected, tmp_path, monkeypatch
+):
+    if allow_env is None:
+        monkeypatch.delenv("PILOT_COLAB_ALLOW_ALLOCATE", raising=False)
+    else:
+        monkeypatch.setenv("PILOT_COLAB_ALLOW_ALLOCATE", allow_env)
+    app = _make_app(mode, tmp_path, monkeypatch)
+    with TestClient(app, headers={"Authorization": "Bearer " + TEST_TOKEN}) as client:
+        health = _request_and_validate(client, "get", "/api/v1/system/health")
+        assert health["provider"] == mode
+        assert health["colab_allow_allocate"] is expected
+        dashboard = _request_and_validate(client, "get", "/api/v1/dashboard")
+        assert dashboard["health"]["colab_allow_allocate"] is expected
