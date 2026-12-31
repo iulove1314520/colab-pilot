@@ -1,5 +1,6 @@
 import * as React from 'react'
 import { ArrowDown, ArrowUp, GripVertical } from 'lucide-react'
+import { gbToMib, mibToGb } from '@/components/scheduler/schedulerUnits'
 import { Button } from '@/components/ui/Button'
 import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
 import { cn, formatCuRate } from '@/lib/utils'
@@ -32,11 +33,12 @@ export function GpuPriorityQueuePanel({
     <Panel>
       <PanelHeader
         title="申请优先级顺位"
-        description="拖拽或使用箭头调整顺序；A100 默认 80000 MiB 阈值用于筛选 80GB 显存档位"
+        description="拖拽或使用箭头调整顺序；单卡最低显存高于全局设置时，以单卡要求为准"
       />
       <PanelBody className="space-y-2">
         {priority.map((candidate, index) => {
           const hw = hwByGpu.get(candidate.gpu)
+          const vramGb = mibToGb(candidate.min_vram_mib)
           return (
             <div
               key={candidate.gpu}
@@ -51,7 +53,7 @@ export function GpuPriorityQueuePanel({
               )}
             >
               <div className="flex items-center gap-2.5">
-                <GripVertical className="h-4 w-4 cursor-grab text-text-tertiary" />
+                <GripVertical className="h-4 w-4 cursor-grab text-text-tertiary" aria-hidden="true" />
                 <span className="mono-num flex h-5 w-5 items-center justify-center rounded bg-accent-muted text-[11px] font-semibold text-accent">
                   P{index + 1}
                 </span>
@@ -65,19 +67,28 @@ export function GpuPriorityQueuePanel({
                 </span>
               </div>
               <div className="flex items-center gap-2">
-                <label className="flex items-center gap-1 text-[11px] text-text-tertiary">
-                  最低 MiB
-                  <input
-                    type="number"
-                    min={0}
-                    step={1024}
-                    value={candidate.min_vram_mib}
-                    onChange={(e) => {
-                      const val = Math.max(0, Number(e.target.value) || 0)
-                      onUpdateMinVram(candidate.gpu, val)
-                    }}
-                    className="mono-num w-20 rounded border border-border-default bg-bg-inset px-1.5 py-0.5 text-xs text-text-primary"
-                  />
+                <label className="flex items-center gap-1.5 text-[11px] text-text-tertiary">
+                  <span>最低显存</span>
+                  <div className="flex items-center rounded border border-border-default bg-bg-inset focus-within:border-accent">
+                    <input
+                      type="number"
+                      min={0}
+                      step={1}
+                      placeholder="不限"
+                      aria-label={`${candidate.gpu} 最低显存 (GB)`}
+                      value={vramGb === 0 ? '' : vramGb}
+                      onChange={(e) => {
+                        const raw = e.target.value.trim()
+                        if (raw === '') {
+                          onUpdateMinVram(candidate.gpu, 0)
+                          return
+                        }
+                        onUpdateMinVram(candidate.gpu, gbToMib(Number(raw)))
+                      }}
+                      className="mono-num w-14 bg-transparent px-1.5 py-0.5 text-right text-xs text-text-primary placeholder:text-text-tertiary focus:outline-none"
+                    />
+                    <span className="pr-1.5 text-[10px] text-text-tertiary">GB</span>
+                  </div>
                 </label>
                 <Button
                   variant="ghost"
@@ -86,7 +97,7 @@ export function GpuPriorityQueuePanel({
                   disabled={index === 0}
                   onClick={() => onMovePriority(candidate.gpu, -1)}
                 >
-                  <ArrowUp className="h-3.5 w-3.5" />
+                  <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
                 </Button>
                 <Button
                   variant="ghost"
@@ -95,7 +106,7 @@ export function GpuPriorityQueuePanel({
                   disabled={index === priority.length - 1}
                   onClick={() => onMovePriority(candidate.gpu, 1)}
                 >
-                  <ArrowDown className="h-3.5 w-3.5" />
+                  <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
                 </Button>
               </div>
             </div>
