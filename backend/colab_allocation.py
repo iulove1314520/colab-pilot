@@ -78,7 +78,7 @@ class ColabAllocator:
             report.blockers = list(dict.fromkeys([*report.blockers, "rate_limited"]))
         return report
 
-    def schedule(self, request, data, *, deadline=None):
+    def schedule(self, ctx, data, *, deadline=None):
         if not self.access.allow_allocate:
             raise Problem("unsupported", 501)
         report = self.preflight(data)
@@ -106,9 +106,9 @@ class ColabAllocator:
             )
             return store.transition(task, "task.started", True)
 
-        return self.db.mutate(request, data, create)
+        return self.db.mutate(ctx, data, create)
 
-    def control(self, request, id, action):
+    def control(self, ctx, id, action):
         if not self.access.allow_allocate:
             raise Problem("unsupported", 501)
 
@@ -136,7 +136,7 @@ class ColabAllocator:
                 raise Problem()
             return store.transition(task, "task.updated", True)
 
-        return self.db.mutate(request, None, change)
+        return self.db.mutate(ctx, None, change)
 
     def reserve(self):
         with self.db.transaction(True) as store:
@@ -310,10 +310,7 @@ class ColabAllocator:
                     return
                 result = Result("cancelled", allocation=result.allocation)
             if pending:
-                store.sql(
-                    "DELETE FROM records WHERE kind='PendingHardware' AND id=:id",
-                    id=pending.id,
-                )
+                store.delete(PendingHardware, pending.id)
             if result.state == "cancelled":
                 finish_task(store, current, "cancelled", clear_cancel_intent=True)
             elif result.state == "reconciling":

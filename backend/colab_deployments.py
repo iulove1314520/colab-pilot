@@ -76,25 +76,25 @@ class ColabDeploymentRunner:
         )
         return store.transition(item, "deployment.started", False, "running")
 
-    def start_deployment(self, request, data):
+    def start_deployment(self, ctx, data):
         if not self.access.allow_allocate:
             raise Problem("unsupported", 501)
         return self.db.mutate(
-            request,
+            ctx,
             data,
             lambda s: self.create_deployment(s, data.session_id, data.template_id),
         )
 
-    def cancel_deployment(self, request, id):
+    def cancel_deployment(self, ctx, id):
         if not self.access.allow_allocate:
             raise Problem("unsupported", 501)
         return self.db.mutate(
-            request,
+            ctx,
             None,
             lambda store: deployments.cancel(store, store.get(Deployment, id)),
         )
 
-    def redeploy(self, request, id):
+    def redeploy(self, ctx, id):
         if not self.access.allow_allocate:
             raise Problem("unsupported", 501)
 
@@ -104,7 +104,7 @@ class ColabDeploymentRunner:
                 store, item.session_id, item.template_id, item.configuration
             )
 
-        return self.db.mutate(request, None, repeat)
+        return self.db.mutate(ctx, None, repeat)
 
     def execute_deployment_sync(self, dep_id):
         with self.db.transaction() as store:

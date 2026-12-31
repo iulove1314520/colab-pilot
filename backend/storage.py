@@ -2,6 +2,7 @@ import hashlib
 import json
 import time
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from math import ceil
 from pathlib import Path
@@ -12,11 +13,39 @@ from alembic.config import Config
 from pydantic import BaseModel
 from sqlalchemy import URL, create_engine, event, text
 
-from models import Event, Log, Settings
+from models import AttemptRecord, Event, Log, Settings
 
 
 def now():
     return datetime.now(UTC)
+
+
+def _kind_name(kind_or_model) -> str:
+    return kind_or_model if isinstance(kind_or_model, str) else kind_or_model.__name__
+
+
+@dataclass(frozen=True)
+class CommandContext:
+    idempotency_key: str
+    method: str
+    path: str
+    request_id: str | None = None
+
+    @classmethod
+    def for_internal(
+        cls,
+        path: str,
+        *,
+        method: str = "POST",
+        idempotency_key: str | None = None,
+        request_id: str | None = None,
+    ) -> "CommandContext":
+        return cls(
+            idempotency_key=idempotency_key or uuid4().hex,
+            method=method,
+            path=path,
+            request_id=request_id or uuid4().hex,
+        )
 
 
 class Problem(Exception):
@@ -54,23 +83,23 @@ class Database:
             conn.exec_driver_sql("BEGIN IMMEDIATE" if write else "BEGIN")
             yield Store(conn, request_id)
 
-    def reserve(self, request, data):
+    def reserve(self, ctx: CommandContext, data):
         # Bind the key before OAuth consumes a code. Never store the authorization URL.
-        return self.mutate(request, data, None)
+        return self.mutate(ctx, data, None)
 
-    def replay(self, request, data):
-        key = request.headers["idempotency-key"]
+    def replay(self, ctx: CommandContext, data):
+        key = ctx.idempotency_key
         payload = json.dumps(
             [
-                request.method,
-                request.url.path,
+                ctx.method,
+                ctx.path,
                 data.model_dump(mode="json") if data else None,
             ],
             sort_keys=True,
         )
         digest = hashlib.sha256(payload.encode()).hexdigest()
         with self.transaction() as store:
-            row = store.sql(
+            row = store._sql(
                 "SELECT digest,response,expires FROM receipts WHERE key=:key", key=key
             ).first()
             if not row or row.expires <= int(time.time()):
@@ -79,21 +108,21 @@ class Database:
                 raise Problem("idempotency_conflict")
             return json.loads(row.response)
 
-    def mutate(self, request, data, operation, *, finalize=False):
-        key = request.headers["idempotency-key"]
+    def mutate(self, ctx: CommandContext, data, operation, *, finalize=False):
+        key = ctx.idempotency_key
         payload = json.dumps(
             [
-                request.method,
-                request.url.path,
+                ctx.method,
+                ctx.path,
                 data.model_dump(mode="json") if data else None,
             ],
             sort_keys=True,
         )
         digest = hashlib.sha256(payload.encode()).hexdigest()
-        with self.transaction(True, request.state.request_id) as store:
+        with self.transaction(True, ctx.request_id) as store:
             timestamp = int(time.time())
-            store.sql("DELETE FROM receipts WHERE expires<=:t", t=timestamp)
-            row = store.sql(
+            store._sql("DELETE FROM receipts WHERE expires<=:t", t=timestamp)
+            row = store._sql(
                 "SELECT digest,response FROM receipts WHERE key=:key", key=key
             ).first()
             if row:
@@ -103,11 +132,11 @@ class Database:
                     return json.loads(row.response)
                 if not finalize:
                     raise Problem("idempotency_conflict")
-                store.sql("DELETE FROM receipts WHERE key=:key", key=key)
+                store._sql("DELETE FROM receipts WHERE key=:key", key=key)
             elif finalize:
                 raise Problem("idempotency_conflict")
             response = operation(store) if operation else None
-            store.sql(
+            store._sql(
                 "INSERT INTO receipts VALUES(:key,:digest,:expires,:response)",
                 key=key,
                 digest=digest,
@@ -122,16 +151,21 @@ class Cooldown(BaseModel):
     until: datetime
 
 
+class Warning(BaseModel):
+    id: str
+    deadline: datetime
+
+
 class Store:
     def __init__(self, conn, request_id):
         self.conn = conn
         self.request_id = request_id
 
-    def sql(self, query, **kwargs):
+    def _sql(self, query, **kwargs):
         return self.conn.execute(text(query), kwargs)
 
     def get(self, model, id, required=True):
-        raw = self.sql(
+        raw = self._sql(
             "SELECT payload FROM records WHERE kind=:kind AND id=:id",
             kind=model.__name__,
             id=id,
@@ -140,6 +174,24 @@ class Store:
             return model.model_validate_json(raw)
         if required:
             raise Problem("not_found", 404)
+
+    def delete(self, kind_or_model, id: str) -> None:
+        self._sql(
+            "DELETE FROM records WHERE kind=:kind AND id=:id",
+            kind=_kind_name(kind_or_model),
+            id=id,
+        )
+
+    def delete_by_kind(self, kind_or_model) -> None:
+        self._sql(
+            "DELETE FROM records WHERE kind=:kind",
+            kind=_kind_name(kind_or_model),
+        )
+
+    def delete_expired_web_sessions(self) -> None:
+        self._sql(
+            "DELETE FROM records WHERE kind='WebSession' AND julianday(json_extract(payload,'$.expires_at'))<=julianday('now')"
+        )
 
     def defer(self, id, seconds):
         try:
@@ -166,29 +218,36 @@ class Store:
         return self.get(Settings, "settings", False) or Settings()
 
     def active(self, model):
-        raw = self.sql(
+        raw = self._sql(
             "SELECT payload FROM records WHERE kind=:kind AND slot=1",
             kind=model.__name__,
         ).scalar()
         return model.model_validate_json(raw) if raw else None
 
+    def latest(self, model):
+        raw = self._sql(
+            "SELECT payload FROM records WHERE kind=:kind ORDER BY rowid DESC LIMIT 1",
+            kind=model.__name__,
+        ).scalar()
+        return model.model_validate_json(raw) if raw else None
+
     def latest_id(self, kind):
-        return self.sql(
+        return self._sql(
             "SELECT id FROM records WHERE kind=:kind ORDER BY rowid DESC LIMIT 1",
-            kind=kind,
+            kind=_kind_name(kind),
         ).scalar()
 
     def all(self, model):
         return [
             model.model_validate_json(raw)
-            for raw in self.sql(
+            for raw in self._sql(
                 "SELECT payload FROM records WHERE kind=:kind ORDER BY rowid DESC",
                 kind=model.__name__,
             ).scalars()
         ]
 
     def save(self, obj, active=False):
-        self.sql(
+        self._sql(
             """INSERT INTO records(kind,id,slot,payload) VALUES(:kind,:id,:slot,:payload)
             ON CONFLICT(kind,id) DO UPDATE SET slot=excluded.slot,payload=excluded.payload""",
             kind=type(obj).__name__,
@@ -198,20 +257,110 @@ class Store:
         )
         return obj
 
+    def record_warning(self, resource_id: str, deadline: datetime) -> bool:
+        """Record a stopping warning for ``resource_id`` at ``deadline``.
+
+        Returns True when the warning is newly recorded or its deadline changed.
+        Backward-compatible with pre-existing bare ISO timestamp payloads.
+        """
+        limit = deadline.isoformat()
+        raw = self._sql(
+            "SELECT payload FROM records WHERE kind='Warning' AND id=:id",
+            id=resource_id,
+        ).scalar()
+        if raw is not None:
+            try:
+                existing = Warning.model_validate_json(raw)
+                if existing.deadline == deadline or existing.deadline.isoformat() == limit:
+                    return False
+            except ValueError:
+                if raw == limit:
+                    return False
+        self.save(Warning(id=resource_id, deadline=deadline))
+        return True
+
+    def attempts_for_task(
+        self, task_id: str, *, limit: int, offset: int
+    ) -> tuple[int, list[AttemptRecord]]:
+        clause = "FROM records WHERE kind='AttemptRecord' AND json_extract(payload,'$.task_id')=:id"
+        total = self._sql("SELECT count(*) " + clause, id=task_id).scalar()
+        rows = self._sql(
+            "SELECT payload "
+            + clause
+            + " ORDER BY rowid DESC LIMIT :limit OFFSET :offset",
+            id=task_id,
+            limit=limit,
+            offset=offset,
+        )
+        return total, [
+            AttemptRecord.model_validate_json(raw) for raw in rows.scalars()
+        ]
+
+    def logs_for_resource(
+        self,
+        resource_id: str,
+        *,
+        limit: int,
+        offset: int,
+        start: datetime | None = None,
+        end: datetime | None = None,
+    ) -> tuple[int, list[Log]]:
+        where = " FROM records WHERE kind='Log' AND json_extract(payload,'$.resource_id')=:id"
+        params = {"id": resource_id}
+        for op, key, value in [
+            (">=", "start", start),
+            ("<", "end", end),
+        ]:
+            if value:
+                where += f" AND julianday(json_extract(payload,'$.at')) {op} julianday(:{key})"
+                params[key] = value.isoformat()
+        total = self._sql("SELECT count(*)" + where, **params).scalar()
+        rows = self._sql(
+            "SELECT payload"
+            + where
+            + " ORDER BY rowid DESC LIMIT :limit OFFSET :offset",
+            **params,
+            limit=limit,
+            offset=offset,
+        ).scalars()
+        return total, [Log.model_validate_json(row) for row in rows]
+
+    def event_bounds(self) -> tuple[int | None, int]:
+        low, high = self._sql("SELECT min(sequence),max(sequence) FROM events").one()
+        return low, high or 0
+
+    def latest_event_sequence(self) -> int:
+        return self._sql("SELECT max(sequence) FROM events").scalar() or 0
+
+    def events_after(self, cursor: int, *, limit: int = 100) -> list[Event]:
+        rows = self._sql(
+            "SELECT sequence,payload FROM events WHERE sequence>:n ORDER BY sequence LIMIT :limit",
+            n=cursor,
+            limit=limit,
+        )
+        return [Event(sequence=n, **json.loads(raw)) for n, raw in rows]
+
+    def update_receipt_response(self, key: str, response: BaseModel) -> None:
+        self._sql(
+            "UPDATE receipts SET response=:result WHERE key=:key",
+            result=response.model_dump_json(),
+            key=key,
+        )
+
     def emit(self, name, id=None, log=None):
         data = dict(
             type=name, at=now(), resource_id=id, request_id=self.request_id, log=log
         )
         item = Event(sequence=1, **data)
-        seq = self.sql(
+        seq = self._sql(
             "INSERT INTO events(payload) VALUES(:payload)",
             payload=item.model_dump_json(exclude={"sequence"}),
         ).lastrowid
         if seq % 100 == 0:
-            self.sql(
+            self._sql(
                 "DELETE FROM records WHERE kind='Log' AND rowid < (SELECT rowid FROM records WHERE kind='Log' ORDER BY rowid DESC LIMIT 1 OFFSET 9999)"
             )
-            self.sql("DELETE FROM events WHERE sequence<=:cut", cut=seq - 2000)
+            self._sql("DELETE FROM events WHERE sequence<=:cut", cut=seq - 2000)
 
     def transition(self, obj, name, active, message=None):
         self.save(obj, active)

@@ -104,10 +104,7 @@ class ColabHardwareVerifier:
                 remote = next((s for s in inventory if s.id == sid), None)
                 if not remote or not remote.gpu:
                     return
-                store.sql(
-                    "DELETE FROM records WHERE kind='ReconcileHint' AND id=:id",
-                    id=record.id,
-                )
+                store.delete(ReconcileHint, record.id)
                 pending = PendingHardware(
                     id=record.id,
                     endpoint=lookup.endpoint,
@@ -138,10 +135,7 @@ class ColabHardwareVerifier:
                 and lookup.variant == client.Variant.GPU
             ):
                 hint = store.get(ReconcileHint, record.id, False)
-                store.sql(
-                    "DELETE FROM records WHERE kind='ReconcileHint' AND id=:id",
-                    id=record.id,
-                )
+                store.delete(ReconcileHint, record.id)
                 if cancelling:
                     finish_task(store, current, "cancelled", clear_cancel_intent=True)
                 elif storage.now() >= current.deadline:

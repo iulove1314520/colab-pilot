@@ -220,22 +220,9 @@ def reserve(db):
                 ):
                     release(store, session)
                     return
-            if min(
-                session.stop_at, session.claim_by or session.stop_at
-            ) <= at + timedelta(minutes=5):
-                limit = min(
-                    session.stop_at, session.claim_by or session.stop_at
-                ).isoformat()
-                row = store.sql(
-                    "SELECT payload FROM records WHERE kind='Warning' AND id=:id",
-                    id=session.id,
-                ).scalar()
-                if row != limit:
-                    store.sql(
-                        "INSERT OR REPLACE INTO records(kind,id,payload) VALUES('Warning',:id,:deadline)",
-                        id=session.id,
-                        deadline=limit,
-                    )
+            deadline = min(session.stop_at, session.claim_by or session.stop_at)
+            if deadline <= at + timedelta(minutes=5):
+                if store.record_warning(session.id, deadline):
                     store.emit("session.stopping", session.id)
             return
         task = store.active(Task)

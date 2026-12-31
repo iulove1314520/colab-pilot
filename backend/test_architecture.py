@@ -233,3 +233,90 @@ def test_shared_routes_defined_canonically_in_api_common():
         assert not duplicated, (
             f"{mod}.py must delegate shared routes to api_common.py; found duplicates: {duplicated}"
         )
+
+
+def test_no_raw_sql_calls_outside_storage():
+    violations: list[str] = []
+    for name, path in _backend_modules().items():
+        if name == "storage":
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr in {"sql", "_sql"}
+            ):
+                violations.append(f"{path.name}:{node.lineno} calls .{node.func.attr}()")
+    assert not violations, (
+        "Raw .sql()/_sql() calls are only allowed inside backend/storage.py; found: "
+        + ", ".join(violations)
+    )
+
+
+def _annotation_mentions_request(annotation: ast.AST | None) -> bool:
+    if annotation is None:
+        return False
+    for node in ast.walk(annotation):
+        if isinstance(node, ast.Name) and node.id == "Request":
+            return True
+        if isinstance(node, ast.Attribute) and node.attr == "Request":
+            return True
+    return False
+
+
+def test_storage_and_domain_services_do_not_depend_on_fastapi_or_request():
+    http_edge_modules = {
+        "api_common",
+        "app_routes",
+        "auth_routes",
+        "google_access",
+        "http_security",
+        "main",
+        "mock_api",
+        "stream",
+        "templates",
+    }
+    for name, path in _backend_modules().items():
+        if name in http_edge_modules:
+            continue
+        imported = _imported_top_level_modules(path)
+        forbidden = sorted(imported & {"fastapi", "starlette"})
+        assert not forbidden, (
+            f"{path.name} must not import HTTP transport modules; found: {forbidden}"
+        )
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                all_args = [
+                    *node.args.posonlyargs,
+                    *node.args.args,
+                    *node.args.kwonlyargs,
+                ]
+                for arg in all_args:
+                    assert not _annotation_mentions_request(arg.annotation), (
+                        f"{path.name}:{node.lineno} ({node.name}) must not accept HTTP Request parameter"
+                    )
+
+    # GoogleAccess service methods in google_access.py must not accept HTTP Request.
+    ga_path = BACKEND_DIR / "google_access.py"
+    ga_tree = ast.parse(ga_path.read_text(encoding="utf-8"), filename=str(ga_path))
+    for node in ga_tree.body:
+        if isinstance(node, ast.ClassDef) and node.name == "GoogleAccess":
+            for item in node.body:
+                if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    for arg in [
+                        *item.args.posonlyargs,
+                        *item.args.args,
+                        *item.args.kwonlyargs,
+                    ]:
+                        assert arg.arg != "request" and not _annotation_mentions_request(
+                            arg.annotation
+                        ), (
+                            f"GoogleAccess.{item.name} must accept CommandContext, not HTTP request"
+                        )
+
+    # tg_request stub must remain removed.
+    for mod in ("telegram_commands", "telegram_bot"):
+        src = (BACKEND_DIR / f"{mod}.py").read_text(encoding="utf-8")
+        assert "tg_request" not in src, f"{mod}.py must not reference tg_request"

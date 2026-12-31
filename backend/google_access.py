@@ -32,6 +32,7 @@ from api_common import (
 from colab_attempt import retry_seconds
 from colab_exec import parse_region
 from colab_runtime import ColabRuntime
+from http_security import command_context
 from models import (
     Account,
     Ack,
@@ -45,7 +46,7 @@ from models import (
     Task,
 )
 from runtime_common import SILENT_LOGGER, session_id_for, unavailable_rate
-from storage import Problem, now
+from storage import CommandContext, Problem, now
 from telemetry import enrich
 
 SCOPES = [
@@ -179,25 +180,25 @@ class GoogleAccess:
         data = json.dumps([creds.to_json(), email]).encode()
         return Vault(id=id, ciphertext=self.cipher.encrypt(data).decode())
 
-    def start(self, request):
+    def start(self, ctx: CommandContext):
         with self.lock:
-            key = request.headers["idempotency-key"]
+            key = ctx.idempotency_key
             if self.flow and self.flow[2].expires_at > now() and self.flow[0] == key:
                 return self.flow[2]
-            self.db.reserve(request, None)
+            self.db.reserve(ctx, None)
             flow, auth_info = start_flow()
             self.flow = (key, flow, auth_info)
             return auth_info
 
-    def complete(self, request, data):
+    def complete(self, ctx: CommandContext, data):
         with self.lock:
             if not self.flow or self.flow[2].flow_id != data.flow_id:
 
                 def reject(_):
                     raise Problem("invalid_request", 422)
 
-                return self.db.mutate(request, data, reject)
-            cached = self.db.reserve(request, data)
+                return self.db.mutate(ctx, data, reject)
+            cached = self.db.reserve(ctx, data)
             if cached is not None:
                 return cached
             _, flow, info = self.flow
@@ -241,19 +242,19 @@ class GoogleAccess:
                 )
 
             self.cache = None
-            return self.db.mutate(request, data, save, finalize=True)
+            return self.db.mutate(ctx, data, save, finalize=True)
 
-    def logout(self, request, id):
+    def logout(self, ctx: CommandContext, id):
         with self.lock:
 
             def remove(s):
                 if s.active(Task) or s.active(Session):
                     raise Problem()
                 s.get(Vault, id)
-                s.sql("DELETE FROM records WHERE kind='Vault' AND id=:id", id=id)
+                s.delete(Vault, id)
                 return Ack(id=id, ok=True)
 
-            result = self.db.mutate(request, None, remove)
+            result = self.db.mutate(ctx, None, remove)
             self.cache = self.flow = None
             self.alerts.clear()
             return result
@@ -341,15 +342,15 @@ def router(access):
 
     @api.post("/auth/google/start")
     def start(request: Request):
-        return access.start(request)
+        return access.start(command_context(request))
 
     @api.post("/auth/google/complete")
     def complete(request: Request, data: Exchange):
-        return access.complete(request, data)
+        return access.complete(command_context(request), data)
 
     @api.post("/accounts/{id}/logout")
     def logout(request: Request, id: str):
-        return access.logout(request, id)
+        return access.logout(command_context(request), id)
 
     def read_account():
         account, _ = access.read()

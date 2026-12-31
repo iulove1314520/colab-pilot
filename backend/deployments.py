@@ -14,10 +14,7 @@ def configuration(template):
 
 
 def latest(store):
-    raw = store.sql(
-        "SELECT payload FROM records WHERE kind='Deployment' ORDER BY rowid DESC LIMIT 1"
-    ).scalar()
-    return Deployment.model_validate_json(raw) if raw else None
+    return store.latest(Deployment)
 
 
 def running(store, session_id):

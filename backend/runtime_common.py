@@ -43,9 +43,7 @@ def attempt_id(task):
 
 def finish_task(store, task, status, error=None, *, clear_cancel_intent=False):
     if clear_cancel_intent:
-        store.sql(
-            "DELETE FROM records WHERE kind='CancelIntent' AND id=:id", id=task.id
-        )
+        store.delete("CancelIntent", task.id)
     task.status = status
     task.error = error
     task.finished_at = storage.now()
