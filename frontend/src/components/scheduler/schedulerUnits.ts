@@ -52,15 +52,6 @@ export function secondsToMinutes(seconds: number): number {
   return Math.round(seconds / SECONDS_PER_MINUTE)
 }
 
-export function isDefaultAdvancedPolicy(policy: Policy): boolean {
-  return (
-    policy.min_vram_mib === DEFAULT_POLICY.min_vram_mib &&
-    policy.retry.initial_seconds === DEFAULT_POLICY.retry.initial_seconds &&
-    policy.retry.cap_seconds === DEFAULT_POLICY.retry.cap_seconds &&
-    policy.retry.multiplier === DEFAULT_POLICY.retry.multiplier
-  )
-}
-
 export function formatAdvancedPolicySummary(policy: Policy): string {
   const { initial_seconds, cap_seconds, multiplier } = policy.retry
   const isDefaultRetry =

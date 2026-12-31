@@ -311,8 +311,6 @@ export const HISTORY_FILTER_STATUSES = [
   'released',
 ] as const
 
-export type HistoryFilterStatus = (typeof HISTORY_FILTER_STATUSES)[number]
-
 export function getHistoryStatusBadge(
   status: TaskState | SessionState | string,
 ): { label: string; tone: 'active' | 'warn' | 'danger' | 'neutral' } {
