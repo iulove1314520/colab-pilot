@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
-import { MemoryRouter, Link } from 'react-router-dom'
+import { MemoryRouter, Link } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
 import { GpuHardwareSelector } from '@/components/scheduler/GpuHardwareSelector'
 import { LogViewer } from '@/components/ui/LogViewer'

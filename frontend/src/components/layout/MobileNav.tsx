@@ -1,6 +1,6 @@
 import * as React from 'react'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
-import { NavLink } from 'react-router-dom'
+import { NavLink } from 'react-router'
 import { MoreHorizontal, X } from 'lucide-react'
 import { Badge } from '@/components/ui/Badge'
 import { useHealth } from '@/hooks'

@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { AlertTriangle, Fingerprint, RotateCcw, Save, Server, Trash2 } from 'lucide-react'
-import { useLocation } from 'react-router-dom'
+import { useLocation } from 'react-router'
 import { toast } from 'sonner'
 import { ApiError } from '@/api/client'
 import { DefaultPolicyEditor } from '@/components/settings/DefaultPolicyEditor'

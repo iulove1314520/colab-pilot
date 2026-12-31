@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { AlertTriangle, FileCode2, Rocket, RotateCcw, Save } from 'lucide-react'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import { SchemaForm } from '@/components/deploy/SchemaForm'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'

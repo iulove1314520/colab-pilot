@@ -1,6 +1,6 @@
 import { Suspense, lazy } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom'
+import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router'
 import { Toaster } from 'sonner'
 import { AuthGate } from '@/components/auth/LoginGate'
 import { AppShell } from '@/components/layout/AppShell'

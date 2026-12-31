@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { ArrowRight, Cpu, Link2, Pause, Play, Rocket, Square } from 'lucide-react'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'

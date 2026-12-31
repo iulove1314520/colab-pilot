@@ -8,7 +8,7 @@ import {
   Shield,
   Terminal,
 } from 'lucide-react'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import { toast } from 'sonner'
 import { SessionExtendControl } from '@/components/sessions/SessionExtendControl'
 import { Badge } from '@/components/ui/Badge'
