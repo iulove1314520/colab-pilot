@@ -9,7 +9,7 @@ from google.auth.exceptions import RefreshError, TransportError
 
 import colab_exec
 import storage
-from colab_attempt import retry_seconds
+from colab_errors import handle_colab_error
 from colab_transport import (
     AttemptCompleter,
     CancelIntent,
@@ -72,21 +72,20 @@ class ColabHardwareVerifier:
         try:
             lookup = await asyncio.to_thread(self._transport.lookup_attempt, task)
         except (client.ColabRequestError, RefreshError) as exc:
-            if isinstance(exc, RefreshError) or (
-                exc.response is not None and exc.response.status_code == 401
-            ):
-                self.access.alert(task.account_id, "account.auth_expired", True)
+            outcome = handle_colab_error(
+                exc,
+                account_id=task.account_id,
+                alert=self.access.alert,
+                db=self.db,
+            )
+            if outcome == "auth_expired":
                 self._reconcile_error(task, "auth_expired")
-                return
-            if exc.response is not None and exc.response.status_code == 403:
+            elif (
+                isinstance(exc, client.ColabRequestError)
+                and exc.response is not None
+                and exc.response.status_code == 403
+            ):
                 self._reconcile_error(task, "permission_denied")
-                return
-            if exc.response is not None and exc.response.status_code == 429:
-                with self.db.transaction(True) as store:
-                    store.defer(
-                        task.account_id,
-                        retry_seconds(exc.response.headers.get("Retry-After")) or 60,
-                    )
             return
         with self.db.transaction(True) as store:
             current = store.active(Task)
@@ -284,15 +283,12 @@ class ColabHardwareVerifier:
                 self._defer_hardware(pending, 30)
                 return
         except (client.ColabRequestError, RefreshError) as exc:
-            if isinstance(exc, RefreshError) or (
-                exc.response is not None and exc.response.status_code == 401
-            ):
-                self.access.alert(task.account_id, "account.auth_expired", True)
-                return
-            if exc.response is not None and exc.response.status_code == 429:
-                delay = retry_seconds(exc.response.headers.get("Retry-After")) or 60
-                with self.db.transaction(True) as store:
-                    store.defer(task.account_id, delay)
+            handle_colab_error(
+                exc,
+                account_id=task.account_id,
+                alert=self.access.alert,
+                db=self.db,
+            )
             return
         except (Problem, OSError, TransportError, ValueError):
             return
