@@ -21,13 +21,13 @@ export function MetricCard({
   return (
     <div
       className={cn(
-        'rounded-lg border bg-bg-surface px-4 py-3.5 transition-colors',
+        'min-w-0 rounded-lg border bg-bg-surface px-4 py-3.5 transition-colors',
         accent ? 'border-accent-border' : 'border-border-subtle',
         className,
       )}
     >
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[11px] font-medium tracking-wide text-text-tertiary uppercase">
+        <span className="text-[11px] font-medium tracking-wide text-text-tertiary">
           {label}
         </span>
         {icon ? <span className="text-text-tertiary">{icon}</span> : null}
@@ -36,7 +36,15 @@ export function MetricCard({
         {value}
       </div>
       {subtext ? (
-        <div className="mt-1.5 text-xs text-text-secondary">{subtext}</div>
+        <div
+          className={cn(
+            'mt-1.5 text-xs text-text-secondary',
+            typeof subtext === 'string' && 'truncate',
+          )}
+          title={typeof subtext === 'string' ? subtext : undefined}
+        >
+          {subtext}
+        </div>
       ) : null}
     </div>
   )

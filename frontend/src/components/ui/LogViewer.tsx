@@ -12,6 +12,8 @@ interface LogViewerProps {
   className?: string
 }
 
+const AUTO_FOLLOW_THRESHOLD_PX = 24
+
 const LEVEL_STYLES: Record<Log['level'], string> = {
   info: 'text-status-info',
   warning: 'text-status-warn',
@@ -25,11 +27,22 @@ export function LogViewer({
   emptyText = '暂无日志输出',
   className,
 }: LogViewerProps) {
-  const bottomRef = React.useRef<HTMLDivElement>(null)
+  const scrollContainerRef = React.useRef<HTMLDivElement>(null)
+  const shouldAutoFollowRef = React.useRef(true)
   const [copied, setCopied] = React.useState(false)
 
+  const handleScroll = React.useCallback(() => {
+    const container = scrollContainerRef.current
+    if (!container) return
+    const distanceFromBottom =
+      container.scrollHeight - container.scrollTop - container.clientHeight
+    shouldAutoFollowRef.current = distanceFromBottom <= AUTO_FOLLOW_THRESHOLD_PX
+  }, [])
+
   React.useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+    const container = scrollContainerRef.current
+    if (!container || logs.length === 0 || !shouldAutoFollowRef.current) return
+    container.scrollTop = container.scrollHeight
   }, [logs.length])
 
   const handleCopy = async () => {
@@ -67,6 +80,10 @@ export function LogViewer({
         </Button>
       </div>
       <div
+        ref={scrollContainerRef}
+        role="log"
+        aria-label={title}
+        onScroll={handleScroll}
         className={cn(
           'overflow-y-auto p-3 font-mono text-[11px] leading-5',
           maxHeightClass,
@@ -98,7 +115,6 @@ export function LogViewer({
                 <span className="text-text-primary">{entry.message}</span>
               </div>
             ))}
-            <div ref={bottomRef} />
           </div>
         )}
       </div>
