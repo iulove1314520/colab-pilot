@@ -7,7 +7,11 @@ import { api } from '@/api/endpoints'
 import { AppRoutes } from '@/App'
 import { AuthGate } from '@/components/auth/LoginGate'
 import { useAuthStore } from '@/stores/authStore'
-import { sanitizeNonSensitiveParams } from '@/stores/draftStore'
+import {
+  DEFAULT_SCHEDULER_DRAFT,
+  sanitizeNonSensitiveParams,
+  useDraftStore,
+} from '@/stores/draftStore'
 import { useUiStore } from '@/stores/uiStore'
 import { installApiFetchMock, type ApiFetchMockHandle } from './fixtures/apiFetchMock'
 
@@ -404,7 +408,68 @@ describe('Colab Pilot Frontend (Contract v0.2.0)', () => {
   })
 
   it('starts with an empty notification list (no hardcoded fake notifications)', () => {
-    expect(useUiStore.getInitialState().notifications).toEqual([])
+    const initialUi = useUiStore.getInitialState()
+    expect(initialUi.notifications).toEqual([])
+    expect('lastSyncedAt' in initialUi).toBe(false)
+    expect('setSidebarCollapsed' in initialUi).toBe(false)
+    expect('markSynced' in initialUi).toBe(false)
+  })
+
+  it('rehydrates legacy draftStore payloads with draftUpdatedAt and omits draftUpdatedAt on new writes', async () => {
+    const storageKey = 'colab-pilot-non-sensitive-drafts-v3'
+    const legacyDraft = {
+      ...DEFAULT_SCHEDULER_DRAFT,
+      accountId: 'acc_legacy',
+      templateId: 'tpl_legacy',
+    }
+    const legacyPayload = {
+      state: {
+        schedulerDraft: legacyDraft,
+        lastSubmittedScheduler: legacyDraft,
+        deploySelectedSessionId: 'sess_legacy',
+        deploySelectedTemplateId: 'tpl_legacy',
+        deploySelectedKind: 'comfyui',
+        draftUpdatedAt: '2026-01-01T00:00:00.000Z',
+      },
+      version: 0,
+    }
+
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(legacyPayload))
+      await useDraftStore.persist.rehydrate()
+
+      const rehydrated = useDraftStore.getState()
+      expect(rehydrated.schedulerDraft).toEqual(legacyDraft)
+      expect(rehydrated.lastSubmittedScheduler).toEqual(legacyDraft)
+      expect(rehydrated.deploySelectedSessionId).toBe('sess_legacy')
+      expect(rehydrated.deploySelectedTemplateId).toBe('tpl_legacy')
+      expect(rehydrated.deploySelectedKind).toBe('comfyui')
+
+      // Subsequent write should persist active draft fields via partialize and drop stale draftUpdatedAt
+      rehydrated.setDeploySelection({ templateId: 'tpl_updated' })
+
+      const persistedRaw = localStorage.getItem(storageKey)
+      expect(persistedRaw).not.toBeNull()
+      const persisted = JSON.parse(persistedRaw!) as {
+        state: Record<string, unknown>
+        version: number
+      }
+      expect(persisted.state.deploySelectedTemplateId).toBe('tpl_updated')
+      expect(persisted.state.deploySelectedSessionId).toBe('sess_legacy')
+      expect(persisted.state.deploySelectedKind).toBe('comfyui')
+      expect(persisted.state.schedulerDraft).toEqual(legacyDraft)
+      expect(persisted.state.lastSubmittedScheduler).toEqual(legacyDraft)
+      expect('draftUpdatedAt' in persisted.state).toBe(false)
+    } finally {
+      localStorage.removeItem(storageKey)
+      useDraftStore.setState({
+        schedulerDraft: DEFAULT_SCHEDULER_DRAFT,
+        lastSubmittedScheduler: null,
+        deploySelectedSessionId: '',
+        deploySelectedTemplateId: '',
+        deploySelectedKind: '',
+      })
+    }
   })
 
   it('displays mock provider indicators from runtime /system/health instead of build-time flags', async () => {

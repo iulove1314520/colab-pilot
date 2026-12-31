@@ -62,7 +62,6 @@ export function ActiveTaskPanel({
                   <Button
                     variant="primary"
                     size="sm"
-                    disabled={task.status !== 'paused'}
                     loading={isResuming}
                     onClick={() => onResume(task.id)}
                   >

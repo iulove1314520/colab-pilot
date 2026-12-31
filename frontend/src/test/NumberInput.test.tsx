@@ -236,7 +236,6 @@ describe('SettingsPage and SchedulerPage NumberInput integration', () => {
     useDraftStore.setState({
       schedulerDraft: DEFAULT_SCHEDULER_DRAFT,
       lastSubmittedScheduler: null,
-      draftUpdatedAt: null,
     })
   })
 

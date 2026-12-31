@@ -9,15 +9,12 @@ interface UiState {
   sidebarCollapsed: boolean
   mobileDrawerOpen: boolean
   wsState: ConnectionState
-  lastSyncedAt: string | null
   notifications: AppNotification[]
   setTheme: (theme: ThemeMode) => void
   toggleTheme: () => void
-  setSidebarCollapsed: (collapsed: boolean) => void
   toggleSidebar: () => void
   setMobileDrawerOpen: (open: boolean) => void
   setWsState: (state: ConnectionState) => void
-  markSynced: (iso?: string) => void
   pushNotification: (n: AppNotification) => void
   markAllNotificationsRead: () => void
 }
@@ -40,7 +37,6 @@ export const useUiStore = create<UiState>()(
       sidebarCollapsed: false,
       mobileDrawerOpen: false,
       wsState: 'disconnected',
-      lastSyncedAt: null,
       notifications: [],
       setTheme: (theme) => {
         applyThemeToDocument(theme)
@@ -51,11 +47,9 @@ export const useUiStore = create<UiState>()(
         applyThemeToDocument(next)
         set({ theme: next })
       },
-      setSidebarCollapsed: (collapsed) => set({ sidebarCollapsed: collapsed }),
       toggleSidebar: () => set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed })),
       setMobileDrawerOpen: (open) => set({ mobileDrawerOpen: open }),
       setWsState: (wsState) => set({ wsState }),
-      markSynced: (iso) => set({ lastSyncedAt: iso ?? new Date().toISOString() }),
       pushNotification: (n) =>
         set((s) => ({
           notifications: [n, ...s.notifications].slice(0, 30),

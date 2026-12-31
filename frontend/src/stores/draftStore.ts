@@ -56,7 +56,6 @@ interface DraftState {
   deploySelectedSessionId: string
   deploySelectedTemplateId: string
   deploySelectedKind: Kind | ''
-  draftUpdatedAt: string | null
   updateSchedulerDraft: (patch: Partial<SchedulerFormDraft>) => void
   updateSchedulerPolicy: (patch: Partial<Policy>) => void
   setSchedulerDraft: (draft: SchedulerFormDraft) => void
@@ -72,11 +71,9 @@ export const useDraftStore = create<DraftState>()(
       deploySelectedSessionId: '',
       deploySelectedTemplateId: '',
       deploySelectedKind: '',
-      draftUpdatedAt: null,
       updateSchedulerDraft: (patch) =>
         set((state) => ({
           schedulerDraft: { ...state.schedulerDraft, ...patch },
-          draftUpdatedAt: new Date().toISOString(),
         })),
       updateSchedulerPolicy: (patch) =>
         set((state) => ({
@@ -84,18 +81,15 @@ export const useDraftStore = create<DraftState>()(
             ...state.schedulerDraft,
             policy: { ...state.schedulerDraft.policy, ...patch },
           },
-          draftUpdatedAt: new Date().toISOString(),
         })),
       setSchedulerDraft: (draft) =>
         set({
           schedulerDraft: draft,
-          draftUpdatedAt: new Date().toISOString(),
         }),
       recordLastSubmittedScheduler: (draft) =>
         set({
           lastSubmittedScheduler: draft,
           schedulerDraft: draft,
-          draftUpdatedAt: new Date().toISOString(),
         }),
       setDeploySelection: (patch) =>
         set((state) => ({
@@ -105,11 +99,17 @@ export const useDraftStore = create<DraftState>()(
             patch.templateId !== undefined ? patch.templateId : state.deploySelectedTemplateId,
           deploySelectedKind:
             patch.kind !== undefined ? patch.kind : state.deploySelectedKind,
-          draftUpdatedAt: new Date().toISOString(),
         })),
     }),
     {
       name: 'colab-pilot-non-sensitive-drafts-v3',
+      partialize: (state) => ({
+        schedulerDraft: state.schedulerDraft,
+        lastSubmittedScheduler: state.lastSubmittedScheduler,
+        deploySelectedSessionId: state.deploySelectedSessionId,
+        deploySelectedTemplateId: state.deploySelectedTemplateId,
+        deploySelectedKind: state.deploySelectedKind,
+      }),
     },
   ),
 )
