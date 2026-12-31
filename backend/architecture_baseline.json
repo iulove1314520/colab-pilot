@@ -9,7 +9,7 @@
     "contract.py": 485,
     "google_access.py": 384,
     "models.py": 414,
-    "runtime.py": 378,
+    "runtime.py": 366,
     "storage.py": 557,
     "telegram_bot.py": 406,
     "telegram_views.py": 472,
