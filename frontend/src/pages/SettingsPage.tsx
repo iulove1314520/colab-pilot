@@ -1,7 +1,9 @@
 import * as React from 'react'
 import { AlertTriangle, Fingerprint, RotateCcw, Save, Server, Trash2 } from 'lucide-react'
+import { useLocation } from 'react-router-dom'
 import { toast } from 'sonner'
 import { ApiError } from '@/api/client'
+import { DefaultPolicyEditor } from '@/components/settings/DefaultPolicyEditor'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
@@ -34,7 +36,30 @@ import {
   serializeAttestationCredential,
 } from '@/lib/webauthn'
 import { useUiStore, type ThemeMode } from '@/stores/uiStore'
-import type { Dashboard, Health, PasskeySummary, Settings } from '@/types/api'
+import type { Dashboard, Health, PasskeySummary, Policy, Settings } from '@/types/api'
+
+function isDefaultPolicyValid(policy: Policy): boolean {
+  return policy.priority.length >= 1 && policy.priority.length <= 5
+}
+
+function arePoliciesEqual(a: Policy, b: Policy): boolean {
+  if (
+    a.min_vram_mib !== b.min_vram_mib ||
+    a.max_cu_per_hour !== b.max_cu_per_hour ||
+    a.max_wait_seconds !== b.max_wait_seconds ||
+    a.retry.initial_seconds !== b.retry.initial_seconds ||
+    a.retry.cap_seconds !== b.retry.cap_seconds ||
+    a.retry.multiplier !== b.retry.multiplier ||
+    a.retry.jitter_fraction !== b.retry.jitter_fraction ||
+    a.priority.length !== b.priority.length
+  ) {
+    return false
+  }
+  return a.priority.every(
+    (cand, idx) =>
+      cand.gpu === b.priority[idx]?.gpu && cand.min_vram_mib === b.priority[idx]?.min_vram_mib,
+  )
+}
 
 type SettingsLockMode = 'none' | 'full_task' | 'raise_session_cu_only' | 'full_session'
 
@@ -94,13 +119,16 @@ function computeSettingsFormState(
 ) {
   const otherFieldsLocked = lockMode !== 'none'
   const sessionCuLocked = lockMode === 'full_task' || lockMode === 'full_session'
+  const hasPolicyChanges = !arePoliciesEqual(form.policy, data.policy)
   const hasOtherFieldChanges =
     form.run_minutes !== data.run_minutes ||
     form.reserve_cu !== data.reserve_cu ||
     form.claim_minutes !== data.claim_minutes ||
-    form.release_on_deploy_failure !== data.release_on_deploy_failure
+    form.release_on_deploy_failure !== data.release_on_deploy_failure ||
+    hasPolicyChanges
   const hasSessionCuChange = form.max_session_cu !== data.max_session_cu
   const isDirty = hasOtherFieldChanges || hasSessionCuChange
+  const isPolicyValid = isDefaultPolicyValid(form.policy)
   const isValidActiveSessionRaise =
     lockMode === 'raise_session_cu_only' &&
     !hasOtherFieldChanges &&
@@ -115,6 +143,7 @@ function computeSettingsFormState(
     otherFieldsLocked,
     sessionCuLocked,
     isDirty,
+    isPolicyValid,
     canSaveUnderLock,
     showRaiseOnlyHint,
   }
@@ -125,6 +154,7 @@ function isSettingsConflictError(err: unknown): boolean {
 }
 
 export function SettingsPage() {
+  const location = useLocation()
   const wsState = useUiStore((s) => s.wsState)
   const theme = useUiStore((s) => s.theme)
   const setTheme = useUiStore((s) => s.setTheme)
@@ -208,6 +238,14 @@ export function SettingsPage() {
     },
   })
 
+  React.useEffect(() => {
+    if (location.hash !== '#default-policy' || isLoading || !data) return
+    const target = document.getElementById('default-policy')
+    if (target && typeof target.scrollIntoView === 'function') {
+      target.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }
+  }, [location.hash, isLoading, data])
+
   if (isLoading) return <PageLoadingSkeleton cards={2} />
   if (isError || !data || !form) {
     return (
@@ -226,10 +264,11 @@ export function SettingsPage() {
     otherFieldsLocked,
     sessionCuLocked,
     isDirty,
+    isPolicyValid,
     canSaveUnderLock,
     showRaiseOnlyHint,
   } = computeSettingsFormState(data, form, lockMode)
-  const saveDisabled = !isDirty || !canSaveUnderLock || saveMutation.isPending
+  const saveDisabled = !isDirty || !isPolicyValid || !canSaveUnderLock || saveMutation.isPending
 
   return (
     <div className="space-y-4 max-w-4xl">
@@ -375,6 +414,12 @@ export function SettingsPage() {
               }
             />
           </div>
+
+          <DefaultPolicyEditor
+            policy={form.policy}
+            disabled={otherFieldsLocked}
+            onChange={(nextPolicy) => updateForm({ policy: nextPolicy })}
+          />
         </PanelBody>
       </Panel>
 

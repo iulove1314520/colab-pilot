@@ -1,15 +1,17 @@
 import { AlertTriangle, RefreshCw, RotateCcw, Save } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import {
   PolicyAdvancedFieldsSection,
   PolicyTimingBudgetFields,
 } from '@/components/scheduler/PolicyNumericFields'
+import { mibToGb, secondsToMinutes } from '@/components/scheduler/schedulerUnits'
 import { Button } from '@/components/ui/Button'
 import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
 import { Label, SelectField } from '@/components/ui/Input'
 import { KIND_LABELS } from '@/lib/domainLabels'
 import { cn } from '@/lib/utils'
 import type { Policy, Template } from '@/types/api'
-import { formatGpuChain } from './dailyScheduleUtils'
+import { formatGpuChain, formatGpuChainWithVram } from './dailyScheduleUtils'
 
 const DAILY_ADVANCED_IDS = {
   section: 'daily-advanced-policy',
@@ -23,6 +25,9 @@ interface DailySchedulePolicyPanelProps {
   useCustomPolicy: boolean
   customPolicy: Policy
   draftPolicy: Policy
+  defaultPolicy?: Policy | null
+  defaultPolicyLoading?: boolean
+  defaultPolicyError?: boolean
   templateId: string | null
   templates: Template[]
   isDirty: boolean
@@ -34,6 +39,88 @@ interface DailySchedulePolicyPanelProps {
   onTemplateChange: (templateId: string | null) => void
   onReset: () => void
   onSave: () => void
+}
+
+function InheritedDefaultPolicyCard({
+  defaultPolicy,
+  isLoading,
+  isError,
+}: {
+  defaultPolicy: Policy | null
+  isLoading: boolean
+  isError: boolean
+}) {
+  const globalVramGb = defaultPolicy ? mibToGb(defaultPolicy.min_vram_mib) : 0
+  const maxWaitMinutes = defaultPolicy ? secondsToMinutes(defaultPolicy.max_wait_seconds) : null
+
+  return (
+    <div
+      data-testid="inherited-default-policy-card"
+      className="space-y-2.5 rounded-lg border border-border-subtle bg-bg-inset/60 p-3.5"
+    >
+      <div className="text-xs font-semibold text-text-primary">当前继承的系统默认策略</div>
+
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-xs text-text-secondary">默认 GPU 顺位</span>
+        <Link
+          to="/settings#default-policy"
+          className="text-xs font-medium text-accent transition-colors hover:underline"
+        >
+          前往系统设置编辑 →
+        </Link>
+      </div>
+
+      {defaultPolicy ? (
+        <>
+          <div className="mono-num rounded border border-border-subtle bg-bg-surface px-2.5 py-1.5 text-xs font-medium text-text-primary">
+            {formatGpuChainWithVram(defaultPolicy)}
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 pt-0.5">
+            <div>
+              <div className="text-[11px] text-text-tertiary">最大等待</div>
+              <div className="mono-num mt-0.5 text-xs font-medium text-text-primary">
+                {maxWaitMinutes} 分钟
+              </div>
+            </div>
+            <div>
+              <div className="text-[11px] text-text-tertiary">重试退避</div>
+              <div className="mono-num mt-0.5 text-xs font-medium text-text-primary">
+                {defaultPolicy.retry.initial_seconds}s → {defaultPolicy.retry.cap_seconds}s · ×
+                {defaultPolicy.retry.multiplier}
+              </div>
+            </div>
+            <div>
+              <div className="text-[11px] text-text-tertiary">全局最低显存</div>
+              <div className="mono-num mt-0.5 text-xs font-medium text-text-primary">
+                {globalVramGb > 0 ? `≥ ${globalVramGb} GB` : '不限'}
+              </div>
+            </div>
+            <div>
+              <div className="text-[11px] text-text-tertiary">最高费率</div>
+              <div className="mono-num mt-0.5 text-xs font-medium text-text-primary">
+                {defaultPolicy.max_cu_per_hour !== null
+                  ? `${defaultPolicy.max_cu_per_hour} CU/h`
+                  : '不限'}
+              </div>
+            </div>
+          </div>
+        </>
+      ) : (
+        <div className="rounded border border-border-subtle bg-bg-surface px-2.5 py-2 text-xs text-text-tertiary">
+          {isLoading
+            ? '正在加载系统默认策略...'
+            : isError
+              ? '暂时无法加载系统默认策略，请前往系统设置查看。'
+              : '未获取到系统默认策略，请前往系统设置确认。'}
+        </div>
+      )}
+
+      <p className="border-t border-border-subtle/70 pt-2 text-[11px] leading-relaxed text-text-tertiary">
+        触发时将自动沿用系统设置中的默认策略；如需为每日定时单独配置，请勾选上方覆盖选项。
+      </p>
+    </div>
+  )
 }
 
 function CustomPolicyEditor({
@@ -92,6 +179,9 @@ export function DailySchedulePolicyPanel({
   useCustomPolicy,
   customPolicy,
   draftPolicy,
+  defaultPolicy = null,
+  defaultPolicyLoading = false,
+  defaultPolicyError = false,
   templateId,
   templates,
   isDirty,
@@ -154,9 +244,11 @@ export function DailySchedulePolicyPanel({
               onSyncDraftPolicy={onSyncDraftPolicy}
             />
           ) : (
-            <div className="rounded-lg border border-border-subtle bg-bg-inset/50 px-3 py-2.5 text-xs text-text-tertiary">
-              未覆盖自定义策略：触发时将自动继承「系统设置」中的默认 GPU 顺位与退避策略。
-            </div>
+            <InheritedDefaultPolicyCard
+              defaultPolicy={defaultPolicy}
+              isLoading={defaultPolicyLoading}
+              isError={defaultPolicyError}
+            />
           )}
         </div>
 

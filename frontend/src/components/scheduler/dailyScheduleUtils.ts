@@ -1,6 +1,7 @@
 import { AUTO_SCHEDULE_OUTCOME_BADGE } from '@/lib/domainLabels'
 import { DEFAULT_POLICY } from '@/stores/draftStore'
 import type { AutoSchedule, AutoScheduleOutcome, Gpu, Policy } from '@/types/api'
+import { mibToGb } from './schedulerUnits'
 
 export interface DailySchedulePrefill {
   timezone: string
@@ -190,6 +191,16 @@ export function buildPrefillPolicy(basePolicy: Policy, gpu: Gpu | null): Policy 
 export function formatGpuChain(policy: Policy): string {
   if (policy.priority.length === 0) return '未选择 GPU'
   return policy.priority.map((c) => c.gpu).join(' → ')
+}
+
+export function formatGpuChainWithVram(policy: Policy): string {
+  if (policy.priority.length === 0) return '未选择 GPU'
+  return policy.priority
+    .map((c) => {
+      const vramGb = mibToGb(c.min_vram_mib)
+      return vramGb > 0 ? `${c.gpu} (≥${vramGb} GB)` : c.gpu
+    })
+    .join(' → ')
 }
 
 export function formFromSchedule(

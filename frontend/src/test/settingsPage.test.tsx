@@ -1,12 +1,13 @@
 import * as React from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { toast } from 'sonner'
 import { ApiError } from '@/api/client'
 import { api } from '@/api/endpoints'
+import { SchedulerPage } from '@/pages/SchedulerPage'
 import { SettingsPage } from '@/pages/SettingsPage'
 import type { Session, Task } from '@/types/api'
 import {
@@ -282,5 +283,177 @@ describe('SettingsPage allocation capability, lock state, and dirty controls', (
         '当前存在进行中的任务或运行实例，系统已拒绝本次保存。运行中仅允许调高「单次消费上限（CU）」，其余配置请等待结束后重试。',
       )
     })
+  })
+
+  it('scrolls to #default-policy on hash navigation and persists edited default GPU policy with live sync to /scheduler?tab=daily', async () => {
+    fetchHandle = installApiFetchMock({ dashboardSession: null })
+    const scrollIntoViewMock = vi.fn()
+    const origScrollIntoView = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = scrollIntoViewMock
+
+    const user = userEvent.setup()
+    const queryClient = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, gcTime: 0 },
+        mutations: { retry: false },
+      },
+    })
+
+    try {
+      const { rerender } = render(
+        <QueryClientProvider client={queryClient}>
+          <MemoryRouter initialEntries={['/settings#default-policy']}>
+            <Routes>
+              <Route path="/settings" element={<SettingsPage />} />
+              <Route path="/scheduler" element={<SchedulerPage />} />
+            </Routes>
+          </MemoryRouter>
+        </QueryClientProvider>,
+      )
+
+      expect(await screen.findByText('默认 GPU 顺位与退避策略')).toBeInTheDocument()
+      await waitFor(() => {
+        expect(scrollIntoViewMock).toHaveBeenCalled()
+      })
+
+      // Initial priority rows P1..P3
+      expect(screen.getByText('P1 · NVIDIA G4')).toBeInTheDocument()
+      expect(screen.getByText('P2 · NVIDIA H100')).toBeInTheDocument()
+      expect(screen.getByText('P3 · NVIDIA A100')).toBeInTheDocument()
+
+      // Toggle off H100, add L4, and move L4 up above A100
+      const gpuGroup = screen.getByRole('group', { name: '默认候选 GPU 列表' })
+      await user.click(within(gpuGroup).getByRole('button', { name: 'H100' }))
+      await user.click(within(gpuGroup).getByRole('button', { name: 'L4' }))
+      await user.click(screen.getByRole('button', { name: '上移 L4' }))
+
+      expect(screen.getByText('P1 · NVIDIA G4')).toBeInTheDocument()
+      expect(screen.getByText('P2 · NVIDIA L4')).toBeInTheDocument()
+      expect(screen.getByText('P3 · NVIDIA A100')).toBeInTheDocument()
+
+      // Edit per-GPU min VRAM, global min VRAM, max wait, max CU/h, and retry backoff
+      const l4VramInput = screen.getByLabelText('L4 最低显存 (GB)')
+      await user.type(l4VramInput, '24')
+
+      const maxWaitInput = screen.getByLabelText('最大等待时间（分钟）')
+      await user.clear(maxWaitInput)
+      await user.type(maxWaitInput, '90')
+
+      const retryInitInput = screen.getByLabelText('初始重试间隔（秒）')
+      await user.clear(retryInitInput)
+      await user.type(retryInitInput, '30')
+
+      const retryCapInput = screen.getByLabelText('最大退避上限（秒）')
+      await user.clear(retryCapInput)
+      await user.type(retryCapInput, '240')
+
+      const retryMultInput = screen.getByLabelText('退避倍率')
+      await user.clear(retryMultInput)
+      await user.type(retryMultInput, '1.5')
+
+      const maxRateInput = screen.getByLabelText('最高费率（CU/h）')
+      await user.type(maxRateInput, '12.5')
+
+      const globalVramInput = screen.getByLabelText('全局最低显存（GB）')
+      await user.type(globalVramInput, '16')
+
+      const saveBtn = screen.getByRole('button', { name: /保存设置/ })
+      expect(saveBtn).toBeEnabled()
+      await user.click(saveBtn)
+
+      await waitFor(() => {
+        const putReqs = fetchHandle!.requests.filter(
+          (r) => r.method === 'PUT' && r.path === '/settings',
+        )
+        expect(putReqs).toHaveLength(1)
+        expect(putReqs[0].body).toMatchObject({
+          policy: {
+            priority: [
+              { gpu: 'G4', min_vram_mib: 0 },
+              { gpu: 'L4', min_vram_mib: 24576 },
+              { gpu: 'A100', min_vram_mib: 80000 },
+            ],
+            min_vram_mib: 16384,
+            max_cu_per_hour: 12.5,
+            max_wait_seconds: 5400,
+            retry: {
+              initial_seconds: 30,
+              cap_seconds: 240,
+              multiplier: 1.5,
+              jitter_fraction: 0.2,
+            },
+          },
+        })
+      })
+
+      // Render /scheduler?tab=daily sharing the same QueryClient -> immediately displays updated policy
+      rerender(
+        <QueryClientProvider client={queryClient}>
+          <MemoryRouter key="scheduler-after-save" initialEntries={['/scheduler?tab=daily']}>
+            <Routes>
+              <Route path="/settings" element={<SettingsPage />} />
+              <Route path="/scheduler" element={<SchedulerPage />} />
+            </Routes>
+          </MemoryRouter>
+        </QueryClientProvider>,
+      )
+
+      const inheritedCard = await screen.findByTestId('inherited-default-policy-card')
+      expect(within(inheritedCard).getByText('G4 → L4 (≥24 GB) → A100 (≥78 GB)')).toBeInTheDocument()
+      expect(within(inheritedCard).getByText('90 分钟')).toBeInTheDocument()
+      expect(within(inheritedCard).getByText('30s → 240s · ×1.5')).toBeInTheDocument()
+      expect(within(inheritedCard).getByText('≥ 16 GB')).toBeInTheDocument()
+      expect(within(inheritedCard).getByText('12.5 CU/h')).toBeInTheDocument()
+    } finally {
+      Element.prototype.scrollIntoView = origScrollIntoView
+    }
+  })
+
+  it('blocks saving with clear validation feedback when zero GPUs are selected', async () => {
+    fetchHandle = installApiFetchMock({ dashboardSession: null })
+    const user = userEvent.setup()
+
+    renderWithProviders(<SettingsPage />, ['/settings'])
+
+    const gpuGroup = await screen.findByRole('group', { name: '默认候选 GPU 列表' })
+    await user.click(within(gpuGroup).getByRole('button', { name: 'G4' }))
+    await user.click(within(gpuGroup).getByRole('button', { name: 'H100' }))
+    await user.click(within(gpuGroup).getByRole('button', { name: 'A100' }))
+
+    expect(screen.getByRole('alert')).toHaveTextContent(/请至少选择 1 个默认 GPU/)
+    expect(screen.getByRole('button', { name: /保存设置/ })).toBeDisabled()
+
+    const putReqs = fetchHandle.requests.filter(
+      (r) => r.method === 'PUT' && r.path === '/settings',
+    )
+    expect(putReqs).toHaveLength(0)
+
+    // Re-selecting a GPU clears the alert and re-enables Save
+    await user.click(within(gpuGroup).getByRole('button', { name: 'T4' }))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /保存设置/ })).toBeEnabled()
+  })
+
+  it('disables all default GPU policy controls when an active task or session locks Settings', async () => {
+    fetchHandle = installApiFetchMock({
+      dashboardTask: null,
+    })
+
+    renderWithProviders(<SettingsPage />, ['/settings'])
+
+    expect(await screen.findByText('当前已锁定')).toBeInTheDocument()
+    const gpuGroup = screen.getByRole('group', { name: '默认候选 GPU 列表' })
+    for (const gpu of ['G4', 'H100', 'A100', 'L4', 'T4']) {
+      expect(within(gpuGroup).getByRole('button', { name: gpu })).toBeDisabled()
+    }
+    expect(screen.getByLabelText('G4 最低显存 (GB)')).toBeDisabled()
+    expect(screen.getByRole('button', { name: '上移 H100' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '下移 G4' })).toBeDisabled()
+    expect(screen.getByLabelText('最大等待时间（分钟）')).toBeDisabled()
+    expect(screen.getByLabelText('初始重试间隔（秒）')).toBeDisabled()
+    expect(screen.getByLabelText('最大退避上限（秒）')).toBeDisabled()
+    expect(screen.getByLabelText('退避倍率')).toBeDisabled()
+    expect(screen.getByLabelText('最高费率（CU/h）')).toBeDisabled()
+    expect(screen.getByLabelText('全局最低显存（GB）')).toBeDisabled()
   })
 })
