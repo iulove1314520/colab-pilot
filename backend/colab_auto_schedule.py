@@ -11,6 +11,31 @@ from runtime_common import add_seconds, create_task, validate_policy
 from storage import Problem
 
 
+def _retry_floor(at, until=None):
+    floor = add_seconds(at, auto_schedule.TRANSIENT_BACKOFF_SECONDS)
+    return max(until, floor) if until else floor
+
+
+def _record(store, window, outcome, at, *, consume_window=True, **kwargs):
+    auto_schedule.record_outcome(
+        store, window, outcome, at=at, consume_window=consume_window, **kwargs
+    )
+
+
+def _active_window(store, window, at):
+    sched = auto_schedule.load(store)
+    if not sched.enabled:
+        return None
+    current, _ = auto_schedule.evaluate_windows(sched, at)
+    if (
+        not current
+        or current.key != window.key
+        or auto_schedule.is_window_consumed(sched, current)
+    ):
+        return None
+    return sched, current
+
+
 class ColabAutoScheduler:
     """Owns auto-schedule reservation checks and scheduled task creation."""
 
@@ -27,27 +52,24 @@ class ColabAutoScheduler:
             return ("none", None)
         vault_id = store.latest_id("Vault")
         if not vault_id:
-            auto_schedule.record_outcome(
+            _record(
                 store,
                 window,
                 "skipped_no_account",
-                at=at,
+                at,
                 error="auth_expired",
                 consume_window=False,
             )
             return ("none", None)
         until = store.retry_at(vault_id)
         if until:
-            auto_schedule.record_outcome(
+            _record(
                 store,
                 window,
                 "skipped_error",
-                at=at,
+                at,
                 error="rate_limited",
-                retry_at=max(
-                    until,
-                    add_seconds(at, auto_schedule.TRANSIENT_BACKOFF_SECONDS),
-                ),
+                retry_at=_retry_floor(at, until),
                 consume_window=False,
             )
             return ("none", None)
@@ -55,18 +77,119 @@ class ColabAutoScheduler:
             try:
                 deployments.validate(store.get(Template, sched.template_id))
             except Problem as exc:
-                auto_schedule.record_outcome(
-                    store,
-                    window,
-                    "skipped_blocked",
-                    at=at,
-                    error=exc.code,
-                    consume_window=True,
-                )
+                _record(store, window, "skipped_blocked", at, error=exc.code)
                 return ("none", None)
         sched.next_check_at = add_seconds(at, 30)
         store.save(sched)
         return ("auto_schedule", (window, vault_id))
+
+    def _record_read_error(self, window, vault_id, exc):
+        transient = exc.code in auto_schedule.TRANSIENT_ERRORS
+        with self.db.transaction(True) as store:
+            at_err = storage.now()
+            if not _active_window(store, window, at_err):
+                return
+            retry_until = (
+                _retry_floor(at_err, store.retry_at(vault_id))
+                if exc.code == "rate_limited"
+                else None
+            )
+            _record(
+                store,
+                window,
+                "skipped_error" if transient else "skipped_blocked",
+                at_err,
+                error=exc.code,
+                retry_at=retry_until,
+                consume_window=not transient,
+            )
+
+    def _validate_trigger_preconditions(
+        self, store, sched, window, vault_id, account, at
+    ):
+        if store.active(Task) or store.active(Session):
+            _record(store, window, "skipped_busy", at, error="conflict")
+            return None
+        live_vault = store.latest_id("Vault")
+        if not account or account.id != vault_id or live_vault != vault_id:
+            _record(
+                store,
+                window,
+                "skipped_no_account",
+                at,
+                error="auth_expired",
+                consume_window=False,
+            )
+            return None
+        if until := store.retry_at(account.id):
+            _record(
+                store,
+                window,
+                "skipped_error",
+                at,
+                error="rate_limited",
+                retry_at=_retry_floor(at, until),
+                consume_window=False,
+            )
+            return None
+        if sched.template_id:
+            try:
+                deployments.validate(store.get(Template, sched.template_id))
+            except Problem as exc:
+                _record(store, window, "skipped_blocked", at, error=exc.code)
+                return None
+        config = store.settings()
+        policy = (sched.policy or config.policy).model_copy(deep=True)
+        try:
+            validate_policy(policy)
+        except Problem as exc:
+            _record(store, window, "skipped_blocked", at, error=exc.code)
+            return None
+        return config, policy
+
+    def _evaluate_and_trigger(
+        self, store, sched, window, account, inventory, config, policy, at
+    ):
+        report = billing.evaluate(
+            "colab",
+            account,
+            len(inventory),
+            config,
+            policy,
+            {},
+            busy=False,
+            allow_allocate=self.access.allow_allocate,
+        )
+        if not report.allowed:
+            code = report.blockers[0]
+            transient = code in auto_schedule.TRANSIENT_ERRORS
+            outcome = (
+                "skipped_busy"
+                if code == "conflict"
+                else "skipped_error"
+                if transient
+                else "skipped_blocked"
+            )
+            _record(
+                store,
+                window,
+                outcome,
+                at,
+                error=code,
+                consume_window=not transient,
+            )
+            return "low_balance" in report.blockers
+        created = create_task(
+            store,
+            account.id,
+            policy,
+            template_id=sched.template_id,
+            deadline=window.end,
+            at=at,
+            message="auto_schedule",
+        )
+        _record(store, window, "triggered", at, task_id=created.id)
+        return False
 
     async def trigger_auto_schedule(self, window, vault_id):
         if not self.access.allow_allocate:
@@ -75,156 +198,25 @@ class ColabAutoScheduler:
         try:
             account, inventory = await asyncio.to_thread(self.access.read)
         except Problem as exc:
-            transient = exc.code in auto_schedule.TRANSIENT_ERRORS
-            with self.db.transaction(True) as store:
-                at_err = storage.now()
-                sched = auto_schedule.load(store)
-                if not sched.enabled:
-                    return
-                current, _ = auto_schedule.evaluate_windows(sched, at_err)
-                if (
-                    not current
-                    or current.key != window.key
-                    or auto_schedule.is_window_consumed(sched, current)
-                ):
-                    return
-                retry_until = None
-                if exc.code == "rate_limited":
-                    stored = store.retry_at(vault_id)
-                    floor = add_seconds(at_err, auto_schedule.TRANSIENT_BACKOFF_SECONDS)
-                    retry_until = max(stored, floor) if stored else floor
-                auto_schedule.record_outcome(
-                    store,
-                    window,
-                    "skipped_error" if transient else "skipped_blocked",
-                    at=at_err,
-                    error=exc.code,
-                    retry_at=retry_until,
-                    consume_window=not transient,
-                )
+            self._record_read_error(window, vault_id, exc)
             return
         low_balance_alert = False
         with self.db.transaction(True) as store:
             at = storage.now()
-            sched = auto_schedule.load(store)
-            if not sched.enabled:
+            active = _active_window(store, window, at)
+            if not active:
                 return
-            current, _ = auto_schedule.evaluate_windows(sched, at)
-            if (
-                not current
-                or current.key != window.key
-                or auto_schedule.is_window_consumed(sched, current)
-            ):
-                return
+            sched, current = active
             if (current.end - at).total_seconds() < auto_schedule.MIN_REMAINING_SECONDS:
                 return
-            if store.active(Task) or store.active(Session):
-                auto_schedule.record_outcome(
-                    store,
-                    window,
-                    "skipped_busy",
-                    at=at,
-                    error="conflict",
-                    consume_window=True,
-                )
-                return
-            live_vault = store.latest_id("Vault")
-            if not account or account.id != vault_id or live_vault != vault_id:
-                auto_schedule.record_outcome(
-                    store,
-                    window,
-                    "skipped_no_account",
-                    at=at,
-                    error="auth_expired",
-                    consume_window=False,
-                )
-                return
-            if until := store.retry_at(account.id):
-                auto_schedule.record_outcome(
-                    store,
-                    window,
-                    "skipped_error",
-                    at=at,
-                    error="rate_limited",
-                    retry_at=max(
-                        until, add_seconds(at, auto_schedule.TRANSIENT_BACKOFF_SECONDS)
-                    ),
-                    consume_window=False,
-                )
-                return
-            if sched.template_id:
-                try:
-                    deployments.validate(store.get(Template, sched.template_id))
-                except Problem as exc:
-                    auto_schedule.record_outcome(
-                        store,
-                        window,
-                        "skipped_blocked",
-                        at=at,
-                        error=exc.code,
-                        consume_window=True,
-                    )
-                    return
-            config = store.settings()
-            policy = (sched.policy or config.policy).model_copy(deep=True)
-            try:
-                validate_policy(policy)
-            except Problem as exc:
-                auto_schedule.record_outcome(
-                    store,
-                    window,
-                    "skipped_blocked",
-                    at=at,
-                    error=exc.code,
-                    consume_window=True,
-                )
-                return
-            report = billing.evaluate(
-                "colab",
-                account,
-                len(inventory),
-                config,
-                policy,
-                {},
-                busy=False,
-                allow_allocate=self.access.allow_allocate,
+            validated = self._validate_trigger_preconditions(
+                store, sched, window, vault_id, account, at
             )
-            if not report.allowed:
-                code = report.blockers[0]
-                low_balance_alert = "low_balance" in report.blockers
-                transient = code in auto_schedule.TRANSIENT_ERRORS
-                outcome = (
-                    "skipped_busy"
-                    if code == "conflict"
-                    else "skipped_error"
-                    if transient
-                    else "skipped_blocked"
-                )
-                auto_schedule.record_outcome(
-                    store,
-                    window,
-                    outcome,
-                    at=at,
-                    error=code,
-                    consume_window=not transient,
-                )
-            else:
-                created = create_task(
-                    store,
-                    account.id,
-                    policy,
-                    template_id=sched.template_id,
-                    deadline=window.end,
-                    at=at,
-                    message="auto_schedule",
-                )
-                auto_schedule.record_outcome(
-                    store,
-                    window,
-                    "triggered",
-                    at=at,
-                    task_id=created.id,
-                    consume_window=True,
-                )
+            if validated is None:
+                return
+            config, policy = validated
+            low_balance_alert = self._evaluate_and_trigger(
+                store, sched, window, account, inventory, config, policy, at
+            )
         if low_balance_alert:
             self.access.alert(account.id, "account.low_balance", True)

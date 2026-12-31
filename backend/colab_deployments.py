@@ -107,53 +107,36 @@ class ColabDeploymentRunner:
 
         return self.db.mutate(ctx, None, repeat)
 
-    def execute_deployment_sync(self, dep_id):
-        with self.db.transaction() as store:
-            dep = store.get(Deployment, dep_id, False)
-            if not dep or dep.status != "running":
-                return
-            session_id = dep.session_id
-            config = dep.configuration
+    def _record_stage(self, dep_id, stage_name, status):
+        with self.db.transaction(True) as store:
+            current = store.get(Deployment, dep_id, False)
+            if not current or current.status != "running":
+                return False
+            at = storage.now()
+            for stage in current.stages:
+                if stage.name == stage_name:
+                    stage.status = status
+                    if status == "running" and not stage.started_at:
+                        stage.started_at = at
+                    if status in ("succeeded", "failed", "cancelled"):
+                        stage.finished_at = at
+                    if status == "failed":
+                        stage.error = "deployment_failed"
+                    break
+            store.transition(
+                current,
+                "deployment.updated",
+                False,
+                f"{stage_name.value}: {status}",
+            )
+        return True
 
-        def on_stage(stage_name, status):
-            with self.db.transaction(True) as store:
-                current = store.get(Deployment, dep_id, False)
-                if not current or current.status != "running":
-                    return False
-                at = storage.now()
-                for stage in current.stages:
-                    if stage.name == stage_name:
-                        stage.status = status
-                        if status == "running" and not stage.started_at:
-                            stage.started_at = at
-                        if status in ("succeeded", "failed", "cancelled"):
-                            stage.finished_at = at
-                        if status == "failed":
-                            stage.error = "deployment_failed"
-                        break
-                store.transition(
-                    current,
-                    "deployment.updated",
-                    False,
-                    f"{stage_name.value}: {status}",
-                )
-            return True
-
-        failed_reason = None
-        try:
-            with self._locks.probe:
-                executor = self._transport.executor(session_id)
-                ok = colab_exec.run_deployment_stages(executor, config, on_stage)
-            if not ok:
-                failed_reason = "deployment_failed"
-        except Exception:  # noqa: BLE001
-            failed_reason = "deployment_failed"
-
+    def _finalize_deployment(self, dep_id, session_id, failed_reason):
         should_release = False
         with self.db.transaction(True) as store:
             current = store.get(Deployment, dep_id, False)
             if not current or current.status != "running":
-                return
+                return False
             current.finished_at = storage.now()
             if failed_reason:
                 current.status = "failed"
@@ -167,6 +150,33 @@ class ColabDeploymentRunner:
             else:
                 current.status = "succeeded"
                 store.transition(current, "deployment.succeeded", False, "succeeded")
+        return should_release
+
+    def execute_deployment_sync(self, dep_id):
+        with self.db.transaction() as store:
+            dep = store.get(Deployment, dep_id, False)
+            if not dep or dep.status != "running":
+                return
+            session_id = dep.session_id
+            config = dep.configuration
+
+        failed_reason = None
+        try:
+            with self._locks.probe:
+                executor = self._transport.executor(session_id)
+                ok = colab_exec.run_deployment_stages(
+                    executor,
+                    config,
+                    lambda stage_name, status: self._record_stage(
+                        dep_id, stage_name, status
+                    ),
+                )
+            if not ok:
+                failed_reason = "deployment_failed"
+        except Exception:  # noqa: BLE001
+            failed_reason = "deployment_failed"
+
+        should_release = self._finalize_deployment(dep_id, session_id, failed_reason)
         if should_release and self._releaser is not None:
             with suppress(Problem):
                 self._releaser.release_owned(session_id)
