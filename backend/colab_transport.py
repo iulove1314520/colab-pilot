@@ -2,6 +2,7 @@
 
 import json
 from datetime import datetime
+from typing import Any, Protocol
 from urllib.parse import urlsplit
 from uuid import UUID
 
@@ -89,6 +90,48 @@ class LiveSession(AuthorizedSession):
 
 def empty_metrics():
     return Metrics(**dict.fromkeys(Metrics.model_fields.keys() - {"source"}))
+
+
+class TransportClient(Protocol):
+    def executor(self, session_id: str) -> colab_exec.RuntimeExecutor: ...
+
+    def credentials(self) -> tuple[str, str, str, Credentials]: ...
+
+    def save_if_refreshed(
+        self, vault_id: str, email: str, raw: str, creds: Credentials
+    ) -> None: ...
+
+    def unassign_remote(self, endpoint: str, account_id: str) -> None: ...
+
+    def lookup_attempt(self, task: Any) -> Any: ...
+
+
+class DeploymentCreator(Protocol):
+    def create_deployment(
+        self,
+        store: Any,
+        session_id: str,
+        template_id: str | None,
+        config: Any = None,
+        automatic: bool = False,
+    ) -> Any: ...
+
+
+class SessionReleaser(Protocol):
+    def release_owned(
+        self, session_id: str, *, only_if_expired: bool = False
+    ) -> Any: ...
+
+
+class AttemptCompleter(Protocol):
+    def complete_attempt(
+        self,
+        reserved: Any,
+        result: Any,
+        balance: float | None,
+        pending: Any = None,
+        reconcile_error: Any = None,
+    ) -> None: ...
 
 
 class ColabTransport:

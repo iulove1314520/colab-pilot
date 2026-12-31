@@ -8,7 +8,15 @@ from colab_cli import client
 import colab_exec
 from colab_allocation import ColabAllocator
 from colab_attempt import SingleAttempt
-from colab_lease import ColabLeaseManager, mark_sync_needed, remaining_seconds
+from colab_auto_schedule import ColabAutoScheduler
+from colab_deployments import ColabDeploymentRunner
+from colab_hardware import ColabHardwareVerifier
+from colab_lease import (
+    ColabLeaseManager,
+    LeaseLocks,
+    mark_sync_needed,
+    remaining_seconds,
+)
 from colab_transport import (
     KEEPALIVE_INTERVAL_SECONDS,
     KEEPALIVE_RETRY_SECONDS,
@@ -20,6 +28,7 @@ from colab_transport import (
     ReconcileHint,
     empty_metrics,
 )
+from colab_watchdog import ColabWatchdogProbe
 from models import AttemptRecord, Session, Task
 from storage import Problem, now
 
@@ -47,68 +56,51 @@ __all__ = [
 
 
 class ColabRuntime:
-    """Public facade composing Colab transport, lease management, and task allocation."""
+    """Public facade composing Colab transport, lease, deployment, watchdog, and allocation."""
 
     def __init__(self, access):
         self.access = access
         self.db = access.db
+        self._locks = LeaseLocks()
         self._transport = ColabTransport(access)
+        self._watchdog = ColabWatchdogProbe(access, self._transport, self._locks)
+        self._deployments = ColabDeploymentRunner(access, self._transport, self._locks)
         self._lease = ColabLeaseManager(
             access,
             self._transport,
-            executor_factory=lambda session_id: self._executor(session_id),
-            unassign_fn=lambda endpoint, account_id: self._unassign_remote(
-                endpoint, account_id
-            ),
+            self._watchdog,
+            self._deployments,
+            self._locks,
         )
+        self._deployments.set_releaser(self._lease)
+        self._auto_schedule = ColabAutoScheduler(access)
+        self._hardware = ColabHardwareVerifier(access, self._transport)
         self._allocator = ColabAllocator(
             access,
             self._transport,
-            self._lease,
-            executor_factory=lambda session_id: self._executor(session_id),
-            unassign_fn=lambda endpoint, account_id: self._unassign_remote(
-                endpoint, account_id
-            ),
-            create_deployment_fn=lambda *args, **kwargs: self._create_deployment(
-                *args, **kwargs
-            ),
+            self._deployments,
+            self._auto_schedule,
+            self._hardware,
         )
-        self._lease_lock = self._lease._lease_lock
-        self._release_lock = self._lease._release_lock
-        self._probe_lock = self._lease._probe_lock
-        self._deploy_tasks = self._lease._deploy_tasks
-        self._probe_tasks = self._lease._probe_tasks
-
-    def _executor(self, session_id):
-        return self._transport.executor(session_id)
-
-    def _unassign_remote(self, endpoint, account_id):
-        return self._transport.unassign_remote(endpoint, account_id)
-
-    def _create_deployment(
-        self, store, session_id, template_id, config=None, automatic=False
-    ):
-        return self._lease.create_deployment(
-            store, session_id, template_id, config=config, automatic=automatic
-        )
+        self._hardware.set_completer(self._allocator)
 
     def _sync_watchdog(self, session_id):
-        return self._lease.sync_watchdog(session_id)
+        return self._watchdog.sync_watchdog(session_id)
 
     def _keepalive_probe_sync(self, session_id, expected_task_id):
-        return self._lease.keepalive_probe_sync(session_id, expected_task_id)
+        return self._watchdog.keepalive_probe_sync(session_id, expected_task_id)
 
     def _execute_deployment_sync(self, dep_id):
-        return self._lease.execute_deployment_sync(dep_id)
+        return self._deployments.execute_deployment_sync(dep_id)
 
     def start_deployment(self, request, data):
-        return self._lease.start_deployment(request, data)
+        return self._deployments.start_deployment(request, data)
 
     def cancel_deployment(self, request, id):
-        return self._lease.cancel_deployment(request, id)
+        return self._deployments.cancel_deployment(request, id)
 
     def redeploy(self, request, id):
-        return self._lease.redeploy(request, id)
+        return self._deployments.redeploy(request, id)
 
     def preflight(self, data):
         return self._allocator.preflight(data)
@@ -136,13 +128,13 @@ class ColabRuntime:
         if kind == "session":
             await self._poll_session(*payload)
         elif kind == "reconcile":
-            await self._allocator.reconcile(payload)
+            await self._hardware.reconcile(payload)
         elif kind == "hardware":
-            await self._allocator.verify_hardware(*payload)
+            await self._hardware.verify_hardware(*payload)
         elif kind == "task":
             await self._allocator.dispatch_task(payload)
         elif kind == "auto_schedule":
-            await self._allocator.trigger_auto_schedule(*payload)
+            await self._auto_schedule.trigger_auto_schedule(*payload)
 
     async def worker(self):
         while True:

@@ -172,6 +172,12 @@ class Store:
         ).scalar()
         return model.model_validate_json(raw) if raw else None
 
+    def latest_id(self, kind):
+        return self.sql(
+            "SELECT id FROM records WHERE kind=:kind ORDER BY rowid DESC LIMIT 1",
+            kind=kind,
+        ).scalar()
+
     def all(self, model):
         return [
             model.model_validate_json(raw)

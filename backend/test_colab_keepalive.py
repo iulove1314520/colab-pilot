@@ -317,17 +317,17 @@ def test_sdk_logger_redacts_proxy_token_and_recheck_aborts_on_releasing(
         with runtime.db.transaction() as store:
             tid = store.get(cr.OwnedEndpoint, sid).task_id
 
-        orig_exec = runtime._executor
+        orig_exec = runtime._transport.executor
 
         def racing_executor(session_id):
             ex = orig_exec(session_id)
-            # Simulate session transitioning to releasing while _executor() ran.
+            # Simulate session transitioning to releasing while executor() ran.
             with runtime.db.transaction(True) as store:
                 sess = store.get(cr.Session, session_id)
                 sess.status = "releasing"
                 store.save(sess, True)
             return ex
 
-        monkeypatch.setattr(runtime, "_executor", racing_executor)
-        runtime._keepalive_probe_sync(sid, tid)
+        monkeypatch.setattr(runtime._transport, "executor", racing_executor)
+        runtime._watchdog.keepalive_probe_sync(sid, tid)
         assert probe_calls == 0

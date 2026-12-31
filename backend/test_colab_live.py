@@ -420,7 +420,7 @@ def test_default_a100_40g_retries_only_after_release(tmp_path, monkeypatch):
             raise OSError()
 
         with monkeypatch.context() as m:
-            m.setattr(runtime, "_unassign_remote", offline)
+            m.setattr(runtime._transport, "unassign_remote", offline)
             asyncio.run(runtime.tick())
         # A missing inventory entry after an unsuccessful unassign is not an ACK.
         state["assignments"].clear()
@@ -492,7 +492,7 @@ def test_release_survives_worker_error_and_restart(tmp_path, monkeypatch):
                 with pytest.raises(asyncio.CancelledError):
                     await worker
 
-        monkeypatch.setattr(runtime, "_unassign_remote", offline)
+        monkeypatch.setattr(runtime._transport, "unassign_remote", offline)
         asyncio.run(exercise())
         assert state["unassigned"] == []
     with live_alloc_client(tmp_path, monkeypatch) as c:
@@ -703,7 +703,7 @@ def test_release_respects_retry_after(tmp_path, monkeypatch):
             raise cr.client.ColabRequestError("slow", None, response)
 
         with monkeypatch.context() as patch:
-            patch.setattr(runtime, "_unassign_remote", throttle)
+            patch.setattr(runtime._transport, "unassign_remote", throttle)
             with pytest.raises(cr.Problem):
                 runtime.release_owned(session.id)
         with runtime.db.transaction(True) as store:
@@ -749,7 +749,7 @@ def test_live_template_failure_retains_ownership(tmp_path, monkeypatch):
         def fail(*args, **kwargs):
             raise ValueError("private")
 
-        monkeypatch.setattr(runtime, "_create_deployment", fail)
+        monkeypatch.setattr(runtime._deployments, "create_deployment", fail)
         asyncio.run(runtime.tick())
         with runtime.db.transaction() as store:
             session = store.active(cr.Session)
