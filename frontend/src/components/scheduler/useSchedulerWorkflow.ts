@@ -12,6 +12,7 @@ import {
   useTasks,
   useTemplates,
 } from '@/hooks'
+import { formatApiError, formatErrorCode } from '@/lib/domainLabels'
 import { useDraftStore } from '@/stores/draftStore'
 import type { Bucket, Gpu, Hardware, Page, Preflight, Task, TaskState } from '@/types/api'
 
@@ -94,10 +95,11 @@ export function useSchedulerWorkflow(activeTab: 'immediate' | 'daily' = 'immedia
       if (res.allowed) {
         toast.success('预检通过（非绑定评估，未触发申请）')
       } else {
-        toast.warning(`预检未通过：${res.blockers.join(', ') || '候选 GPU 被阻断'}`)
+        const blockerText = res.blockers.map((code) => formatErrorCode(code)).join('、')
+        toast.warning(`预检未通过：${blockerText || '候选 GPU 被阻断'}`)
       }
     },
-    onError: (err) => toast.error(err instanceof Error ? err.message : '预检请求失败'),
+    onError: (err) => toast.error(formatApiError(err, '预检请求失败')),
   })
 
   const preflightMutation = {
@@ -120,7 +122,7 @@ export function useSchedulerWorkflow(activeTab: 'immediate' | 'daily' = 'immedia
       recordLastSubmitted({ ...draft, accountId: activeAccountId })
       toast.success('GPU 调度任务已提交')
     },
-    onError: (err) => toast.error(err instanceof Error ? err.message : '启动调度失败'),
+    onError: (err) => toast.error(formatApiError(err, '启动调度失败')),
   })
 
   const startMutation = {
@@ -142,21 +144,21 @@ export function useSchedulerWorkflow(activeTab: 'immediate' | 'daily' = 'immedia
     onSuccess: () => {
       toast.info('调度任务已暂停（绝对截止时间保持不变）')
     },
-    onError: (err) => toast.error(err instanceof Error ? err.message : '暂停调度任务失败'),
+    onError: (err) => toast.error(formatApiError(err, '暂停调度任务失败')),
   })
 
   const resumeMutation = useResumeTask({
     onSuccess: () => {
       toast.success('调度任务已恢复')
     },
-    onError: (err) => toast.error(err instanceof Error ? err.message : '恢复调度任务失败'),
+    onError: (err) => toast.error(formatApiError(err, '恢复调度任务失败')),
   })
 
   const cancelMutation = useCancelTask({
     onSuccess: () => {
       toast.info('调度任务已取消')
     },
-    onError: (err) => toast.error(err instanceof Error ? err.message : '取消调度任务失败'),
+    onError: (err) => toast.error(formatApiError(err, '取消调度任务失败')),
   })
 
   const handleModeChange = React.useCallback(

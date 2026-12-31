@@ -141,7 +141,8 @@ describe('Daily Auto-Schedule UI & Analytics heatmap handoff', () => {
     expect(await screen.findByText('每日定时调度窗口')).toBeInTheDocument()
     expect(screen.getByText('窗口生效中')).toBeInTheDocument()
     expect(screen.getByText(/task_daily_99/)).toBeInTheDocument()
-    expect(screen.getByText(/provider_unavailable/)).toBeInTheDocument()
+    expect(screen.getByText(/远端计算服务暂不可用，请稍后重试/)).toBeInTheDocument()
+    expect(screen.queryByText(/provider_unavailable/)).not.toBeInTheDocument()
 
     // Switch back to Immediate Task tab
     await user.click(immediateTab)

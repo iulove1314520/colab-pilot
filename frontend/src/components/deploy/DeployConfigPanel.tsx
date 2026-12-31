@@ -6,7 +6,12 @@ import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
 import { Input, Label, SelectField } from '@/components/ui/Input'
-import { KIND_LABELS, SESSION_STATE_BADGE, STAGE_LABELS } from '@/lib/domainLabels'
+import {
+  formatErrorCode,
+  KIND_LABELS,
+  SESSION_STATE_BADGE,
+  STAGE_LABELS,
+} from '@/lib/domainLabels'
 import type {
   DeploymentPlan,
   PluginSchema,
@@ -138,7 +143,7 @@ function DeployPlanPreview({
 
       {plan.blockers.length > 0 ? (
         <div className="rounded border border-status-danger/30 bg-status-danger-bg px-2.5 py-1.5 text-status-danger">
-          阻断原因：{plan.blockers.join(', ')}
+          阻断原因：{plan.blockers.map((code) => formatErrorCode(code)).join('、')}
         </div>
       ) : null}
 

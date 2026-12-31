@@ -199,7 +199,8 @@ describe('Scheduler finished diagnostics banner, drawer, and advanced policy dis
     expect(within(dialog).getByText('已等待时间')).toBeInTheDocument()
     expect(within(dialog).getByText('尝试次数')).toBeInTheDocument()
     expect(within(dialog).getByText('下次重试倒计时')).toBeInTheDocument()
-    expect(within(dialog).getByText('quota_exceeded')).toBeInTheDocument()
+    expect(within(dialog).getByText('账号配额已用尽')).toBeInTheDocument()
+    expect(within(dialog).queryByText('quota_exceeded')).not.toBeInTheDocument()
 
     await waitFor(() => {
       expect(logsSpy).toHaveBeenCalledWith('task_done_99', 100)

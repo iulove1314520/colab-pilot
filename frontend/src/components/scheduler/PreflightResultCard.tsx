@@ -1,6 +1,6 @@
 import { ShieldCheck } from 'lucide-react'
 import { Badge } from '@/components/ui/Badge'
-import { PREFLIGHT_PROVIDER_LABEL, RATE_SOURCE_LABEL } from '@/lib/domainLabels'
+import { formatErrorCode, PREFLIGHT_PROVIDER_LABEL, RATE_SOURCE_LABEL } from '@/lib/domainLabels'
 import {
   formatCu,
   formatCuRate,
@@ -29,7 +29,7 @@ export function PreflightResultCard({ result }: PreflightResultCardProps) {
 
       {result.blockers.length > 0 ? (
         <div className="rounded border border-status-danger/30 bg-status-danger-bg px-2.5 py-1.5 text-status-danger">
-          阻断原因：{result.blockers.join(', ')}
+          阻断原因：{result.blockers.map((code) => formatErrorCode(code)).join('、')}
         </div>
       ) : null}
 
@@ -78,7 +78,9 @@ export function PreflightResultCard({ result }: PreflightResultCardProps) {
             </div>
             <div className="mono-num text-text-secondary">
               {cand.blockers.length > 0 ? (
-                <span className="text-status-danger">阻断: {cand.blockers.join(', ')}</span>
+                <span className="text-status-danger">
+                  阻断：{cand.blockers.map((code) => formatErrorCode(code)).join('、')}
+                </span>
               ) : (
                 <span>
                   可运行{' '}

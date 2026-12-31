@@ -4,6 +4,7 @@ import type {
   ConnectionState,
   DeploymentState,
   ErrorCode,
+  EventType,
   HealthProvider,
   HealthStatus,
   Kind,
@@ -247,32 +248,125 @@ export function getHistoryStatusBadge(
   return { label: status, tone: 'neutral' }
 }
 
-export const API_ERROR_CODE_LABELS: Partial<Record<ErrorCode, string>> = {
-  conflict: '当前实例状态冲突（可能尚未接管或接管窗口已过期），请刷新状态或重新申请实例',
-  ownership_unknown: '当前实例归属未知，仅支持操作托管实例',
-  unsupported: '当前运行模式或配置暂不支持此操作',
-  not_found: '目标实例或部署模板不存在，请刷新后重试',
-  invalid_request: '请求参数无效，请检查表单配置后重试',
+const RAW_SNAKE_CASE_CODE_RE = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$/
+
+export const DEFAULT_ERROR_LABEL = '请求处理失败，请稍后重试'
+
+export const ERROR_CODE_LABELS: Record<ErrorCode, string> = {
   unauthorized: '登录状态已失效，请重新登录',
   forbidden: '当前无权执行此操作',
+  invalid_request: '请求参数无效，请检查表单配置后重试',
+  not_found: '未找到目标资源，请刷新后重试',
+  conflict: '当前存在状态冲突，请刷新状态后重试',
+  idempotency_conflict: '重复请求发生冲突，请刷新页面后重试',
+  capacity_exhausted: '当前 GPU 资源不足',
+  quota_exceeded: '账号配额已用尽',
+  permission_denied: '账号权限不足',
+  network_error: '网络连接异常，请检查网络或稍后重试',
+  auth_expired: 'Google 授权已失效，请重新登录',
+  rate_limited: '请求过于频繁，请稍后再试',
+  low_balance: 'CU 余额不足，已触发保护',
+  rate_unknown: '未获取单卡费率，已拦截最大费率限制',
+  rate_exceeded: '超出单次消费或费率上限',
+  hardware_mismatch: '分配到的显卡不满足显存要求',
+  ownership_unknown: '非本平台托管的实例，禁止释放或修改',
+  allocation_uncertain: '申请结果待核对，请稍后刷新确认',
   plugin_untrusted: '该插件未受信任，当前仅支持保存草稿',
   deployment_failed: '部署执行失败，请查看部署日志排查原因',
-  rate_limited: '请求过于频繁，请稍后再试',
-  timeout: '操作超时，请稍后重试',
-  provider_unavailable: '后端计算服务当前不可用，请稍后重试',
-  network_error: '网络连接异常，请检查网络后重试',
+  unsupported: '当前运行模式或配置暂不支持此操作',
+  timeout: '操作等待超时，请稍后重试',
+  provider_unavailable: '远端计算服务暂不可用，请稍后重试',
   internal_error: '服务端发生内部错误，请稍后重试',
 }
 
-function getApiErrorCode(error: unknown): ErrorCode | null {
-  if (
-    error instanceof Error &&
-    'code' in error &&
-    typeof (error as { code?: unknown }).code === 'string'
-  ) {
-    return (error as { code: ErrorCode }).code
+export const API_ERROR_CODE_LABELS: Record<ErrorCode, string> = ERROR_CODE_LABELS
+
+export const WS_EVENT_LABELS: Record<EventType, string> = {
+  'task.started': '调度已开始',
+  'task.updated': '调度状态已更新',
+  'task.succeeded': '调度申请成功',
+  'task.timed_out': '调度等待超时',
+  'task.failed': '调度申请失败',
+  'deployment.started': '部署已开始',
+  'deployment.updated': '部署进度已更新',
+  'deployment.cancelled': '部署已取消',
+  'deployment.succeeded': '部署已完成',
+  'deployment.failed': '部署执行失败',
+  'account.low_balance': '余额低于保护阈值',
+  'account.auth_expired': '授权已失效',
+  'session.updated': '实例状态已更新',
+  'session.stopping': '实例正在停止',
+  'session.disconnected': '实例连接断开',
+  'session.released': '实例已释放',
+  'log.created': '新增运行日志',
+  'settings.updated': '系统设置已更新',
+  'auto_schedule.updated': '每日定时调度已更新',
+  'template.updated': '部署模板已更新',
+  resync_required: '需要重新同步状态',
+}
+
+export function formatWsEventLabel(type: EventType | string): string {
+  if (type in WS_EVENT_LABELS) {
+    return WS_EVENT_LABELS[type as EventType]
   }
-  return null
+  return '状态已更新'
+}
+
+function appendRetryAfter(label: string, retryAfterSeconds?: number | null): string {
+  if (
+    typeof retryAfterSeconds === 'number' &&
+    Number.isFinite(retryAfterSeconds) &&
+    retryAfterSeconds > 0
+  ) {
+    return `${label}（约 ${Math.ceil(retryAfterSeconds)} 秒后可重试）`
+  }
+  return label
+}
+
+export function isKnownErrorCode(value: string): value is ErrorCode {
+  return value in ERROR_CODE_LABELS
+}
+
+export function isRawErrorCodeToken(value: string): boolean {
+  return isKnownErrorCode(value) || RAW_SNAKE_CASE_CODE_RE.test(value)
+}
+
+export function formatErrorCode(
+  code: ErrorCode | string | null | undefined,
+  options?: { retryAfterSeconds?: number | null; fallback?: string },
+): string {
+  const fallback = options?.fallback ?? DEFAULT_ERROR_LABEL
+  if (!code) {
+    return appendRetryAfter(fallback, options?.retryAfterSeconds)
+  }
+  const trimmed = code.trim()
+  if (!trimmed) {
+    return appendRetryAfter(fallback, options?.retryAfterSeconds)
+  }
+  let label: string
+  if (isKnownErrorCode(trimmed)) {
+    label = ERROR_CODE_LABELS[trimmed]
+  } else if (RAW_SNAKE_CASE_CODE_RE.test(trimmed)) {
+    label = fallback
+  } else {
+    label = trimmed
+  }
+  return appendRetryAfter(label, options?.retryAfterSeconds)
+}
+
+function getApiErrorMeta(error: unknown): {
+  code: string | null
+  retryAfterSeconds: number | null
+} {
+  if (error instanceof Error && 'code' in error && typeof (error as { code?: unknown }).code === 'string') {
+    const rawRetry =
+      'retryAfterSeconds' in error ? (error as { retryAfterSeconds?: unknown }).retryAfterSeconds : null
+    return {
+      code: (error as { code: string }).code,
+      retryAfterSeconds: typeof rawRetry === 'number' ? rawRetry : null,
+    }
+  }
+  return { code: null, retryAfterSeconds: null }
 }
 
 export function formatApiError(
@@ -280,15 +374,21 @@ export function formatApiError(
   fallback: string,
   overrides?: Partial<Record<ErrorCode, string>>,
 ): string {
-  const code = getApiErrorCode(error)
+  const { code, retryAfterSeconds } = getApiErrorMeta(error)
   if (code) {
-    const localized = overrides?.[code] ?? API_ERROR_CODE_LABELS[code]
-    if (localized) {
-      return localized
+    if (isKnownErrorCode(code)) {
+      const override = overrides?.[code]
+      if (override) {
+        return appendRetryAfter(override, retryAfterSeconds)
+      }
     }
+    return formatErrorCode(code, { retryAfterSeconds, fallback })
   }
-  if (error instanceof Error && error.message && error.message !== code) {
-    return error.message
+  if (error instanceof Error && error.message) {
+    const trimmed = error.message.trim()
+    if (trimmed) {
+      return formatErrorCode(trimmed, { retryAfterSeconds, fallback })
+    }
   }
   return fallback
 }

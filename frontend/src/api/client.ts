@@ -1,3 +1,4 @@
+import { formatErrorCode } from '@/lib/domainLabels'
 import { API_BASE_URL } from '@/lib/env'
 import { useAuthStore } from '@/stores/authStore'
 import type { ApiErrorBody, ErrorCode } from '@/types/api'
@@ -35,6 +36,57 @@ interface RequestOptions extends Omit<RequestInit, 'body'> {
   body?: unknown
   query?: Record<string, string | number | boolean | undefined | null>
   idempotencyKey?: string
+}
+
+async function parseApiErrorResponse(
+  res: Response,
+  cleanPath: string,
+  headerRequestId: string | null,
+): Promise<ApiError> {
+  let code: ErrorCode = res.status === 501 ? 'unsupported' : 'internal_error'
+  let rawCode: string | null = null
+  let rawMessage: string | null = null
+  let requestId: string | null = headerRequestId
+  let retryAfterSeconds: number | null = null
+
+  const retryHeader = res.headers.get('Retry-After')
+  if (retryHeader && /^\d+$/.test(retryHeader)) {
+    retryAfterSeconds = Number(retryHeader)
+  }
+
+  try {
+    const errBody = (await res.json()) as Partial<ApiErrorBody>
+    if (errBody.code) {
+      code = errBody.code
+      rawCode = errBody.code
+    }
+    if (errBody.message) rawMessage = errBody.message
+    if (errBody.request_id) requestId = errBody.request_id
+    if (typeof errBody.retry_after_seconds === 'number') {
+      retryAfterSeconds = errBody.retry_after_seconds
+    }
+  } catch {
+    // ignore non-JSON error body
+  }
+
+  const fallbackMessage = `请求失败 (${res.status})`
+  const message = formatErrorCode(rawCode ?? rawMessage ?? code, {
+    retryAfterSeconds,
+    fallback: fallbackMessage,
+  })
+
+  const isPublicAuthAttempt =
+    cleanPath === '/auth/session/login' ||
+    cleanPath === '/auth/passkey/login/verify' ||
+    cleanPath === '/auth/passkey/login/options'
+
+  if ((res.status === 401 || code === 'unauthorized') && !isPublicAuthAttempt) {
+    useAuthStore
+      .getState()
+      .clearOperatorToken('管理端登录状态已失效，请重新登录。')
+  }
+
+  return new ApiError(message, res.status, code, requestId, retryAfterSeconds)
 }
 
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
@@ -81,40 +133,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   const headerRequestId = res.headers.get('X-Request-ID')
 
   if (!res.ok) {
-    let code: ErrorCode = res.status === 501 ? 'unsupported' : 'internal_error'
-    let message = `请求失败 (${res.status})`
-    let requestId: string | null = headerRequestId
-    let retryAfterSeconds: number | null = null
-
-    const retryHeader = res.headers.get('Retry-After')
-    if (retryHeader && /^\d+$/.test(retryHeader)) {
-      retryAfterSeconds = Number(retryHeader)
-    }
-
-    try {
-      const errBody = (await res.json()) as Partial<ApiErrorBody>
-      if (errBody.code) code = errBody.code
-      if (errBody.message) message = errBody.message
-      if (errBody.request_id) requestId = errBody.request_id
-      if (typeof errBody.retry_after_seconds === 'number') {
-        retryAfterSeconds = errBody.retry_after_seconds
-      }
-    } catch {
-      // ignore non-JSON error body
-    }
-
-    const isPublicAuthAttempt =
-      cleanPath === '/auth/session/login' ||
-      cleanPath === '/auth/passkey/login/verify' ||
-      cleanPath === '/auth/passkey/login/options'
-
-    if ((res.status === 401 || code === 'unauthorized') && !isPublicAuthAttempt) {
-      useAuthStore
-        .getState()
-        .clearOperatorToken('管理端登录状态已失效，请重新登录。')
-    }
-
-    throw new ApiError(message, res.status, code, requestId, retryAfterSeconds)
+    throw await parseApiErrorResponse(res, cleanPath, headerRequestId)
   }
 
   if (res.status === 204) {
