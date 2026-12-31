@@ -10,6 +10,7 @@ import {
 import { Button } from '@/components/ui/Button'
 import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
 import { Input, Label, SelectField } from '@/components/ui/Input'
+import { NumberInput } from '@/components/ui/NumberInput'
 import { cn } from '@/lib/utils'
 import type { Policy, Template } from '@/types/api'
 import { formatGpuChain } from './dailyScheduleUtils'
@@ -70,19 +71,16 @@ function CustomPolicyEditor({
       <div className="grid grid-cols-2 gap-3">
         <div>
           <Label htmlFor="daily-max-wait">最大等待时间 (分钟)</Label>
-          <Input
+          <NumberInput
             id="daily-max-wait"
-            type="number"
             min={1}
             step={10}
+            integer
             className="mono-num"
             value={waitMinutes}
-            onChange={(e) => {
-              const parsed = Number(e.target.value)
-              if (Number.isFinite(parsed) && parsed >= 1) {
-                onUpdatePolicy({ max_wait_seconds: minutesToSeconds(parsed) })
-              }
-            }}
+            onValueChange={(minutes) =>
+              onUpdatePolicy({ max_wait_seconds: minutesToSeconds(minutes) })
+            }
           />
         </div>
         <div>
@@ -134,76 +132,63 @@ function CustomPolicyEditor({
           >
             <div>
               <Label htmlFor="daily-min-vram">全局最低显存 (GB)</Label>
-              <Input
+              <NumberInput
                 id="daily-min-vram"
-                type="number"
                 min={0}
                 step={1}
+                fallback={0}
+                integer
+                zeroAsEmpty
                 placeholder="不限制"
                 className="mono-num"
-                value={globalVramGb === 0 ? '' : globalVramGb}
-                onChange={(e) => {
-                  const raw = e.target.value.trim()
-                  onUpdatePolicy({
-                    min_vram_mib: raw === '' ? 0 : gbToMib(Number(raw)),
-                  })
-                }}
+                value={globalVramGb}
+                onValueChange={(gb) => onUpdatePolicy({ min_vram_mib: gbToMib(gb) })}
               />
             </div>
             <div>
               <Label htmlFor="daily-retry-init">初始重试间隔 (秒)</Label>
-              <Input
+              <NumberInput
                 id="daily-retry-init"
-                type="number"
                 min={10}
+                integer
                 className="mono-num"
                 value={policy.retry.initial_seconds}
-                onChange={(e) => {
-                  const parsed = Number(e.target.value)
-                  if (Number.isFinite(parsed) && parsed >= 10) {
-                    onUpdatePolicy({
-                      retry: { ...policy.retry, initial_seconds: Math.round(parsed) },
-                    })
-                  }
-                }}
+                onValueChange={(next) =>
+                  onUpdatePolicy({
+                    retry: { ...policy.retry, initial_seconds: next },
+                  })
+                }
               />
             </div>
             <div>
               <Label htmlFor="daily-retry-cap">最大退避上限 (秒)</Label>
-              <Input
+              <NumberInput
                 id="daily-retry-cap"
-                type="number"
                 min={30}
+                integer
                 className="mono-num"
                 value={policy.retry.cap_seconds}
-                onChange={(e) => {
-                  const parsed = Number(e.target.value)
-                  if (Number.isFinite(parsed) && parsed >= 30) {
-                    onUpdatePolicy({
-                      retry: { ...policy.retry, cap_seconds: Math.round(parsed) },
-                    })
-                  }
-                }}
+                onValueChange={(next) =>
+                  onUpdatePolicy({
+                    retry: { ...policy.retry, cap_seconds: next },
+                  })
+                }
               />
             </div>
             <div>
               <Label htmlFor="daily-retry-mult">退避倍率</Label>
-              <Input
+              <NumberInput
                 id="daily-retry-mult"
-                type="number"
                 min={1}
                 max={5}
                 step={0.1}
                 className="mono-num"
                 value={policy.retry.multiplier}
-                onChange={(e) => {
-                  const parsed = Number(e.target.value)
-                  if (Number.isFinite(parsed) && parsed >= 1 && parsed <= 5) {
-                    onUpdatePolicy({
-                      retry: { ...policy.retry, multiplier: parsed },
-                    })
-                  }
-                }}
+                onValueChange={(next) =>
+                  onUpdatePolicy({
+                    retry: { ...policy.retry, multiplier: next },
+                  })
+                }
               />
             </div>
           </div>

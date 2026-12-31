@@ -1,0 +1,338 @@
+import * as React from 'react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router-dom'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { api } from '@/api/endpoints'
+import { NumberInput, type NumberInputProps } from '@/components/ui/NumberInput'
+import { SchedulerPage } from '@/pages/SchedulerPage'
+import { SettingsPage } from '@/pages/SettingsPage'
+import { DEFAULT_SCHEDULER_DRAFT, useDraftStore } from '@/stores/draftStore'
+import { installApiFetchMock, type ApiFetchMockHandle } from './fixtures/apiFetchMock'
+
+function ControlledNumberInput({
+  initialValue,
+  onCommitSpy,
+  ...props
+}: Omit<NumberInputProps, 'value' | 'onValueChange'> & {
+  initialValue: number
+  onCommitSpy?: (next: number) => void
+}) {
+  const [value, setValue] = React.useState(initialValue)
+  return (
+    <div>
+      <NumberInput
+        aria-label="numeric-field"
+        value={value}
+        onValueChange={(next) => {
+          setValue(next)
+          onCommitSpy?.(next)
+        }}
+        {...props}
+      />
+      <button type="button" onClick={() => setValue(999)}>
+        external-set
+      </button>
+    </div>
+  )
+}
+
+function renderWithProviders(ui: React.ReactElement, initialEntries: string[] = ['/']) {
+  const queryClient = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false },
+    },
+  })
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter initialEntries={initialEntries}>{ui}</MemoryRouter>
+    </QueryClientProvider>,
+  )
+}
+
+describe('NumberInput unit behavior', () => {
+  it('allows clearing and multi-digit typing without mid-keystroke clamping or snapping', async () => {
+    const user = userEvent.setup()
+    const onCommit = vi.fn()
+    render(
+      <ControlledNumberInput
+        initialValue={120}
+        min={15}
+        fallback={120}
+        integer
+        onCommitSpy={onCommit}
+      />,
+    )
+
+    const input = screen.getByLabelText('numeric-field')
+    expect(input).toHaveValue(120)
+
+    await user.clear(input)
+    expect(input).toHaveValue(null)
+    expect(onCommit).not.toHaveBeenCalled()
+
+    await user.type(input, '2')
+    expect(input).toHaveValue(2)
+    expect(onCommit).not.toHaveBeenCalled()
+
+    await user.type(input, '40')
+    expect(input).toHaveValue(240)
+    expect(onCommit).toHaveBeenLastCalledWith(240)
+
+    await user.tab()
+    expect(input).toHaveValue(240)
+  })
+
+  it('clamps below-min, above-max, and fractional values on blur and Enter', async () => {
+    const user = userEvent.setup()
+    const onCommit = vi.fn()
+    render(
+      <ControlledNumberInput
+        initialValue={2}
+        min={1}
+        max={5}
+        step={0.1}
+        fallback={2}
+        onCommitSpy={onCommit}
+      />,
+    )
+
+    const input = screen.getByLabelText('numeric-field')
+
+    // Above max clamps on Enter while keeping focus
+    await user.clear(input)
+    await user.type(input, '8')
+    expect(input).toHaveValue(8)
+    await user.keyboard('{Enter}')
+    expect(input).toHaveValue(5)
+    expect(onCommit).toHaveBeenLastCalledWith(5)
+    expect(input).toHaveFocus()
+
+    // Below min clamps on blur
+    await user.clear(input)
+    await user.type(input, '0.2')
+    expect(input).toHaveValue(0.2)
+    await user.tab()
+    expect(input).toHaveValue(1)
+    expect(onCommit).toHaveBeenLastCalledWith(1)
+  })
+
+  it('restores fallback on empty or non-numeric draft when blurred or submitted with Enter', async () => {
+    const user = userEvent.setup()
+    const onCommit = vi.fn()
+    render(
+      <ControlledNumberInput
+        initialValue={30}
+        min={1}
+        fallback={50}
+        onCommitSpy={onCommit}
+      />,
+    )
+
+    const input = screen.getByLabelText('numeric-field')
+
+    // Empty draft restores fallback on blur
+    await user.clear(input)
+    expect(input).toHaveValue(null)
+    await user.tab()
+    expect(input).toHaveValue(50)
+    expect(onCommit).toHaveBeenLastCalledWith(50)
+
+    // Non-numeric / invalid raw change restores fallback on Enter
+    await user.click(input)
+    fireEvent.change(input, { target: { value: '' } })
+    await user.keyboard('{Enter}')
+    expect(input).toHaveValue(50)
+  })
+
+  it('preserves explicit 0 when min <= 0 even when fallback is non-zero', async () => {
+    const user = userEvent.setup()
+    const onCommit = vi.fn()
+    render(
+      <ControlledNumberInput
+        initialValue={50}
+        min={0}
+        fallback={50}
+        onCommitSpy={onCommit}
+      />,
+    )
+
+    const input = screen.getByLabelText('numeric-field')
+    await user.clear(input)
+    await user.type(input, '0')
+    expect(input).toHaveValue(0)
+    expect(onCommit).toHaveBeenLastCalledWith(0)
+
+    await user.tab()
+    expect(input).toHaveValue(0)
+  })
+
+  it('syncs external value changes when unfocused without clobbering active edits', async () => {
+    const user = userEvent.setup()
+    const { rerender } = render(
+      <NumberInput aria-label="numeric-field" value={60} min={10} onValueChange={vi.fn()} />,
+    )
+
+    const input = screen.getByLabelText('numeric-field')
+    expect(input).toHaveValue(60)
+
+    // External update while unfocused syncs immediately
+    rerender(
+      <NumberInput aria-label="numeric-field" value={180} min={10} onValueChange={vi.fn()} />,
+    )
+    expect(input).toHaveValue(180)
+
+    // While focused with a partial draft, external update does not overwrite the draft
+    await user.clear(input)
+    await user.type(input, '5')
+    expect(input).toHaveValue(5)
+
+    rerender(
+      <NumberInput aria-label="numeric-field" value={240} min={10} onValueChange={vi.fn()} />,
+    )
+    expect(input).toHaveValue(5)
+
+    // Blurring commits/clamps the user draft
+    await user.tab()
+    expect(input).toHaveValue(240)
+  })
+
+  it('supports zeroAsEmpty mode for optional threshold fields', async () => {
+    const user = userEvent.setup()
+    const onCommit = vi.fn()
+    render(
+      <ControlledNumberInput
+        initialValue={0}
+        min={0}
+        fallback={0}
+        integer
+        zeroAsEmpty
+        onCommitSpy={onCommit}
+      />,
+    )
+
+    const input = screen.getByLabelText('numeric-field')
+    expect(input).toHaveValue(null)
+
+    await user.type(input, '24')
+    expect(input).toHaveValue(24)
+    expect(onCommit).toHaveBeenLastCalledWith(24)
+
+    await user.clear(input)
+    expect(input).toHaveValue(null)
+    expect(onCommit).toHaveBeenLastCalledWith(0)
+
+    await user.tab()
+    expect(input).toHaveValue(null)
+  })
+})
+
+describe('SettingsPage and SchedulerPage NumberInput integration', () => {
+  let fetchHandle: ApiFetchMockHandle
+
+  beforeEach(() => {
+    fetchHandle = installApiFetchMock()
+    useDraftStore.setState({
+      schedulerDraft: DEFAULT_SCHEDULER_DRAFT,
+      lastSubmittedScheduler: null,
+      draftUpdatedAt: null,
+    })
+  })
+
+  afterEach(() => {
+    fetchHandle.restore()
+    vi.restoreAllMocks()
+  })
+
+  it('allows entering 0 for reserve_cu without snapping to 50 and submits 0 on Save', async () => {
+    const user = userEvent.setup()
+    renderWithProviders(<SettingsPage />, ['/settings'])
+
+    const reserveInput = await screen.findByLabelText('最低余额保护 (reserve_cu)')
+    const runMinsInput = screen.getByLabelText('默认运行时长 (run_minutes)')
+    expect(reserveInput).toHaveValue(50)
+
+    // Enter 0 for reserve_cu -> stays 0 on blur
+    await user.clear(reserveInput)
+    expect(reserveInput).toHaveValue(null)
+    await user.type(reserveInput, '0')
+    expect(reserveInput).toHaveValue(0)
+    await user.tab()
+    expect(reserveInput).toHaveValue(0)
+
+    // Below-min run_minutes clamps to 15 on blur
+    await user.clear(runMinsInput)
+    await user.type(runMinsInput, '5')
+    expect(runMinsInput).toHaveValue(5)
+    await user.tab()
+    expect(runMinsInput).toHaveValue(15)
+
+    // Save submits reserve_cu: 0 and clamped run_minutes: 15
+    await user.click(screen.getByRole('button', { name: /保存设置/ }))
+
+    await waitFor(() => {
+      const putReqs = fetchHandle.requests.filter(
+        (r) => r.method === 'PUT' && r.path === '/settings',
+      )
+      expect(putReqs).toHaveLength(1)
+      expect(putReqs[0].body).toMatchObject({
+        reserve_cu: 0,
+        run_minutes: 15,
+      })
+    })
+  })
+
+  it('restores fallback 50 when reserve_cu is cleared and blurred', async () => {
+    const user = userEvent.setup()
+    renderWithProviders(<SettingsPage />, ['/settings'])
+
+    const reserveInput = await screen.findByLabelText('最低余额保护 (reserve_cu)')
+    await user.clear(reserveInput)
+    await user.type(reserveInput, '0')
+    await user.tab()
+    expect(reserveInput).toHaveValue(0)
+
+    // Clearing to empty and blurring restores fallback 50
+    await user.clear(reserveInput)
+    expect(reserveInput).toHaveValue(null)
+    await user.tab()
+    expect(reserveInput).toHaveValue(50)
+  })
+
+  it('clamps retry.multiplier to max 5 on blur in both Immediate and Daily Auto-Schedule panels', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(api, 'getTasks').mockResolvedValue({ items: [], total: 0 })
+    renderWithProviders(<SchedulerPage />, ['/scheduler'])
+
+    // Immediate task advanced policy
+    const disclosureBtn = await screen.findByRole('button', { name: /高级策略/ })
+    await user.click(disclosureBtn)
+    const multInput = screen.getByLabelText('退避倍率')
+    await user.clear(multInput)
+    await user.type(multInput, '8')
+    expect(multInput).toHaveValue(8)
+    await user.tab()
+    expect(multInput).toHaveValue(5)
+
+    // Daily Auto-Schedule custom policy
+    await user.click(screen.getByRole('tab', { name: '每日自动定时' }))
+    const overrideCheckbox = await screen.findByLabelText(/使用当前 GPU 顺位与策略覆盖默认设置/)
+    await user.click(overrideCheckbox)
+
+    const dailyWaitInput = screen.getByLabelText('最大等待时间 (分钟)')
+    await user.clear(dailyWaitInput)
+    expect(dailyWaitInput).toHaveValue(null)
+    await user.type(dailyWaitInput, '45')
+    expect(dailyWaitInput).toHaveValue(45)
+
+    const dailyAdvancedBtn = screen.getByRole('button', { name: /高级策略/ })
+    await user.click(dailyAdvancedBtn)
+    const dailyMultInput = screen.getByLabelText('退避倍率')
+    await user.clear(dailyMultInput)
+    await user.type(dailyMultInput, '9')
+    expect(dailyMultInput).toHaveValue(9)
+    await user.keyboard('{Enter}')
+    expect(dailyMultInput).toHaveValue(5)
+  })
+})
