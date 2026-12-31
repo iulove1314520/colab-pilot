@@ -17,21 +17,34 @@ from test_integrations import authorize, fake_google
 
 ROOT = Path(__file__).resolve().parent
 
+IN_CI = bool(os.environ.get("CI"))
 FRONTEND_READY = (
     bool(shutil.which("node"))
     and (ROOT.parent / "frontend/node_modules/rolldown").is_dir()
 )
 
 
-@pytest.mark.skipif(not FRONTEND_READY, reason="Frontend dependencies not installed")
+@pytest.mark.skipif(
+    not FRONTEND_READY and not IN_CI, reason="Frontend dependencies not installed"
+)
 def test_frontend_client(tmp_path, monkeypatch):
+    assert FRONTEND_READY, (
+        "Frontend dependencies not installed in CI "
+        "(requires node and frontend/node_modules/rolldown)"
+    )
     for key in ("PILOT_BOT_TOKEN", "PILOT_BOT_TOKEN_FILE", "PILOT_TELEGRAM_USER_ID"):
         monkeypatch.delenv(key, raising=False)
     asyncio.run(smoke(tmp_path, mode="mock", monkeypatch=monkeypatch))
 
 
-@pytest.mark.skipif(not FRONTEND_READY, reason="Frontend dependencies not installed")
+@pytest.mark.skipif(
+    not FRONTEND_READY and not IN_CI, reason="Frontend dependencies not installed"
+)
 def test_frontend_client_colab(tmp_path, monkeypatch):
+    assert FRONTEND_READY, (
+        "Frontend dependencies not installed in CI "
+        "(requires node and frontend/node_modules/rolldown)"
+    )
     for key in ("PILOT_BOT_TOKEN", "PILOT_BOT_TOKEN_FILE", "PILOT_TELEGRAM_USER_ID"):
         monkeypatch.delenv(key, raising=False)
     key = tmp_path / "colab.key"
