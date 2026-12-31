@@ -136,6 +136,43 @@ class SingleAttempt:
         self.proxy = None
         self.reconcile_error = ErrorCode.NETWORK_ERROR
 
+    @staticmethod
+    def _log_failure(gpu, submitted, exc, status, payload, action):
+        LOGGER.warning(
+            "colab assign %s failed (%s): exc=%s status=%s outcome=%s -> %s",
+            gpu.value,
+            "post" if submitted else "get",
+            type(exc).__name__,
+            status,
+            _normalize_outcome(payload.get("outcome")) if payload else None,
+            action,
+        )
+
+    def _handle_request_error(self, gpu, submitted, exc):
+        status = getattr(getattr(exc, "response", None), "status_code", None)
+        mapped = classify(exc, submitted)
+        if not isinstance(mapped, Rejected) and status in (502, 503, 504):
+            self.reconcile_error = ErrorCode.PROVIDER_UNAVAILABLE
+        payload = _parse_json_object(getattr(exc, "response_body", None))
+        action = mapped.code.value if isinstance(mapped, Rejected) else "reconciling"
+        self._log_failure(gpu, submitted, exc, status, payload, action)
+        return mapped
+
+    def _handle_validation_error(self, gpu, submitted, exc):
+        payload = _validation_payload(exc)
+        mapped = classify_outcome(payload) if submitted else None
+        fallback_action = "reconciling" if submitted else ErrorCode.NETWORK_ERROR.value
+        action = mapped.code.value if mapped is not None else fallback_action
+        self._log_failure(gpu, submitted, exc, 200, payload, action)
+        if mapped is not None:
+            return mapped
+        return OSError() if submitted else Rejected(ErrorCode.NETWORK_ERROR)
+
+    def _handle_transport_error(self, gpu, submitted, exc):
+        action = "reconciling" if submitted else ErrorCode.NETWORK_ERROR.value
+        self._log_failure(gpu, submitted, exc, None, None, action)
+        return OSError() if submitted else Rejected(ErrorCode.NETWORK_ERROR)
+
     async def allocate(self, gpu):
         if self.used:
             raise OSError()
@@ -168,61 +205,16 @@ class SingleAttempt:
             self.proxy = getattr(result, "runtime_proxy_info", None)
             return Allocation(result.endpoint, actual, self.vram.get(actual))
         except client.ColabRequestError as exc:
-            status = getattr(getattr(exc, "response", None), "status_code", None)
-            mapped = classify(exc, submitted)
-            if not isinstance(mapped, Rejected) and status in (502, 503, 504):
-                self.reconcile_error = ErrorCode.PROVIDER_UNAVAILABLE
-            payload = _parse_json_object(getattr(exc, "response_body", None))
-            LOGGER.warning(
-                "colab assign %s failed (%s): exc=%s status=%s outcome=%s -> %s",
-                gpu.value,
-                "post" if submitted else "get",
-                type(exc).__name__,
-                status,
-                _normalize_outcome(payload.get("outcome")) if payload else None,
-                mapped.code.value if isinstance(mapped, Rejected) else "reconciling",
-            )
-            raise mapped from None
+            raise self._handle_request_error(gpu, submitted, exc) from None
         except ValidationError as exc:
-            payload = _validation_payload(exc)
-            mapped = classify_outcome(payload) if submitted else None
-            action = (
-                mapped.code.value
-                if mapped is not None
-                else ("reconciling" if submitted else ErrorCode.NETWORK_ERROR.value)
-            )
-            LOGGER.warning(
-                "colab assign %s failed (%s): exc=%s status=%s outcome=%s -> %s",
-                gpu.value,
-                "post" if submitted else "get",
-                type(exc).__name__,
-                200,
-                _normalize_outcome(payload.get("outcome")) if payload else None,
-                action,
-            )
-            if mapped is not None:
-                raise mapped from None
-            if submitted:
-                raise OSError() from None
-            raise Rejected(ErrorCode.NETWORK_ERROR) from None
+            raise self._handle_validation_error(gpu, submitted, exc) from None
         except (
             requests.RequestException,
             ValueError,
             AttributeError,
             TypeError,
         ) as exc:
-            LOGGER.warning(
-                "colab assign %s failed (%s): exc=%s status=%s outcome=%s -> %s",
-                gpu.value,
-                "post" if submitted else "get",
-                type(exc).__name__,
-                None,
-                None,
-                "reconciling" if submitted else ErrorCode.NETWORK_ERROR.value,
-            )
-            if submitted:
-                raise OSError() from None
-            raise Rejected(ErrorCode.NETWORK_ERROR) from None
+            raise self._handle_transport_error(gpu, submitted, exc) from None
 
     async def inventory(self):
         try:
