@@ -1,4 +1,5 @@
 import * as React from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { BarChart3, CalendarClock, Clock, Cpu, TrendingUp } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { MetricChart } from '@/components/charts/MetricChart'
@@ -11,13 +12,46 @@ import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
 import { SelectField } from '@/components/ui/Input'
 import { MetricCard } from '@/components/ui/MetricCard'
 import { ProgressBar } from '@/components/ui/Progress'
+import { Skeleton } from '@/components/ui/Skeleton'
 import { ErrorState, InlineErrorBanner, PageLoadingSkeleton } from '@/components/ui/StateViews'
-import { useAnalytics } from '@/hooks'
+import { analyticsQueryOptions, useAnalytics } from '@/hooks'
 import { formatCu, formatDurationSeconds, formatNumber, getErrorMessage } from '@/lib/utils'
 import type { Bucket, Gpu } from '@/types/api'
 
 const MIN_NORMAL_SAMPLES = 5
 const FALLBACK_HEATMAP_TIMEZONE = 'Asia/Taipei'
+const EMPTY_BUCKETS: Bucket[] = []
+
+const HEAT_CELL_STYLE_0: React.CSSProperties = {
+  backgroundColor: 'var(--heat-0-bg)',
+  color: 'var(--heat-0-fg)',
+}
+const HEAT_CELL_STYLE_LOW: React.CSSProperties = {
+  backgroundColor: 'var(--heat-low-bg)',
+  color: 'var(--heat-low-fg)',
+}
+const HEAT_CELL_STYLE_MID: React.CSSProperties = {
+  backgroundColor: 'var(--heat-mid-bg)',
+  color: 'var(--heat-mid-fg)',
+}
+const HEAT_CELL_STYLE_HIGH: React.CSSProperties = {
+  backgroundColor: 'var(--heat-high-bg)',
+  color: 'var(--heat-high-fg)',
+}
+const HEAT_CELL_STYLE_100: React.CSSProperties = {
+  backgroundColor: 'var(--heat-100-bg)',
+  color: 'var(--heat-100-fg)',
+}
+
+const DAILY_TOOLTIP_FORMATTER = (v: unknown): [string, string] => [
+  v != null ? `${Number(v).toFixed(2)} CU` : '不可用',
+  '实测消费',
+]
+
+const MONTHLY_TOOLTIP_FORMATTER = (v: unknown): [string, string] => [
+  `${Number(v).toFixed(1)} CU`,
+  '月消费',
+]
 
 function getBrowserTimezone(): string {
   try {
@@ -56,20 +90,12 @@ function getHeatCellStyle(bucket: Bucket | undefined): React.CSSProperties | und
     return undefined
   }
   const r = bucket.success_ratio
-  if (r <= 0) {
-    return { backgroundColor: 'var(--heat-0-bg)', color: 'var(--heat-0-fg)' }
-  }
-  if (r >= 1) {
-    return { backgroundColor: 'var(--heat-100-bg)', color: 'var(--heat-100-fg)' }
-  }
+  if (r <= 0) return HEAT_CELL_STYLE_0
+  if (r >= 1) return HEAT_CELL_STYLE_100
   const pct = r * 100
-  if (pct < 40) {
-    return { backgroundColor: 'var(--heat-low-bg)', color: 'var(--heat-low-fg)' }
-  }
-  if (pct < 70) {
-    return { backgroundColor: 'var(--heat-mid-bg)', color: 'var(--heat-mid-fg)' }
-  }
-  return { backgroundColor: 'var(--heat-high-bg)', color: 'var(--heat-high-fg)' }
+  if (pct < 40) return HEAT_CELL_STYLE_LOW
+  if (pct < 70) return HEAT_CELL_STYLE_MID
+  return HEAT_CELL_STYLE_HIGH
 }
 
 interface HeatmapCellSelection {
@@ -138,12 +164,198 @@ function HeatmapHoverBar({
   )
 }
 
-export function AnalyticsPage() {
+function HeatmapLoadingSkeleton() {
+  return (
+    <div className="space-y-2" role="status" aria-label="正在加载热力图">
+      <div className="space-y-1.5">
+        {ISO_WEEKDAYS.map((day) => (
+          <div key={day.iso} className="flex items-center gap-2">
+            <Skeleton className="h-4 w-9 shrink-0" />
+            <Skeleton className="h-7 w-full" />
+          </div>
+        ))}
+      </div>
+      <Skeleton className="h-9 w-full" />
+    </div>
+  )
+}
+
+interface WeekdayHourHeatmapGridProps {
+  cellMap: Map<string, Bucket>
+  selectedCell: HeatmapCellSelection | null
+  heatmapTimezone: string
+  onSelectCell: (cell: HeatmapCellSelection) => void
+  onHoverCell: (cell: HeatmapCellSelection) => void
+}
+
+const WeekdayHourHeatmapGrid = React.memo(function WeekdayHourHeatmapGrid({
+  cellMap,
+  selectedCell,
+  heatmapTimezone,
+  onSelectCell,
+  onHoverCell,
+}: WeekdayHourHeatmapGridProps) {
+  return (
+    <div className="overflow-x-auto pb-2">
+      <div className="min-w-[880px]">
+        <div className="mb-1.5 grid grid-cols-[44px_repeat(24,minmax(0,1fr))] gap-1 text-center text-[10px] text-text-tertiary mono-num">
+          <div />
+          {HOURS.map((h) => (
+            <div key={h}>{h}</div>
+          ))}
+        </div>
+
+        <div className="space-y-1">
+          {ISO_WEEKDAYS.map((day) => (
+            <div
+              key={day.iso}
+              className="grid grid-cols-[44px_repeat(24,minmax(0,1fr))] items-center gap-1"
+            >
+              <span className="text-[11px] text-text-secondary">{day.label}</span>
+              {HOURS.map((hour) => {
+                const key = `${day.iso}-${hour}`
+                const bucket = cellMap.get(key)
+                const noSamples =
+                  !bucket || bucket.requests <= 0 || bucket.success_ratio === null
+                const lowSample =
+                  !noSamples && bucket.requests < MIN_NORMAL_SAMPLES
+                const pctLabel = noSamples
+                  ? ''
+                  : formatHeatPercent(bucket.success_ratio!)
+                const isSelected =
+                  selectedCell?.dayIso === day.iso && selectedCell.hour === hour
+                const cellData: HeatmapCellSelection = {
+                  dayIso: day.iso,
+                  dayLabel: day.label,
+                  hour,
+                  bucket,
+                }
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => onSelectCell(cellData)}
+                    onMouseEnter={() => onHoverCell(cellData)}
+                    onFocus={() => onHoverCell(cellData)}
+                    aria-label={
+                      noSamples
+                        ? `${day.label} ${heatmapTimezone} ${hour}:00 无样本`
+                        : lowSample
+                          ? `${day.label} ${heatmapTimezone} ${hour}:00 成功率 ${pctLabel}（样本少，仅 ${bucket.requests} 次）`
+                          : `${day.label} ${heatmapTimezone} ${hour}:00 成功率 ${pctLabel}（${bucket.requests} 次）`
+                    }
+                    className={`relative flex h-7 w-full items-center justify-center rounded-[3px] border text-[10px] font-medium mono-num leading-none transition-transform hover:scale-105 hover:border-text-primary/60 cursor-pointer ${
+                      isSelected
+                        ? 'ring-2 ring-accent ring-offset-1 ring-offset-bg-surface'
+                        : ''
+                    } ${
+                      noSamples
+                        ? 'heat-insufficient-cell border-border-subtle'
+                        : lowSample
+                          ? 'border-dashed border-text-primary/45'
+                          : 'border-transparent'
+                    }`}
+                    style={getHeatCellStyle(bucket)}
+                  >
+                    {!noSamples ? (
+                      <>
+                        <span>{pctLabel}</span>
+                        {lowSample ? (
+                          <span
+                            aria-hidden="true"
+                            className="absolute right-0.5 top-0.5 h-1 w-1 rounded-full bg-current opacity-80"
+                          />
+                        ) : null}
+                      </>
+                    ) : null}
+                  </button>
+                )
+              })}
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  )
+})
+
+function HeatmapLegend() {
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-[11px] text-text-tertiary">
+      <span className="inline-flex items-center gap-1">
+        <span className="heat-insufficient-cell inline-block h-3 w-3 rounded-[2px] border border-border-default" />
+        无样本 (0)
+      </span>
+      <span className="inline-flex items-center gap-1">
+        <span
+          className="inline-block h-3 w-3 rounded-[2px]"
+          style={HEAT_CELL_STYLE_0}
+        />
+        0%
+      </span>
+      <span className="inline-flex items-center gap-1">
+        <span
+          className="inline-block h-3 w-3 rounded-[2px]"
+          style={HEAT_CELL_STYLE_LOW}
+        />
+        1–39%
+      </span>
+      <span className="inline-flex items-center gap-1">
+        <span
+          className="inline-block h-3 w-3 rounded-[2px]"
+          style={HEAT_CELL_STYLE_MID}
+        />
+        40–69%
+      </span>
+      <span className="inline-flex items-center gap-1">
+        <span
+          className="inline-block h-3 w-3 rounded-[2px]"
+          style={HEAT_CELL_STYLE_HIGH}
+        />
+        70–99%
+      </span>
+      <span className="inline-flex items-center gap-1">
+        <span
+          className="inline-block h-3 w-3 rounded-[2px]"
+          style={HEAT_CELL_STYLE_100}
+        />
+        100%
+      </span>
+      <span className="inline-flex items-center gap-1">
+        <span className="relative inline-block h-3 w-3 rounded-[2px] border border-dashed border-text-secondary/70 bg-bg-subtle">
+          <span className="absolute right-0.5 top-0.5 h-1 w-1 rounded-full bg-text-secondary" />
+        </span>
+        样本少 (1–4)
+      </span>
+    </div>
+  )
+}
+
+export function WeekdayHourHeatmap({ heatmapTimezone }: { heatmapTimezone: string }) {
   const navigate = useNavigate()
-  const heatmapTimezone = React.useMemo(() => getBrowserTimezone(), [])
   const [heatmapGpu, setHeatmapGpu] = React.useState<Gpu | 'ALL'>('ALL')
   const [hoveredCell, setHoveredCell] = React.useState<HeatmapCellSelection | null>(null)
   const [selectedCell, setSelectedCell] = React.useState<HeatmapCellSelection | null>(null)
+  const hoveredCellRef = React.useRef<HeatmapCellSelection | null>(null)
+
+  const selectedGpuParam = heatmapGpu === 'ALL' ? undefined : heatmapGpu
+  const weekdayHourQuery = useAnalytics(
+    {
+      group_by: 'weekday_hour',
+      limit: 168,
+      metric: 'attempts',
+      timezone: heatmapTimezone,
+      gpu: selectedGpuParam,
+    },
+    { keepPreviousData: true, retryOnMount: false },
+  )
+
+  const weekdayHourBuckets = weekdayHourQuery.data?.items ?? EMPTY_BUCKETS
+  const cellMap = React.useMemo(
+    () => new Map(weekdayHourBuckets.map((b) => [b.key, b])),
+    [weekdayHourBuckets],
+  )
 
   const handleScheduleCell = React.useCallback(
     (cell: HeatmapCellSelection) => {
@@ -162,24 +374,203 @@ export function AnalyticsPage() {
     [heatmapGpu, heatmapTimezone, navigate],
   )
 
+  const handleSelectCell = React.useCallback((cell: HeatmapCellSelection) => {
+    setSelectedCell(cell)
+  }, [])
+
+  const handleHoverCell = React.useCallback(
+    (cell: HeatmapCellSelection) => {
+      if (selectedCell) return
+      const prev = hoveredCellRef.current
+      if (
+        prev &&
+        prev.dayIso === cell.dayIso &&
+        prev.hour === cell.hour &&
+        prev.bucket === cell.bucket
+      ) {
+        return
+      }
+      hoveredCellRef.current = cell
+      setHoveredCell(cell)
+    },
+    [selectedCell],
+  )
+
+  const handleGpuChange = React.useCallback((e: React.ChangeEvent<HTMLSelectElement>) => {
+    hoveredCellRef.current = null
+    setHeatmapGpu(e.target.value as Gpu | 'ALL')
+    setHoveredCell(null)
+    setSelectedCell(null)
+  }, [])
+
+  const isRefreshing = weekdayHourQuery.isFetching && !weekdayHourQuery.isLoading
+
+  return (
+    <Panel>
+      <PanelHeader
+        title={`7×24 小时申请成功率热力图（${heatmapTimezone}）`}
+        description="按单次尝试统计成功与资源不足，排除网络、限流、授权等异常；0 次显示斜纹，1–4 次虚线框角标提示样本少（文字不淡化），≥5 次正常"
+        action={
+          <div className="flex flex-wrap items-center gap-3">
+            {isRefreshing ? (
+              <span
+                role="status"
+                aria-live="polite"
+                className="text-[11px] text-text-tertiary"
+              >
+                更新中…
+              </span>
+            ) : null}
+            <div className="w-32">
+              <SelectField
+                aria-label="热力图 GPU 筛选"
+                value={heatmapGpu}
+                onChange={handleGpuChange}
+              >
+                <option value="ALL">全部 GPU</option>
+                {HEATMAP_GPUS.map((g) => (
+                  <option key={g} value={g}>
+                    NVIDIA {g}
+                  </option>
+                ))}
+              </SelectField>
+            </div>
+            <HeatmapLegend />
+          </div>
+        }
+      />
+      <PanelBody>
+        {weekdayHourQuery.isError ? (
+          <InlineErrorBanner
+            title="申请成功率热力图加载失败"
+            message={getErrorMessage(weekdayHourQuery.error)}
+            onRetry={() => void weekdayHourQuery.refetch()}
+            isRetrying={weekdayHourQuery.isFetching}
+          />
+        ) : weekdayHourQuery.isLoading ? (
+          <HeatmapLoadingSkeleton />
+        ) : (
+          <div className={isRefreshing ? 'opacity-65 transition-opacity' : 'transition-opacity'}>
+            <WeekdayHourHeatmapGrid
+              cellMap={cellMap}
+              selectedCell={selectedCell}
+              heatmapTimezone={heatmapTimezone}
+              onSelectCell={handleSelectCell}
+              onHoverCell={handleHoverCell}
+            />
+
+            <HeatmapHoverBar
+              activeCell={selectedCell ?? hoveredCell}
+              heatmapTimezone={heatmapTimezone}
+              heatmapGpu={heatmapGpu}
+              onScheduleCell={handleScheduleCell}
+            />
+          </div>
+        )}
+      </PanelBody>
+    </Panel>
+  )
+}
+
+export function AnalyticsPage() {
+  const queryClient = useQueryClient()
+  const heatmapTimezone = React.useMemo(() => getBrowserTimezone(), [])
+
+  // Prefetch the initial heatmap query in parallel with page-level queries
+  // so WeekdayHourHeatmap mounts without an extra request waterfall.
+  React.useLayoutEffect(() => {
+    void queryClient.prefetchQuery(
+      analyticsQueryOptions({
+        group_by: 'weekday_hour',
+        limit: 168,
+        metric: 'attempts',
+        timezone: heatmapTimezone,
+      }),
+    )
+  }, [queryClient, heatmapTimezone])
+
   const gpuQuery = useAnalytics({ group_by: 'gpu' })
   const dayQuery = useAnalytics({ group_by: 'day', limit: 30 })
   const monthQuery = useAnalytics({ group_by: 'month', limit: 12 })
-  const selectedGpuParam = heatmapGpu === 'ALL' ? undefined : heatmapGpu
-  const weekdayHourQuery = useAnalytics({
-    group_by: 'weekday_hour',
-    limit: 168,
-    metric: 'attempts',
-    timezone: heatmapTimezone,
-    gpu: selectedGpuParam,
-  })
 
-  if (
-    gpuQuery.isLoading ||
-    dayQuery.isLoading ||
-    monthQuery.isLoading ||
-    weekdayHourQuery.isLoading
-  ) {
+  const gpuBuckets = gpuQuery.data?.items ?? EMPTY_BUCKETS
+  const dayBuckets = dayQuery.data?.items ?? EMPTY_BUCKETS
+  const monthBuckets = monthQuery.data?.items ?? EMPTY_BUCKETS
+
+  const {
+    totalMeasuredCu,
+    hasUnknownCosts,
+    totalRuntimeHours,
+    totalRequests,
+    totalSuccesses,
+    overallSuccessRate,
+    weightedAvgWait,
+  } = React.useMemo(() => {
+    // Per docs/frontend-integration.md: NEVER sum unknown (null) costs as zero
+    const knownCuBuckets = gpuBuckets.filter((b) => b.measured_cu !== null)
+    const measuredCu =
+      knownCuBuckets.length > 0
+        ? knownCuBuckets.reduce((acc, b) => acc + (b.measured_cu ?? 0), 0)
+        : null
+    const unknownCosts = gpuBuckets.some((b) => b.measured_cu === null)
+
+    const runtimeHours =
+      gpuBuckets.reduce((acc, b) => acc + (b.runtime_seconds ?? 0), 0) / 3600
+    const requests = gpuBuckets.reduce((acc, b) => acc + b.requests, 0)
+    const successes = gpuBuckets.reduce((acc, b) => acc + b.successes, 0)
+    const successRate = requests > 0 ? (successes / requests) * 100 : null
+
+    const waitBuckets = gpuBuckets.filter(
+      (b) => b.average_wait_seconds !== null && b.successes > 0,
+    )
+    const avgWait =
+      waitBuckets.length > 0
+        ? waitBuckets.reduce(
+            (acc, b) => acc + (b.average_wait_seconds ?? 0) * b.successes,
+            0,
+          ) / waitBuckets.reduce((acc, b) => acc + b.successes, 0)
+        : null
+
+    return {
+      totalMeasuredCu: measuredCu,
+      hasUnknownCosts: unknownCosts,
+      totalRuntimeHours: runtimeHours,
+      totalRequests: requests,
+      totalSuccesses: successes,
+      overallSuccessRate: successRate,
+      weightedAvgWait: avgWait,
+    }
+  }, [gpuBuckets])
+
+  const dailyChartData = React.useMemo(
+    () =>
+      dayBuckets.map((b) => ({
+        label: b.key.slice(5),
+        cu: b.measured_cu,
+      })),
+    [dayBuckets],
+  )
+
+  const monthlyChartData = React.useMemo(
+    () =>
+      monthBuckets.map((b) => ({
+        month: b.key,
+        cu: b.measured_cu ?? 0,
+      })),
+    [monthBuckets],
+  )
+
+  const refetchDay = dayQuery.refetch
+  const handleRetryDay = React.useCallback(() => {
+    void refetchDay()
+  }, [refetchDay])
+
+  const refetchMonth = monthQuery.refetch
+  const handleRetryMonth = React.useCallback(() => {
+    void refetchMonth()
+  }, [refetchMonth])
+
+  if (gpuQuery.isLoading || dayQuery.isLoading || monthQuery.isLoading) {
     return <PageLoadingSkeleton cards={4} />
   }
   if (gpuQuery.isError || !gpuQuery.data) {
@@ -190,39 +581,6 @@ export function AnalyticsPage() {
       />
     )
   }
-
-  const gpuBuckets = gpuQuery.data.items
-  const dayBuckets = dayQuery.data?.items ?? []
-  const monthBuckets = monthQuery.data?.items ?? []
-  const weekdayHourBuckets = weekdayHourQuery.data?.items ?? []
-
-  // Per docs/frontend-integration.md: NEVER sum unknown (null) costs as zero
-  const knownCuBuckets = gpuBuckets.filter((b) => b.measured_cu !== null)
-  const totalMeasuredCu =
-    knownCuBuckets.length > 0
-      ? knownCuBuckets.reduce((acc, b) => acc + (b.measured_cu ?? 0), 0)
-      : null
-  const hasUnknownCosts = gpuBuckets.some((b) => b.measured_cu === null)
-
-  const totalRuntimeHours =
-    gpuBuckets.reduce((acc, b) => acc + (b.runtime_seconds ?? 0), 0) / 3600
-  const totalRequests = gpuBuckets.reduce((acc, b) => acc + b.requests, 0)
-  const totalSuccesses = gpuBuckets.reduce((acc, b) => acc + b.successes, 0)
-  const overallSuccessRate =
-    totalRequests > 0 ? (totalSuccesses / totalRequests) * 100 : null
-
-  const waitBuckets = gpuBuckets.filter(
-    (b) => b.average_wait_seconds !== null && b.successes > 0,
-  )
-  const weightedAvgWait =
-    waitBuckets.length > 0
-      ? waitBuckets.reduce(
-          (acc, b) => acc + (b.average_wait_seconds ?? 0) * b.successes,
-          0,
-        ) / waitBuckets.reduce((acc, b) => acc + b.successes, 0)
-      : null
-
-  const cellMap = new Map(weekdayHourBuckets.map((b) => [b.key, b]))
 
   return (
     <div className="space-y-4">
@@ -261,21 +619,15 @@ export function AnalyticsPage() {
           <PanelBody>
             <MetricChart
               variant="line"
-              data={dayBuckets.map((b) => ({
-                label: b.key.slice(5),
-                cu: b.measured_cu,
-              }))}
+              data={dailyChartData}
               xDataKey="label"
               yDataKey="cu"
-              tooltipFormatter={(v) => [
-                v != null ? `${Number(v).toFixed(2)} CU` : '不可用',
-                '实测消费',
-              ]}
+              tooltipFormatter={DAILY_TOOLTIP_FORMATTER}
               isError={dayQuery.isError}
               error={dayQuery.error}
               errorTitle="每日消费趋势加载失败"
               isFetching={dayQuery.isFetching}
-              onRetry={() => void dayQuery.refetch()}
+              onRetry={handleRetryDay}
             />
           </PanelBody>
         </Panel>
@@ -285,18 +637,15 @@ export function AnalyticsPage() {
           <PanelBody>
             <MetricChart
               variant="bar"
-              data={monthBuckets.map((b) => ({
-                month: b.key,
-                cu: b.measured_cu ?? 0,
-              }))}
+              data={monthlyChartData}
               xDataKey="month"
               yDataKey="cu"
-              tooltipFormatter={(v) => [`${Number(v).toFixed(1)} CU`, '月消费']}
+              tooltipFormatter={MONTHLY_TOOLTIP_FORMATTER}
               isError={monthQuery.isError}
               error={monthQuery.error}
               errorTitle="每月消费统计加载失败"
               isFetching={monthQuery.isFetching}
-              onRetry={() => void monthQuery.refetch()}
+              onRetry={handleRetryMonth}
             />
           </PanelBody>
         </Panel>
@@ -374,182 +723,7 @@ export function AnalyticsPage() {
       </Panel>
 
       {/* 7x24 Local Timezone Attempts Success Rate Heatmap */}
-      <Panel>
-        <PanelHeader
-          title={`7×24 小时申请成功率热力图（${heatmapTimezone}）`}
-          description="按单次尝试统计成功与资源不足，排除网络、限流、授权等异常；0 次显示斜纹，1–4 次虚线框角标提示样本少（文字不淡化），≥5 次正常"
-          action={
-            <div className="flex flex-wrap items-center gap-3">
-              <div className="w-32">
-                <SelectField
-                  aria-label="热力图 GPU 筛选"
-                  value={heatmapGpu}
-                  onChange={(e) => {
-                    setHeatmapGpu(e.target.value as Gpu | 'ALL')
-                    setHoveredCell(null)
-                    setSelectedCell(null)
-                  }}
-                >
-                  <option value="ALL">全部 GPU</option>
-                  {HEATMAP_GPUS.map((g) => (
-                    <option key={g} value={g}>
-                      NVIDIA {g}
-                    </option>
-                  ))}
-                </SelectField>
-              </div>
-              <div className="flex flex-wrap items-center gap-2 text-[11px] text-text-tertiary">
-                <span className="inline-flex items-center gap-1">
-                  <span className="heat-insufficient-cell inline-block h-3 w-3 rounded-[2px] border border-border-default" />
-                  无样本 (0)
-                </span>
-                <span className="inline-flex items-center gap-1">
-                  <span
-                    className="inline-block h-3 w-3 rounded-[2px]"
-                    style={{ backgroundColor: 'var(--heat-0-bg)' }}
-                  />
-                  0%
-                </span>
-                <span className="inline-flex items-center gap-1">
-                  <span
-                    className="inline-block h-3 w-3 rounded-[2px]"
-                    style={{ backgroundColor: 'var(--heat-low-bg)' }}
-                  />
-                  1–39%
-                </span>
-                <span className="inline-flex items-center gap-1">
-                  <span
-                    className="inline-block h-3 w-3 rounded-[2px]"
-                    style={{ backgroundColor: 'var(--heat-mid-bg)' }}
-                  />
-                  40–69%
-                </span>
-                <span className="inline-flex items-center gap-1">
-                  <span
-                    className="inline-block h-3 w-3 rounded-[2px]"
-                    style={{ backgroundColor: 'var(--heat-high-bg)' }}
-                  />
-                  70–99%
-                </span>
-                <span className="inline-flex items-center gap-1">
-                  <span
-                    className="inline-block h-3 w-3 rounded-[2px]"
-                    style={{ backgroundColor: 'var(--heat-100-bg)' }}
-                  />
-                  100%
-                </span>
-                <span className="inline-flex items-center gap-1">
-                  <span className="relative inline-block h-3 w-3 rounded-[2px] border border-dashed border-text-secondary/70 bg-bg-subtle">
-                    <span className="absolute right-0.5 top-0.5 h-1 w-1 rounded-full bg-text-secondary" />
-                  </span>
-                  样本少 (1–4)
-                </span>
-              </div>
-            </div>
-          }
-        />
-        <PanelBody>
-          {weekdayHourQuery.isError ? (
-            <InlineErrorBanner
-              title="申请成功率热力图加载失败"
-              message={getErrorMessage(weekdayHourQuery.error)}
-              onRetry={() => void weekdayHourQuery.refetch()}
-              isRetrying={weekdayHourQuery.isFetching}
-            />
-          ) : (
-            <>
-              <div className="overflow-x-auto pb-2">
-                <div className="min-w-[880px]">
-                  <div className="mb-1.5 grid grid-cols-[44px_repeat(24,minmax(0,1fr))] gap-1 text-center text-[10px] text-text-tertiary mono-num">
-                    <div />
-                    {HOURS.map((h) => (
-                      <div key={h}>{h}</div>
-                    ))}
-                  </div>
-
-                  <div className="space-y-1">
-                    {ISO_WEEKDAYS.map((day) => (
-                      <div
-                        key={day.iso}
-                        className="grid grid-cols-[44px_repeat(24,minmax(0,1fr))] items-center gap-1"
-                      >
-                        <span className="text-[11px] text-text-secondary">{day.label}</span>
-                        {HOURS.map((hour) => {
-                          const key = `${day.iso}-${hour}`
-                          const bucket = cellMap.get(key)
-                          const noSamples =
-                            !bucket || bucket.requests <= 0 || bucket.success_ratio === null
-                          const lowSample =
-                            !noSamples && bucket.requests < MIN_NORMAL_SAMPLES
-                          const pctLabel = noSamples
-                            ? ''
-                            : formatHeatPercent(bucket.success_ratio!)
-                          const isSelected =
-                            selectedCell?.dayIso === day.iso && selectedCell.hour === hour
-                          const cellData: HeatmapCellSelection = {
-                            dayIso: day.iso,
-                            dayLabel: day.label,
-                            hour,
-                            bucket,
-                          }
-                          return (
-                            <button
-                              key={key}
-                              type="button"
-                              aria-pressed={isSelected}
-                              onClick={() => setSelectedCell(cellData)}
-                              onMouseEnter={() => setHoveredCell(cellData)}
-                              onFocus={() => setHoveredCell(cellData)}
-                              aria-label={
-                                noSamples
-                                  ? `${day.label} ${heatmapTimezone} ${hour}:00 无样本`
-                                  : lowSample
-                                    ? `${day.label} ${heatmapTimezone} ${hour}:00 成功率 ${pctLabel}（样本少，仅 ${bucket.requests} 次）`
-                                    : `${day.label} ${heatmapTimezone} ${hour}:00 成功率 ${pctLabel}（${bucket.requests} 次）`
-                              }
-                              className={`relative flex h-7 w-full items-center justify-center rounded-[3px] border text-[10px] font-medium mono-num leading-none transition-transform hover:scale-105 hover:border-text-primary/60 cursor-pointer ${
-                                isSelected
-                                  ? 'ring-2 ring-accent ring-offset-1 ring-offset-bg-surface'
-                                  : ''
-                              } ${
-                                noSamples
-                                  ? 'heat-insufficient-cell border-border-subtle'
-                                  : lowSample
-                                    ? 'border-dashed border-text-primary/45'
-                                    : 'border-transparent'
-                              }`}
-                              style={getHeatCellStyle(bucket)}
-                            >
-                              {!noSamples ? (
-                                <>
-                                  <span>{pctLabel}</span>
-                                  {lowSample ? (
-                                    <span
-                                      aria-hidden="true"
-                                      className="absolute right-0.5 top-0.5 h-1 w-1 rounded-full bg-current opacity-80"
-                                    />
-                                  ) : null}
-                                </>
-                              ) : null}
-                            </button>
-                          )
-                        })}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </div>
-
-              <HeatmapHoverBar
-                activeCell={selectedCell ?? hoveredCell}
-                heatmapTimezone={heatmapTimezone}
-                heatmapGpu={heatmapGpu}
-                onScheduleCell={handleScheduleCell}
-              />
-            </>
-          )}
-        </PanelBody>
-      </Panel>
+      <WeekdayHourHeatmap heatmapTimezone={heatmapTimezone} />
     </div>
   )
 }

@@ -10,6 +10,7 @@ export interface QueryOverrides {
   staleTime?: number
   gcTime?: number
   retry?: boolean | number
+  retryOnMount?: boolean
 }
 
 export type MutationOverrides<TData, TVariables = void> = Omit<

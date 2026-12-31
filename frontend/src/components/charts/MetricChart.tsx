@@ -46,7 +46,7 @@ export interface MetricChartProps {
   emptyDescription?: string
 }
 
-export function MetricChart({
+export const MetricChart = React.memo(function MetricChart({
   variant,
   data,
   xDataKey,
@@ -129,4 +129,4 @@ export function MetricChart({
       </ResponsiveContainer>
     </div>
   )
-}
+})
