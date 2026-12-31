@@ -240,7 +240,7 @@ class ColabLeaseManager:
             replayed, cached = self._replay_extend(ctx, id, body)
             if replayed:
                 return cached
-            self.access.cache = None
+            self.access.invalidate_cache()
             account, inventory = self.access.read()
         result = self.db.mutate(
             ctx, body, lambda store: self._update_session(store, id, action, body, account, inventory)

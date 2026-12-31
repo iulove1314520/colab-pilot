@@ -61,6 +61,7 @@ MODULE_LAYERS: dict[str, str] = {
     "app_routes": "app_surfaces",
     "auth_routes": "app_surfaces",
     "google_access": "app_surfaces",
+    "google_refresh": "app_surfaces",
     "http_security": "app_surfaces",
     "main": "app_surfaces",
     "mock_api": "app_surfaces",

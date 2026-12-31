@@ -54,7 +54,7 @@ class ColabHardwareVerifier:
                 store.transition(current, "task.updated", True)
 
     async def _lookup_reconcile_state(self, task):
-        self.access.cache = None
+        self.access.invalidate_cache()
         try:
             account, inventory = await asyncio.to_thread(self.access.read)
         except Problem as exc:
@@ -220,7 +220,7 @@ class ColabHardwareVerifier:
                         raise
                 pending.release_acknowledged = True
                 self._defer_hardware(pending, 30)
-            self.access.cache = None
+            self.access.invalidate_cache()
             account, inventory = await asyncio.to_thread(self.access.read)
             if not account or account.id != task.account_id:
                 return False

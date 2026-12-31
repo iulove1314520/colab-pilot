@@ -1,0 +1,209 @@
+"""Off-lock parallel Colab fetch, OAuth helpers, and single-flight state for GoogleAccess."""
+
+import functools
+import hashlib
+import json
+import threading
+from concurrent.futures import FIRST_EXCEPTION, ThreadPoolExecutor, wait
+from datetime import timedelta
+from importlib.resources import files
+from uuid import uuid4
+
+import requests
+from colab_cli import auth, client
+from cryptography.fernet import InvalidToken
+from google.auth.exceptions import RefreshError, TransportError
+from google.auth.transport.requests import Request as GoogleAuthRequest
+from google_auth_oauthlib.flow import InstalledAppFlow
+from oauthlib.oauth2 import OAuth2Error
+from pydantic import BaseModel, ValidationError
+
+import runtime_common
+from colab_exec import parse_region
+from models import Account, Gpu, OAuth, Rate, Session
+from storage import Problem, now
+
+SCOPES = [
+    s
+    for s in auth.PUBLIC_SCOPES
+    if s == "openid" or s.endswith(("/userinfo.email", "/colaboratory"))
+]
+
+READ_ERRORS = (
+    InvalidToken,
+    ValueError,
+    ValidationError,
+    client.ColabRequestError,
+    requests.RequestException,
+    RefreshError,
+    TransportError,
+    AttributeError,
+)
+
+COMPLETE_ERRORS = (
+    OAuth2Error,
+    requests.RequestException,
+    RefreshError,
+    TransportError,
+    ValueError,
+    KeyError,
+)
+
+
+class Vault(BaseModel):
+    id: str
+    ciphertext: str
+
+
+def remote_session(account_id, item):
+    identifier = runtime_common.session_id_for(account_id, item.endpoint)
+    gpu = item.accelerator.value
+    return Session(
+        id=identifier,
+        account_id=account_id,
+        task_id=None,
+        ownership="external",
+        status="unknown",
+        gpu=gpu if gpu in Gpu else None,
+        region=parse_region(getattr(item.runtime_proxy_info, "url", None)),
+        metrics=runtime_common.empty_metrics(),
+        rate=runtime_common.unavailable_rate(),
+        estimated_cu=None,
+        started_at=None,
+        uptime_seconds=None,
+        claim_by=None,
+        stop_at=None,
+        ended_at=None,
+        watchdog="unavailable",
+        access="unavailable",
+    )
+
+
+def start_flow():
+    config = json.loads(
+        files("colab_cli").joinpath("oauth_config.json").read_text(encoding="utf8")
+    )
+    flow = InstalledAppFlow.from_client_config(
+        config, SCOPES, autogenerate_code_verifier=True
+    )
+    flow.redirect_uri = auth.REMOTE_REDIRECT_URI
+    url, _ = flow.authorization_url(prompt="consent", token_usage="remote")
+    return flow, OAuth(
+        flow_id=uuid4().hex,
+        authorization_url=url,
+        expires_at=now() + timedelta(minutes=5),
+    )
+
+
+def translate(exc):
+    if isinstance(exc, (RefreshError, OAuth2Error)):
+        return Problem("auth_expired", 403)
+    if isinstance(exc, client.ColabRequestError):
+        status = exc.response.status_code
+        if status == 401:
+            return Problem("auth_expired", 403)
+        if status == 403:
+            return Problem("permission_denied", 403)
+        if status == 429:
+            problem = Problem("rate_limited", 429)
+            problem.retry_after = exc.response.headers.get("Retry-After", "60")
+            return problem
+    if isinstance(exc, (requests.RequestException, TransportError)):
+        return Problem("network_error", 503)
+    return Problem("provider_unavailable", 503)
+
+
+class InflightRead:
+    """Single-flight coordination state for one cache epoch."""
+
+    def __init__(self, epoch: int):
+        self.epoch = epoch
+        self.event = threading.Event()
+        self.result = None
+        self.error: BaseException | None = None
+
+    def wait_result(self):
+        self.event.wait()
+        if self.error is not None:
+            raise self.error
+        return self.result
+
+
+def _fetch_usage(creds, session_cls):
+    with session_cls(creds) as session:
+        api = client.Client(
+            client.Prod(), session, logger=runtime_common.SILENT_LOGGER
+        )
+        return api.get_consumption_user_info()
+
+
+def _fetch_assignments(creds, session_cls):
+    with session_cls(creds) as session:
+        api = client.Client(
+            client.Prod(), session, logger=runtime_common.SILENT_LOGGER
+        )
+        return api.list_assignments()
+
+
+def refresh_credentials(creds):
+    """Refresh expired OAuth credentials once with a 15-second timeout."""
+    if not creds.valid and creds.refresh_token:
+        with requests.Session() as refresh_session:
+            creds.refresh(
+                functools.partial(GoogleAuthRequest(refresh_session), timeout=15)
+            )
+
+
+def fetch_userinfo(creds, session_cls):
+    """Fetch and hash the authenticated Google user's subject and email."""
+    with session_cls(creds) as session:
+        result = session.get("https://openidconnect.googleapis.com/v1/userinfo")
+        result.raise_for_status()
+        profile = result.json()
+    identifier = hashlib.sha256(profile["sub"].encode()).hexdigest()[:32]
+    return identifier, profile.get("email")
+
+
+def fetch_colab_snapshot(creds, session_cls):
+    """Refresh expired credentials once, then fetch usage and assignments in parallel."""
+    ensure_fresh = getattr(session_cls, "ensure_fresh", None)
+    if ensure_fresh is not None:
+        ensure_fresh(creds)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        usage_fut = pool.submit(_fetch_usage, creds, session_cls)
+        assign_fut = pool.submit(_fetch_assignments, creds, session_cls)
+        done, not_done = wait(
+            (usage_fut, assign_fut), return_when=FIRST_EXCEPTION
+        )
+        for fut in done:
+            exc = fut.exception()
+            if exc is not None:
+                for other in not_done:
+                    other.cancel()
+                raise exc
+        return usage_fut.result(), assign_fut.result()
+
+
+def build_snapshot(account_id, email, usage, raw_assignments, *, remote_session_fn):
+    """Construct Account, Session list, and proxy mapping from Colab responses."""
+    sessions = [remote_session_fn(account_id, item) for item in raw_assignments]
+    proxies: dict[str, tuple[str, str]] = {}
+    for item, sess in zip(raw_assignments, sessions, strict=True):
+        info = getattr(item, "runtime_proxy_info", None)
+        if info and info.url and info.token:
+            proxies[sess.id] = (info.url, info.token)
+    at = now()
+    account = Account(
+        id=account_id,
+        email=email,
+        status="connected",
+        balance_cu=usage.paid_compute_units_balance,
+        rate=Rate(
+            source="provider_reported",
+            cu_per_hour=usage.consumption_rate_hourly,
+            observed_at=at,
+        ),
+        assignment_count=usage.assignments_count,
+        sampled_at=at,
+    )
+    return account, sessions, proxies

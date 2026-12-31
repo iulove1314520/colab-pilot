@@ -139,7 +139,7 @@ class ColabTransport:
     def executor(self, session_id):
         info = self.access.proxy_for(session_id)
         if not info:
-            self.access.cache = None
+            self.access.invalidate_cache()
             self.access.read()
             info = self.access.proxy_for(session_id)
         if not info:
@@ -167,7 +167,7 @@ class ColabTransport:
             api = client.Client(client.Prod(), session, logger=SILENT_LOGGER)
             api.unassign(endpoint)
         self.save_if_refreshed(vault_id, email, raw, creds)
-        self.access.cache = None
+        self.access.invalidate_cache()
 
     def lookup_attempt(self, task):
         vault_id, email, raw, creds = self.credentials()

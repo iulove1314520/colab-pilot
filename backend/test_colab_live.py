@@ -1,5 +1,7 @@
 import asyncio
 import json
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from urllib.parse import parse_qs, urlparse
 
@@ -1013,3 +1015,227 @@ def test_raise_max_session_cu_allowed_only_while_session_active(tmp_path, monkey
         asyncio.run(access.runtime.tick())
         extended = send(c, f"/api/v1/sessions/{sid}/extend", {"minutes": 90})
         assert extended["status"] == "active"
+
+
+def _sample_assignment(endpoint="m-s-t4-conc", token="proxy-tok-1"):
+    return {
+        "endpoint": endpoint,
+        "variant": 1,
+        "accelerator": "T4",
+        "machineShape": 0,
+        "runtimeProxyInfo": {
+            "token": token,
+            "tokenExpiresInSeconds": 3600,
+            "url": "https://8080-gpu-t4-s-abc-asia-southeast1.prod.colab.dev",
+        },
+    }
+
+
+def test_proxy_for_does_not_block_during_read_or_complete(tmp_path, monkeypatch):
+    fake_live_google(monkeypatch, initial_assignments=[_sample_assignment()])
+    with live_alloc_client(tmp_path, monkeypatch) as c:
+        authorize(c)
+        access = c.app.state.bot.access
+        _, sessions = access.read()
+        sid = sessions[0].id
+        expected_proxy = access.proxy_for(sid)
+        assert expected_proxy is not None
+
+        entered_read = threading.Event()
+        release_read = threading.Event()
+        original_request = ga.ReadSession.request
+
+        def slow_request(self, method, url, **kwargs):
+            if urlparse(url).path.endswith("/ccu-info"):
+                entered_read.set()
+                assert release_read.wait(timeout=5)
+            return original_request(self, method, url, **kwargs)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(ga.ReadSession, "request", slow_request)
+            access.invalidate_cache()
+            t = threading.Thread(target=access.read)
+            t.start()
+            assert entered_read.wait(timeout=2)
+            assert access.proxy_for(sid) == expected_proxy
+            release_read.set()
+            t.join(timeout=5)
+            assert not t.is_alive()
+
+        info = send(c, "/api/v1/auth/google/start")
+        entered_complete = threading.Event()
+        release_complete = threading.Event()
+        original_exchange = ga.exchange
+
+        def slow_exchange(flow, code):
+            entered_complete.set()
+            assert release_complete.wait(timeout=5)
+            return original_exchange(flow, code)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(ga, "exchange", slow_exchange)
+            body = {"flow_id": info["flow_id"], "code": "test-code"}
+            t = threading.Thread(
+                target=lambda: send(c, "/api/v1/auth/google/complete", body)
+            )
+            t.start()
+            assert entered_complete.wait(timeout=2)
+            assert access.proxy_for(sid) == expected_proxy
+            release_complete.set()
+            t.join(timeout=5)
+            assert not t.is_alive()
+
+
+def test_concurrent_reads_coalesce_and_fetch_in_parallel(tmp_path, monkeypatch):
+    fake_live_google(monkeypatch, initial_assignments=[_sample_assignment()])
+    with live_alloc_client(tmp_path, monkeypatch) as c:
+        authorize(c)
+        access = c.app.state.bot.access
+        access.invalidate_cache()
+
+        counts = {"ccu": 0, "assignments": 0}
+        count_lock = threading.Lock()
+        overlap_barrier = threading.Barrier(2, timeout=2.0)
+        both_in_flight = threading.Event()
+        release_fetch = threading.Event()
+        original_request = ga.ReadSession.request
+
+        def parallel_request(self, method, url, **kwargs):
+            path = urlparse(url).path
+            if path.endswith("/ccu-info"):
+                with count_lock:
+                    counts["ccu"] += 1
+                overlap_barrier.wait()
+                both_in_flight.set()
+                assert release_fetch.wait(timeout=5)
+            elif path.endswith("/assignments"):
+                with count_lock:
+                    counts["assignments"] += 1
+                overlap_barrier.wait()
+            return original_request(self, method, url, **kwargs)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(ga.ReadSession, "request", parallel_request)
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                leader = pool.submit(access.read)
+                assert both_in_flight.wait(timeout=2)
+                followers = [pool.submit(access.read) for _ in range(3)]
+                # Yield briefly so followers enter single-flight wait before release.
+                threading.Event().wait(0.05)
+                release_fetch.set()
+                results = [leader.result(timeout=5)] + [
+                    f.result(timeout=5) for f in followers
+                ]
+
+        assert counts == {"ccu": 1, "assignments": 1}
+        first_account, first_sessions = results[0]
+        for account, sessions in results[1:]:
+            assert account.id == first_account.id
+            assert [s.id for s in sessions] == [s.id for s in first_sessions]
+
+        # Error in one parallel fetch wakes all coalesced waiters with Problem.
+        access.invalidate_cache()
+        err_entered = threading.Event()
+        err_release = threading.Event()
+
+        def failing_request(self, method, url, **kwargs):
+            if urlparse(url).path.endswith("/ccu-info"):
+                err_entered.set()
+                assert err_release.wait(timeout=5)
+                raise requests.ConnectionError("boom")
+            return original_request(self, method, url, **kwargs)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(ga.ReadSession, "request", failing_request)
+            with ThreadPoolExecutor(max_workers=3) as pool:
+                futs = [pool.submit(access.read)]
+                assert err_entered.wait(timeout=2)
+                futs.extend(pool.submit(access.read) for _ in range(2))
+                threading.Event().wait(0.05)
+                err_release.set()
+                for fut in futs:
+                    with pytest.raises(cr.Problem) as exc_info:
+                        fut.result(timeout=5)
+                    assert exc_info.value.code == "network_error"
+
+
+def test_mid_flight_invalidate_cache_prevents_stale_write(tmp_path, monkeypatch):
+    state = fake_live_google(
+        monkeypatch, initial_assignments=[_sample_assignment(token="tok-old")], balance=100.0
+    )
+    with live_alloc_client(tmp_path, monkeypatch) as c:
+        authorize(c)
+        access = c.app.state.bot.access
+        access.invalidate_cache()
+
+        entered = threading.Event()
+        release = threading.Event()
+        original_request = ga.ReadSession.request
+        first_call = True
+
+        def gated_request(self, method, url, **kwargs):
+            nonlocal first_call
+            resp = original_request(self, method, url, **kwargs)
+            if urlparse(url).path.endswith("/ccu-info") and first_call:
+                first_call = False
+                entered.set()
+                assert release.wait(timeout=5)
+            return resp
+
+        with monkeypatch.context() as patch:
+            patch.setattr(ga.ReadSession, "request", gated_request)
+            t = threading.Thread(target=access.read)
+            t.start()
+            assert entered.wait(timeout=2)
+            state["balance"] = 55.0
+            state["assignments"] = [_sample_assignment(token="tok-new")]
+            access.invalidate_cache()
+            release.set()
+            t.join(timeout=5)
+            assert not t.is_alive()
+
+        assert access.cache is None
+        fresh_account, fresh_sessions = access.read()
+        assert fresh_account.balance_cu == 55.0
+        assert access.proxy_for(fresh_sessions[0].id)[1] == "tok-new"
+
+
+def test_mid_flight_logout_prevents_stale_cache_proxy_and_vault_resurrection(
+    tmp_path, monkeypatch
+):
+    fake_live_google(monkeypatch, initial_assignments=[_sample_assignment()])
+    with live_alloc_client(tmp_path, monkeypatch) as c:
+        account_id = authorize(c)
+        access = c.app.state.bot.access
+        _, sessions = access.read()
+        sid = sessions[0].id
+        assert access.proxy_for(sid) is not None
+
+        access.invalidate_cache()
+        entered = threading.Event()
+        release = threading.Event()
+        original_request = ga.ReadSession.request
+
+        def gated_refresh_request(self, method, url, **kwargs):
+            if urlparse(url).path.endswith("/ccu-info"):
+                # Simulate a token refresh so creds.to_json() != raw on completion.
+                self.credentials.token = "refreshed-access-token"
+                entered.set()
+                assert release.wait(timeout=5)
+            return original_request(self, method, url, **kwargs)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(ga.ReadSession, "request", gated_refresh_request)
+            t = threading.Thread(target=access.read)
+            t.start()
+            assert entered.wait(timeout=2)
+            send(c, f"/api/v1/accounts/{account_id}/logout")
+            assert access.proxy_for(sid) is None
+            release.set()
+            t.join(timeout=5)
+            assert not t.is_alive()
+
+        assert access.vault() is None
+        assert access.cache is None
+        assert access.proxy_for(sid) is None
+        assert access.read() == (None, [])
