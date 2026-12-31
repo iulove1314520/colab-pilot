@@ -26,10 +26,10 @@ from colab_transport import (
     OwnedEndpoint,
     PendingHardware,
     ReconcileHint,
-    empty_metrics,
 )
 from colab_watchdog import ColabWatchdogProbe
 from models import AttemptRecord, Session, Task
+from runtime_common import empty_metrics
 from storage import Problem, now
 
 __all__ = [

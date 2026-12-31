@@ -12,7 +12,7 @@ from google.oauth2.credentials import Credentials
 from pydantic import BaseModel
 
 import colab_exec
-from models import ErrorCode, Gpu, Metrics
+from models import ErrorCode, Gpu
 from runtime_common import SILENT_LOGGER, attempt_id
 from storage import Problem
 
@@ -86,10 +86,6 @@ class LiveSession(AuthorizedSession):
         timeout = 90 if method == "POST" and parsed.path == "/tun/m/assign" else 30
         kwargs.update(timeout=timeout, allow_redirects=False)
         return super().request(method, url, **kwargs)
-
-
-def empty_metrics():
-    return Metrics(**dict.fromkeys(Metrics.model_fields.keys() - {"source"}))
 
 
 class TransportClient(Protocol):

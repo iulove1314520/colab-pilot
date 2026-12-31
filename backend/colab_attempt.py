@@ -14,6 +14,7 @@ from colab_cli import client
 from pydantic import ValidationError
 
 from models import ErrorCode, Gpu
+from runtime_common import SILENT_LOGGER
 from scheduler import Allocation, Rejected
 
 LOGGER = logging.getLogger(__name__)
@@ -283,7 +284,5 @@ class OfflineTransport:
 
 
 def simulation(identifier, vram):
-    silent = logging.Logger("pilot.offline")
-    silent.disabled = True
-    api = client.Client(client.Prod(), OfflineTransport(), logger=silent)
+    api = client.Client(client.Prod(), OfflineTransport(), logger=SILENT_LOGGER)
     return SingleAttempt(api, identifier, vram)

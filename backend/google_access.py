@@ -21,6 +21,7 @@ from google_auth_oauthlib.flow import InstalledAppFlow
 from oauthlib.oauth2 import OAuth2Error
 from pydantic import BaseModel, ValidationError
 
+import runtime_common
 import templates
 from api_common import (
     Pagination,
@@ -39,13 +40,11 @@ from models import (
     Exchange,
     Gpu,
     Hardware,
-    Metrics,
     OAuth,
     Rate,
     Session,
     Task,
 )
-from runtime_common import SILENT_LOGGER, session_id_for, unavailable_rate
 from storage import CommandContext, Problem, now
 from telemetry import enrich
 
@@ -62,7 +61,7 @@ class Vault(BaseModel):
 
 
 def remote_session(account_id, item):
-    identifier = session_id_for(account_id, item.endpoint)
+    identifier = runtime_common.session_id_for(account_id, item.endpoint)
     gpu = item.accelerator.value
     return Session(
         id=identifier,
@@ -72,8 +71,8 @@ def remote_session(account_id, item):
         status="unknown",
         gpu=gpu if gpu in Gpu else None,
         region=parse_region(getattr(item.runtime_proxy_info, "url", None)),
-        metrics=Metrics(**dict.fromkeys(Metrics.model_fields.keys() - {"source"})),
-        rate=unavailable_rate(),
+        metrics=runtime_common.empty_metrics(),
+        rate=runtime_common.unavailable_rate(),
         estimated_cu=None,
         started_at=None,
         uptime_seconds=None,
@@ -236,7 +235,7 @@ class GoogleAccess:
                     email=None,
                     status="connected",
                     balance_cu=None,
-                    rate=unavailable_rate(),
+                    rate=runtime_common.unavailable_rate(),
                     assignment_count=None,
                     sampled_at=None,
                 )
@@ -284,7 +283,7 @@ class GoogleAccess:
                 raw, email = json.loads(self.cipher.decrypt(vault.ciphertext.encode()))
                 creds = Credentials.from_authorized_user_info(json.loads(raw))
                 with ReadSession(creds) as session:
-                    api = client.Client(client.Prod(), session, logger=SILENT_LOGGER)
+                    api = client.Client(client.Prod(), session, logger=runtime_common.SILENT_LOGGER)
                     usage = api.get_consumption_user_info()
                     raw_assignments = api.list_assignments()
                     sessions = [remote_session(vault.id, a) for a in raw_assignments]
@@ -360,7 +359,7 @@ def router(access):
                 gpu=g,
                 selectable=access.allow_allocate,
                 vram_options_mib=[],
-                rate=unavailable_rate(),
+                rate=runtime_common.unavailable_rate(),
             )
             for g in Gpu
         ]
