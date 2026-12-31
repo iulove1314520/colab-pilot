@@ -99,12 +99,16 @@ def test_web_auth_imports_no_fastapi_and_has_no_raw_sql():
     imported = _imported_top_level_modules(path)
     disallowed = {"fastapi", "starlette", "auth_routes"}
     violations = sorted(imported & disallowed)
-    assert not violations, f"web_auth.py must not import FastAPI/routes; found: {violations}"
+    assert not violations, (
+        f"web_auth.py must not import FastAPI/routes; found: {violations}"
+    )
 
     tree = ast.parse(source, filename=str(path))
     for node in ast.walk(tree):
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
-            assert node.func.attr != "sql", "web_auth.py must not execute raw SQLite queries"
+            assert node.func.attr != "sql", (
+                "web_auth.py must not execute raw SQLite queries"
+            )
         if isinstance(node, ast.Constant) and isinstance(node.value, str):
             upper = node.value.upper()
             assert "DELETE FROM" not in upper and "SELECT " not in upper, (
@@ -115,7 +119,15 @@ def test_web_auth_imports_no_fastapi_and_has_no_raw_sql():
 def test_main_is_thin_composition_root():
     path = BACKEND_DIR / "main.py"
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-    forbidden_decorators = {"get", "post", "put", "delete", "patch", "middleware", "exception_handler"}
+    forbidden_decorators = {
+        "get",
+        "post",
+        "put",
+        "delete",
+        "patch",
+        "middleware",
+        "exception_handler",
+    }
     for node in ast.walk(tree):
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             for dec in node.decorator_list:

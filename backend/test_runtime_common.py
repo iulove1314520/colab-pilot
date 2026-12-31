@@ -167,9 +167,7 @@ def test_warn_if_stopping_records_once_per_deadline(tmp_path):
         near_session.claim_by = base + timedelta(minutes=3)
         assert warn_if_stopping(store, near_session, base) is True
 
-        events = [
-            e for e in store.events_after(0) if e.type == "session.stopping"
-        ]
+        events = [e for e in store.events_after(0) if e.type == "session.stopping"]
         assert len(events) == 2
 
 

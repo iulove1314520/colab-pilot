@@ -222,7 +222,9 @@ class TelegramService:
         except (TelegramAPIError, TimeoutError):
             raise Problem("provider_unavailable", 503) from None
         ack = Ack(id=delivery_id, ok=True)
-        await self.db.run_transaction(lambda store: store.update_receipt_response(key, ack), write=True)
+        await self.db.run_transaction(
+            lambda store: store.update_receipt_response(key, ack), write=True
+        )
         return ack
 
     def _validate_schedule_wait(self, action, arg, at):
@@ -283,14 +285,20 @@ class TelegramService:
 
     async def _update_progress_message(self, bot, prefix, progress):
         prog_tid, prog_mid, prog_text = progress
-        task = await self.db.run_transaction(lambda store: store.get(Task, prog_tid, False))
+        task = await self.db.run_transaction(
+            lambda store: store.get(Task, prog_tid, False)
+        )
         if not task:
             return progress
         text, kb = format_task_progress(task, prefix)
         if text != prog_text:
             with suppress(TelegramAPIError):
                 await bot.edit_message_text(
-                    text, chat_id=self.user, message_id=prog_mid, reply_markup=kb, parse_mode="HTML"
+                    text,
+                    chat_id=self.user,
+                    message_id=prog_mid,
+                    reply_markup=kb,
+                    parse_mode="HTML",
                 )
                 prog_text = text
         if task.status in ("succeeded", "failed", "timed_out", "cancelled"):
@@ -299,18 +307,25 @@ class TelegramService:
 
     async def _dispatch_notification(self, bot, event, cfg, prefix, progress):
         if event.type == "task.started" and cfg.events.get("task.started", False):
-            task = await self.db.run_transaction(lambda store: store.get(Task, event.resource_id, False))
+            task = await self.db.run_transaction(
+                lambda store: store.get(Task, event.resource_id, False)
+            )
             if task:
                 text, kb = format_task_progress(task, prefix)
-                sent = await bot.send_message(self.user, text, reply_markup=kb, parse_mode="HTML")
+                sent = await bot.send_message(
+                    self.user, text, reply_markup=kb, parse_mode="HTML"
+                )
                 return task.id, getattr(sent, "message_id", None), text
-            await bot.send_message(self.user, EVENT_LABELS["task.started"], parse_mode="HTML")
+            await bot.send_message(
+                self.user, EVENT_LABELS["task.started"], parse_mode="HTML"
+            )
             return progress
         if (
             progress[0]
             and progress[1]
             and event.resource_id == progress[0]
-            and event.type in ("task.updated", "task.succeeded", "task.failed", "task.timed_out")
+            and event.type
+            in ("task.updated", "task.succeeded", "task.failed", "task.timed_out")
         ):
             progress = await self._update_progress_message(bot, prefix, progress)
             if event.type != "task.updated" and cfg.events.get(event.type, False):
@@ -325,7 +340,9 @@ class TelegramService:
         fresh = state(store)
         if fresh.enabled and fresh.cursor == expected_cursor:
             fresh.cursor = cursor
-            fresh.progress_task_id, fresh.progress_msg_id, fresh.progress_text = progress
+            fresh.progress_task_id, fresh.progress_msg_id, fresh.progress_text = (
+                progress
+            )
             store.save(fresh)
 
     async def notify(self, bot):
@@ -339,9 +356,14 @@ class TelegramService:
         prefix = "[Colab]" if self.access else "[模拟]"
         progress = (cfg.progress_task_id, cfg.progress_msg_id, cfg.progress_text)
         for event in events or []:
-            progress = await self._dispatch_notification(bot, event, cfg, prefix, progress)
+            progress = await self._dispatch_notification(
+                bot, event, cfg, prefix, progress
+            )
             cursor = event.sequence
-        await self.db.run_transaction(lambda store: self._save_notify_cursor(store, cfg.cursor, cursor, progress), write=True)
+        await self.db.run_transaction(
+            lambda store: self._save_notify_cursor(store, cfg.cursor, cursor, progress),
+            write=True,
+        )
 
     async def clear_wait(self, bot, ids):
         await asyncio.sleep(5)

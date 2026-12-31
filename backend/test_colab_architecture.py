@@ -116,7 +116,9 @@ def test_colab_runtime_has_no_lambdas_or_aliased_private_locks():
     path = BACKEND_DIR / "colab_runtime.py"
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     lambdas = [node for node in ast.walk(tree) if isinstance(node, ast.Lambda)]
-    assert not lambdas, f"colab_runtime.py must not contain lambda callbacks; found {len(lambdas)}"
+    assert not lambdas, (
+        f"colab_runtime.py must not contain lambda callbacks; found {len(lambdas)}"
+    )
 
     forbidden_aliases = {
         "_lease_lock",
@@ -136,7 +138,9 @@ def test_colab_runtime_has_no_lambdas_or_aliased_private_locks():
                 ):
                     assigned_attrs.add(target.attr)
     aliased = sorted(assigned_attrs & forbidden_aliases)
-    assert not aliased, f"colab_runtime.py must not alias private lock/task attributes: {aliased}"
+    assert not aliased, (
+        f"colab_runtime.py must not alias private lock/task attributes: {aliased}"
+    )
 
 
 def test_no_raw_vault_sql_in_colab_modules():

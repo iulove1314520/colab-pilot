@@ -57,13 +57,30 @@ MAX_CHALLENGES = 64
 MAX_CLIENT_CHALLENGES = 16
 
 __all__ = [
-    "CHALLENGE_TTL", "COOKIE_NAME", "LOGIN_LIMIT", "LOGIN_WINDOW",
-    "MAX_CHALLENGES", "MAX_CLIENT_CHALLENGES", "MAX_LOGIN_CLIENTS",
-    "PUBLIC_AUTH_PATHS", "SESSION_TTL", "AuthSessionStatus", "AuthStore",
-    "PasskeyList", "PasskeyLoginVerify", "PasskeyOptions", "PasskeyRecord",
-    "PasskeyRegisterVerify", "PasskeySummary", "SessionCookie", "TokenLogin",
-    "WebAuth", "WebSession", "bytes_to_base64url",
-    "verify_authentication_response", "verify_registration_response",
+    "CHALLENGE_TTL",
+    "COOKIE_NAME",
+    "LOGIN_LIMIT",
+    "LOGIN_WINDOW",
+    "MAX_CHALLENGES",
+    "MAX_CLIENT_CHALLENGES",
+    "MAX_LOGIN_CLIENTS",
+    "PUBLIC_AUTH_PATHS",
+    "SESSION_TTL",
+    "AuthSessionStatus",
+    "AuthStore",
+    "PasskeyList",
+    "PasskeyLoginVerify",
+    "PasskeyOptions",
+    "PasskeyRecord",
+    "PasskeyRegisterVerify",
+    "PasskeySummary",
+    "SessionCookie",
+    "TokenLogin",
+    "WebAuth",
+    "WebSession",
+    "bytes_to_base64url",
+    "verify_authentication_response",
+    "verify_registration_response",
 ]
 
 
@@ -85,7 +102,9 @@ class SessionCookie:
 
 
 class WebAuth:
-    def __init__(self, db, secret: str, origin: str | None, store: AuthStore | None = None):
+    def __init__(
+        self, db, secret: str, origin: str | None, store: AuthStore | None = None
+    ):
         self.db = db
         self.store = store if store is not None else AuthStore(db)
         self.secret = secret
@@ -125,7 +144,8 @@ class WebAuth:
                 if (entry[0] if isinstance(entry, tuple) else entry) <= at:
                     del cache[item]
             client_count = sum(
-                1 for e in cache.values()
+                1
+                for e in cache.values()
                 if (e[1] if isinstance(e, tuple) else "default") == key
             )
             if client_count >= MAX_CLIENT_CHALLENGES:
@@ -153,7 +173,9 @@ class WebAuth:
     def _sign(self, sid: str, exp: int) -> str:
         payload = f"{sid}.{exp}".encode("ascii")
         sig = hmac.new(self.secret.encode("ascii"), payload, hashlib.sha256).digest()
-        return f"{sid}.{exp}.{base64.urlsafe_b64encode(sig).decode('ascii').rstrip('=')}"
+        return (
+            f"{sid}.{exp}.{base64.urlsafe_b64encode(sig).decode('ascii').rstrip('=')}"
+        )
 
     def _parse_cookie(self, raw: str | None) -> str | None:
         if not raw or not raw.isascii():
@@ -185,17 +207,26 @@ class WebAuth:
         self.store.save_session(WebSession(id=sid, expires_at=expires_at))
         value = self._sign(sid, int(expires_at.timestamp()))
         return SessionCookie(
-            name=COOKIE_NAME, value=value, max_age=SESSION_TTL, path="/api/v1",
-            httponly=True, secure=self.secure_cookie, samesite="strict",
+            name=COOKIE_NAME,
+            value=value,
+            max_age=SESSION_TTL,
+            path="/api/v1",
+            httponly=True,
+            secure=self.secure_cookie,
+            samesite="strict",
         )
 
-    def register_session_watcher(self, raw: str | None, loop: Any, event: Any) -> str | None:
+    def register_session_watcher(
+        self, raw: str | None, loop: Any, event: Any
+    ) -> str | None:
         sid = self._parse_cookie(raw)
         if sid:
             self._ws_sessions.register(sid, loop, event)
         return sid
 
-    def unregister_session_watcher(self, sid: str | None, loop: Any, event: Any) -> None:
+    def unregister_session_watcher(
+        self, sid: str | None, loop: Any, event: Any
+    ) -> None:
         if sid:
             self._ws_sessions.unregister(sid, loop, event)
 
@@ -214,7 +245,10 @@ class WebAuth:
 
     def register_options(self) -> dict[str, Any]:
         self._require_rp()
-        existing = [PublicKeyCredentialDescriptor(id=base64url_to_bytes(p.id)) for p in self.passkeys()]
+        existing = [
+            PublicKeyCredentialDescriptor(id=base64url_to_bytes(p.id))
+            for p in self.passkeys()
+        ]
         opts = generate_registration_options(
             rp_id=self.rp_id,
             rp_name="Colab Pilot",
@@ -254,7 +288,10 @@ class WebAuth:
         )
         self.store.save_passkey(record)
         return PasskeySummary(
-            id=record.id, label=record.label, created_at=record.created_at, last_used_at=record.last_used_at,
+            id=record.id,
+            label=record.label,
+            created_at=record.created_at,
+            last_used_at=record.last_used_at,
         )
 
     def login_options(self, client_key: str = "default") -> dict[str, Any]:
@@ -262,14 +299,20 @@ class WebAuth:
         keys = self.passkeys()
         if not keys:
             raise Problem("not_found", 404)
-        allow = [PublicKeyCredentialDescriptor(id=base64url_to_bytes(p.id)) for p in keys]
+        allow = [
+            PublicKeyCredentialDescriptor(id=base64url_to_bytes(p.id)) for p in keys
+        ]
         opts = generate_authentication_options(
-            rp_id=self.rp_id, allow_credentials=allow, user_verification=UserVerificationRequirement.REQUIRED,
+            rp_id=self.rp_id,
+            allow_credentials=allow,
+            user_verification=UserVerificationRequirement.REQUIRED,
         )
         self._remember(self._auth_challenge, opts.challenge, client_key=client_key)
         return json.loads(options_to_json(opts))
 
-    def login_verify(self, data: PasskeyLoginVerify) -> tuple[AuthSessionStatus, SessionCookie]:
+    def login_verify(
+        self, data: PasskeyLoginVerify
+    ) -> tuple[AuthSessionStatus, SessionCookie]:
         self._require_rp()
         pending = self._consume(self._auth_challenge, data.credential)
         if not pending:
@@ -300,7 +343,11 @@ class WebAuth:
         )
         cookie = self.issue_cookie()
         status = AuthSessionStatus(
-            authenticated=True, method="cookie", passkey_registered=True, passkey_supported=True, rp_id=self.rp_id,
+            authenticated=True,
+            method="cookie",
+            passkey_registered=True,
+            passkey_supported=True,
+            rp_id=self.rp_id,
         )
         return status, cookie
 

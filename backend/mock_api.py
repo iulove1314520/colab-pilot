@@ -51,9 +51,7 @@ def router(db):
     )
     mount_mutations(
         api,
-        schedule=lambda ctx, data: db.mutate(
-            ctx, data, lambda s: rt.schedule(s, data)
-        ),
+        schedule=lambda ctx, data: db.mutate(ctx, data, lambda s: rt.schedule(s, data)),
         control=lambda ctx, id, action: db.mutate(
             ctx, None, lambda s: rt.control(s, id, action)
         ),

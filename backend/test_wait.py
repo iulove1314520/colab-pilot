@@ -177,7 +177,9 @@ def test_web_adjust_wait_mock_and_idempotency(tmp_path):
             {"value": "1h"},
             key=idem,
         )
-        assert datetime.fromisoformat(body1["deadline"]) == initial_deadline + timedelta(hours=1)
+        assert datetime.fromisoformat(
+            body1["deadline"]
+        ) == initial_deadline + timedelta(hours=1)
         assert body1["policy"]["max_wait_seconds"] == initial_max_wait + 3600
 
         body2 = send(
@@ -191,7 +193,9 @@ def test_web_adjust_wait_mock_and_idempotency(tmp_path):
         # Verify task.updated event emitted
         with c.app.state.db.transaction() as store:
             events = store.events_after(0)
-        assert any(e.type == "task.updated" and e.resource_id == task_id for e in events)
+        assert any(
+            e.type == "task.updated" and e.resource_id == task_id for e in events
+        )
 
         # Explicit target clock time with explicit timezone
         r_clock = send(
@@ -209,10 +213,9 @@ def test_web_adjust_wait_mock_and_idempotency(tmp_path):
             f"/api/v1/scheduler/tasks/{task_id}/adjust-wait",
             {"value": "30m"},
         )
-        assert (
-            datetime.fromisoformat(r_paused["deadline"])
-            == clock_deadline + timedelta(minutes=30)
-        )
+        assert datetime.fromisoformat(
+            r_paused["deadline"]
+        ) == clock_deadline + timedelta(minutes=30)
 
         # Rejects invalid values and invalid timezone
         for bad in [
@@ -290,9 +293,8 @@ def test_web_adjust_wait_live_and_readonly_guard(tmp_path, monkeypatch):
             f"/api/v1/scheduler/tasks/{task_id}/adjust-wait",
             {"value": "3h"},
         )
-        assert (
-            datetime.fromisoformat(res["deadline"])
-            == initial_deadline + timedelta(hours=3)
+        assert datetime.fromisoformat(res["deadline"]) == initial_deadline + timedelta(
+            hours=3
         )
 
     # Read-only mode (allow_allocate = False) must return 501 unsupported

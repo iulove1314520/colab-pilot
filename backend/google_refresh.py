@@ -131,17 +131,13 @@ class InflightRead:
 
 def _fetch_usage(creds, session_cls):
     with session_cls(creds) as session:
-        api = client.Client(
-            client.Prod(), session, logger=runtime_common.SILENT_LOGGER
-        )
+        api = client.Client(client.Prod(), session, logger=runtime_common.SILENT_LOGGER)
         return api.get_consumption_user_info()
 
 
 def _fetch_assignments(creds, session_cls):
     with session_cls(creds) as session:
-        api = client.Client(
-            client.Prod(), session, logger=runtime_common.SILENT_LOGGER
-        )
+        api = client.Client(client.Prod(), session, logger=runtime_common.SILENT_LOGGER)
         return api.list_assignments()
 
 
@@ -172,9 +168,7 @@ def fetch_colab_snapshot(creds, session_cls):
     with ThreadPoolExecutor(max_workers=2) as pool:
         usage_fut = pool.submit(_fetch_usage, creds, session_cls)
         assign_fut = pool.submit(_fetch_assignments, creds, session_cls)
-        done, not_done = wait(
-            (usage_fut, assign_fut), return_when=FIRST_EXCEPTION
-        )
+        done, not_done = wait((usage_fut, assign_fut), return_when=FIRST_EXCEPTION)
         for fut in done:
             exc = fut.exception()
             if exc is not None:

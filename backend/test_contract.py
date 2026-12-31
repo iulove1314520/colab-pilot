@@ -138,7 +138,9 @@ def test_live_fastapi_route_parity(mode, tmp_path, monkeypatch):
 
     extra_in_app = sorted(app_routes - spec_routes)
     missing_from_app = sorted(spec_routes - app_routes)
-    assert not extra_in_app, f"Undocumented FastAPI routes in {mode} mode: {extra_in_app}"
+    assert not extra_in_app, (
+        f"Undocumented FastAPI routes in {mode} mode: {extra_in_app}"
+    )
     assert not missing_from_app, (
         f"OpenAPI routes missing from FastAPI app in {mode} mode: {missing_from_app}"
     )

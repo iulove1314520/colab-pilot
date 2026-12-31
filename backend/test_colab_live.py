@@ -1161,7 +1161,9 @@ def test_concurrent_reads_coalesce_and_fetch_in_parallel(tmp_path, monkeypatch):
 
 def test_mid_flight_invalidate_cache_prevents_stale_write(tmp_path, monkeypatch):
     state = fake_live_google(
-        monkeypatch, initial_assignments=[_sample_assignment(token="tok-old")], balance=100.0
+        monkeypatch,
+        initial_assignments=[_sample_assignment(token="tok-old")],
+        balance=100.0,
     )
     with live_alloc_client(tmp_path, monkeypatch) as c:
         authorize(c)
@@ -1278,9 +1280,7 @@ def test_single_session_lookup_uses_primary_key_without_full_scan(
         # 1. Active local session: skips both store.all(Session) and access.read().
         with monkeypatch.context() as patch:
             patch.setattr(Store, "all", forbid_session_scan)
-            patch.setattr(
-                access, "read", lambda: pytest.fail("unexpected access.read")
-            )
+            patch.setattr(access, "read", lambda: pytest.fail("unexpected access.read"))
             active = c.get(f"/api/v1/sessions/{sid}")
             assert active.status_code == 200
             assert active.json()["id"] == sid
@@ -1343,4 +1343,3 @@ def test_single_session_lookup_uses_primary_key_without_full_scan(
             assert live_again.json()["ownership"] == "external"
             assert live_again.json()["status"] == "unknown"
             assert c.get(f"/api/v1/sessions/{sid}/metrics").status_code == 200
-

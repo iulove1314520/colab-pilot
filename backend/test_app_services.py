@@ -250,7 +250,9 @@ def test_assemble_dashboard_disabled_mock_and_colab_telemetry(monkeypatch):
     def fake_enrich(sess):
         enriched_calls.append(sess.id)
         return sess.model_copy(
-            update={"metrics": sess.metrics.model_copy(update={"gpu_name": "Enriched T4"})}
+            update={
+                "metrics": sess.metrics.model_copy(update={"gpu_name": "Enriched T4"})
+            }
         )
 
     monkeypatch.setattr(telemetry, "enrich", fake_enrich)

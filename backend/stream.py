@@ -26,7 +26,9 @@ async def _verify_credentials(
     )
     if token_ok:
         return True, None
-    raw_cookie = ws.cookies.get("pilot_session") if auth.get("use_cookie") is True else None
+    raw_cookie = (
+        ws.cookies.get("pilot_session") if auth.get("use_cookie") is True else None
+    )
     if raw_cookie is None or auth_svc is None:
         return False, None
     if await asyncio.to_thread(auth_svc.verify_cookie, raw_cookie):
@@ -90,12 +92,16 @@ POLL_INTERVAL_SECONDS = 0.5
 
 
 async def _wait_for_activity(
-    incoming: asyncio.Task, revoked: asyncio.Task | None, timeout: float = POLL_INTERVAL_SECONDS
+    incoming: asyncio.Task,
+    revoked: asyncio.Task | None,
+    timeout: float = POLL_INTERVAL_SECONDS,
 ) -> None:
     waiters = [incoming]
     if revoked is not None and not revoked.done():
         waiters.append(revoked)
-    await asyncio.wait(waiters, timeout=max(0.0, timeout), return_when=asyncio.FIRST_COMPLETED)
+    await asyncio.wait(
+        waiters, timeout=max(0.0, timeout), return_when=asyncio.FIRST_COMPLETED
+    )
 
 
 async def _cancel_tasks(*tasks: asyncio.Task | None) -> None:

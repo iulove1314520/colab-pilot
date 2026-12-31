@@ -373,8 +373,9 @@ def test_storage_and_domain_services_do_not_depend_on_fastapi_or_request():
                         *item.args.args,
                         *item.args.kwonlyargs,
                     ]:
-                        assert arg.arg != "request" and not _annotation_mentions_request(
-                            arg.annotation
+                        assert (
+                            arg.arg != "request"
+                            and not _annotation_mentions_request(arg.annotation)
                         ), (
                             f"GoogleAccess.{item.name} must accept CommandContext, not HTTP request"
                         )
@@ -572,7 +573,9 @@ def test_synthetic_negative_raw_sql_guardrail():
     assert violations == ["synthetic_domain.py:2 calls .sql()"]
 
     bad_private = "def query(store):\n    return store._sql('SELECT 1')\n"
-    private_violations = _find_raw_sql_calls_in_source(bad_private, "synthetic_domain.py")
+    private_violations = _find_raw_sql_calls_in_source(
+        bad_private, "synthetic_domain.py"
+    )
     assert private_violations == ["synthetic_domain.py:2 calls ._sql()"]
 
 
@@ -596,4 +599,3 @@ def test_synthetic_negative_size_ratchet_guardrails():
     assert any("shrunk.py" in msg and "tighten" in msg for msg in tighten)
     assert any("fixed.py" in msg and "remove it" in msg for msg in tighten)
     assert any("deleted.py" in msg and "no longer exists" in msg for msg in tighten)
-

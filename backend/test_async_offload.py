@@ -90,7 +90,9 @@ def _find_blocking_calls_in_async(source: str, filename: str) -> list[str]:
             if isinstance(node, ast.Call):
                 name = _call_name(node)
                 if name in FORBIDDEN_DIRECT_CALLS:
-                    violations.append(f"{filename}:{node.lineno} ({fn_name}) calls {name}()")
+                    violations.append(
+                        f"{filename}:{node.lineno} ({fn_name}) calls {name}()"
+                    )
                 elif _is_enrich_dashboard_call(node):
                     violations.append(
                         f"{filename}:{node.lineno} ({fn_name}) calls assemble_dashboard(enrich_telemetry=True)"
@@ -190,7 +192,11 @@ def test_http_security_short_circuits_and_offloads_verify_cookie():
         # 4. Cross-site mutation returns 403 without calling verify_cookie.
         resp = client.post(
             "/api/v1/mutate",
-            headers={"Origin": "https://evil.example", "Idempotency-Key": "k" * 20, **cookie_hdr},
+            headers={
+                "Origin": "https://evil.example",
+                "Idempotency-Key": "k" * 20,
+                **cookie_hdr,
+            },
         )
         assert resp.status_code == 403
         assert verify_threads == []
@@ -374,8 +380,12 @@ def test_event_loop_does_not_freeze_under_sqlite_write_lock(tmp_path):
 
         await asyncio.gather(
             db.run_transaction(lambda s: s.emit("settings.updated"), write=True),
-            http_security._reject_request(fake_req, secret="secret-token", auth_svc=auth),
-            stream._verify_credentials(fake_ws, {"use_cookie": True}, "secret-token", auth),
+            http_security._reject_request(
+                fake_req, secret="secret-token", auth_svc=auth
+            ),
+            stream._verify_credentials(
+                fake_ws, {"use_cookie": True}, "secret-token", auth
+            ),
             lease.poll_session(session, owned),
             auto_sched.trigger_auto_schedule(window, account.id),
             tg.notify(fake_bot),
@@ -409,7 +419,9 @@ def test_app_routes_offloads_telemetry_enrich_to_worker_thread(monkeypatch, tmp_
     monkeypatch.setattr(telemetry, "enrich", fake_enrich)
     account = _sample_account()
     access = SimpleNamespace(read=lambda: (account, [session]))
-    request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(job=None, polling=None)))
+    request = SimpleNamespace(
+        app=SimpleNamespace(state=SimpleNamespace(job=None, polling=None))
+    )
 
     async def run():
         loop_tid = threading.get_ident()

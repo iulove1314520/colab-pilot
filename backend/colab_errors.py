@@ -38,9 +38,7 @@ def handle_colab_error(
         if fallback_on_zero_delay:
             effective_delay = delay or DEFAULT_RATE_LIMIT_SECONDS
         else:
-            effective_delay = (
-                delay if delay is not None else DEFAULT_RATE_LIMIT_SECONDS
-            )
+            effective_delay = delay if delay is not None else DEFAULT_RATE_LIMIT_SECONDS
         with db.transaction(True) as store:
             store.defer(account_id, effective_delay)
         return "rate_limited"

@@ -261,7 +261,11 @@ class GoogleAccess:
             creds = Credentials.from_authorized_user_info(json.loads(raw))
             usage, raw_assignments = fetch_colab_snapshot(creds, ReadSession)
             account, sessions, proxies = build_snapshot(
-                vault.id, email, usage, raw_assignments, remote_session_fn=remote_session
+                vault.id,
+                email,
+                usage,
+                raw_assignments,
+                remote_session_fn=remote_session,
             )
             sealed = (
                 self.seal(vault.id, creds, email) if creds.to_json() != raw else None

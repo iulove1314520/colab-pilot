@@ -93,14 +93,18 @@ class RuntimeExecutor:
         return ok, "".join(lines).strip()
 
 
-def _lease_payload(session_id: str, expires_epoch: float, *, extend: bool = False) -> str:
+def _lease_payload(
+    session_id: str, expires_epoch: float, *, extend: bool = False
+) -> str:
     payload = {"owner": session_id, "expires": float(expires_epoch)}
     if extend:
         payload["extend_to"] = float(expires_epoch)
     return json.dumps(payload)
 
 
-def _lease_update_code(session_id: str, lease_json: str, *, with_lock: bool = False) -> str:
+def _lease_update_code(
+    session_id: str, lease_json: str, *, with_lock: bool = False
+) -> str:
     check = f"""previous = json.loads(lease.read_text(encoding="utf8"))
 if previous["owner"] != {session_id!r} or previous["expires"] <= time.time():
     raise RuntimeError("Lease expired or owner changed")"""
@@ -127,7 +131,9 @@ def arm_watchdog(
     expires_epoch: float,
     hard_stop_epoch: float,
 ) -> tuple[bool, str]:
-    lease = _lease_payload(session_id, expires_epoch, extend=expires_epoch == hard_stop_epoch)
+    lease = _lease_payload(
+        session_id, expires_epoch, extend=expires_epoch == hard_stop_epoch
+    )
     code = f"""import fcntl, json, os, subprocess, sys, time
 from pathlib import Path
 
@@ -334,7 +340,13 @@ raise RuntimeError("Loopback service port {port} did not become ready in time")
 
 
 def _run_stage(
-    executor: RuntimeExecutor, on_stage, stage_name: StageName, code: str | None, *, timeout: float, marker: str | None = None
+    executor: RuntimeExecutor,
+    on_stage,
+    stage_name: StageName,
+    code: str | None,
+    *,
+    timeout: float,
+    marker: str | None = None,
 ) -> bool:
     if code is None:
         on_stage(stage_name, "skipped")
@@ -356,9 +368,17 @@ def _run_service_stages(executor: RuntimeExecutor, config, on_stage) -> bool:
         on_stage(StageName.HEALTH_CHECK, "skipped")
         return True
     start_code = _start_service_code(config.kind, list(svc.argv), svc.port)
-    if not _run_stage(executor, on_stage, StageName.START_SERVICE, start_code, timeout=60.0):
+    if not _run_stage(
+        executor, on_stage, StageName.START_SERVICE, start_code, timeout=60.0
+    ):
         return False
-    return _run_stage(executor, on_stage, StageName.HEALTH_CHECK, _health_check_code(svc.port), timeout=60.0)
+    return _run_stage(
+        executor,
+        on_stage,
+        StageName.HEALTH_CHECK,
+        _health_check_code(svc.port),
+        timeout=60.0,
+    )
 
 
 def run_deployment_stages(executor: RuntimeExecutor, config, on_stage):
@@ -370,13 +390,34 @@ def run_deployment_stages(executor: RuntimeExecutor, config, on_stage):
     plan = launch_plan.preview(config)
     if not plan.deployable:
         raise RuntimeError("Template is not deployable: " + ",".join(plan.blockers))
-    if not _run_stage(executor, on_stage, StageName.ACQUIRE_RUNTIME, "print('RUNTIME_OK')", timeout=30.0, marker="RUNTIME_OK"):
+    if not _run_stage(
+        executor,
+        on_stage,
+        StageName.ACQUIRE_RUNTIME,
+        "print('RUNTIME_OK')",
+        timeout=30.0,
+        marker="RUNTIME_OK",
+    ):
         return False
-    if not _run_stage(executor, on_stage, StageName.CHECK_HARDWARE, _hardware_code(), timeout=20.0):
+    if not _run_stage(
+        executor, on_stage, StageName.CHECK_HARDWARE, _hardware_code(), timeout=20.0
+    ):
         return False
-    if not _run_stage(executor, on_stage, StageName.INSTALL_DEPENDENCIES, _install_code(config.kind), timeout=600.0):
+    if not _run_stage(
+        executor,
+        on_stage,
+        StageName.INSTALL_DEPENDENCIES,
+        _install_code(config.kind),
+        timeout=600.0,
+    ):
         return False
-    if not _run_stage(executor, on_stage, StageName.DOWNLOAD_MODEL, _model_check_code(config.kind, plan.required_files), timeout=60.0):
+    if not _run_stage(
+        executor,
+        on_stage,
+        StageName.DOWNLOAD_MODEL,
+        _model_check_code(config.kind, plan.required_files),
+        timeout=60.0,
+    ):
         return False
     if not _run_service_stages(executor, config, on_stage):
         return False

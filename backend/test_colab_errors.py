@@ -109,7 +109,9 @@ def test_http_429_with_retry_after_defers_for_parsed_seconds():
 
 
 @pytest.mark.parametrize("fallback_on_zero_delay", [True, False])
-@pytest.mark.parametrize("headers", [None, {}, {"Retry-After": ""}, {"Retry-After": "bad"}])
+@pytest.mark.parametrize(
+    "headers", [None, {}, {"Retry-After": ""}, {"Retry-After": "bad"}]
+)
 def test_http_429_missing_or_invalid_retry_after_uses_default(
     fallback_on_zero_delay, headers
 ):
