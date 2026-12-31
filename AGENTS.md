@@ -54,3 +54,24 @@ npm test
 npm run build:vite # CI build (typecheck already ran above); use `npm run build` locally to run `tsc --noEmit && vite build`
 node scripts/check-bundle-hygiene.mjs
 ```
+
+## Deployment
+
+From the repository root:
+
+```bash
+# 1. Build backend and web production images with BuildKit (honors .dockerignore and deploy/Dockerfile.web.dockerignore)
+docker buildx build -f deploy/Dockerfile .
+docker buildx build -f deploy/Dockerfile.web .
+
+# 2. Validate Docker Compose manifests and overlays
+PILOT_TOKEN=dummy docker compose -f docker-compose.yml config --quiet
+PILOT_TOKEN=dummy docker compose -f docker-compose.yml -f deploy/web.yml config --quiet
+PILOT_TOKEN=dummy docker compose -f docker-compose.yml -f deploy/integrations.yml config --quiet
+PILOT_TOKEN=dummy docker compose -f docker-compose.yml -f deploy/telemetry.yml config --quiet
+PILOT_TOKEN=dummy docker compose -f docker-compose.yml -f deploy/web.yml -f deploy/integrations.yml -f deploy/telemetry.yml config --quiet
+PILOT_TOKEN=dummy docker compose -f docker-compose.yml -f deploy/web.yml -f deploy/release.yml config --quiet
+
+# 3. Lint deployment shell scripts (strict)
+shellcheck deploy/install.sh deploy/backup-daily.sh
+```
