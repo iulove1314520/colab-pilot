@@ -1,4 +1,3 @@
-import { useQuery } from '@tanstack/react-query'
 import {
   Activity,
   AlertTriangle,
@@ -20,7 +19,6 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
-import { api, queryKeys } from '@/api/endpoints'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
@@ -32,6 +30,7 @@ import {
   PageLoadingSkeleton,
   StaleDataBanner,
 } from '@/components/ui/StateViews'
+import { useAnalytics, useDashboard, useHistory, useSessions } from '@/hooks'
 import { RATE_SOURCE_LABEL, TASK_STATE_BADGE } from '@/lib/domainLabels'
 import {
   formatCu,
@@ -49,26 +48,13 @@ export function DashboardPage() {
     error,
     refetch,
     isFetching,
-  } = useQuery({
-    queryKey: queryKeys.dashboard,
-    queryFn: () => api.getDashboard(),
-    refetchInterval: 15_000,
-  })
+  } = useDashboard()
 
-  const { data: sessionsPage } = useQuery({
-    queryKey: queryKeys.sessions,
-    queryFn: () => api.getSessions(),
-  })
+  const { data: sessionsPage } = useSessions()
 
-  const { data: dayAnalytics } = useQuery({
-    queryKey: queryKeys.analytics('day'),
-    queryFn: () => api.getAnalytics({ group_by: 'day', limit: 14 }),
-  })
+  const { data: dayAnalytics } = useAnalytics({ group_by: 'day', limit: 14 })
 
-  const { data: recentHistory } = useQuery({
-    queryKey: queryKeys.history({ limit: 6, offset: 0 }),
-    queryFn: () => api.getHistory({ limit: 6, offset: 0 }),
-  })
+  const { data: recentHistory } = useHistory({ limit: 6, offset: 0 })
 
   if (isLoading) return <PageLoadingSkeleton cards={4} />
   if (isError || !dashboard) {

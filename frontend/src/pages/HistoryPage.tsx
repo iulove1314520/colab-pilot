@@ -1,5 +1,4 @@
 import * as React from 'react'
-import { useQuery } from '@tanstack/react-query'
 import {
   ChevronLeft,
   ChevronRight,
@@ -9,7 +8,6 @@ import {
 } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
-import { api, queryKeys } from '@/api/endpoints'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
@@ -17,6 +15,7 @@ import { Dialog, DialogContent } from '@/components/ui/Dialog'
 import { Input, SelectField } from '@/components/ui/Input'
 import { LogViewer } from '@/components/ui/LogViewer'
 import { EmptyState, ErrorState, PageLoadingSkeleton } from '@/components/ui/StateViews'
+import { useHistory, useSessionLogs, useTaskLogs } from '@/hooks'
 import {
   downloadFile,
   formatCu,
@@ -48,24 +47,20 @@ export function HistoryPage() {
     to: dateTo ? new Date(`${dateTo}T23:59:59Z`).toISOString() : undefined,
   }
 
-  const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: queryKeys.history(queryParams),
-    queryFn: () => api.getHistory(queryParams),
-  })
+  const { data, isLoading, isError, refetch } = useHistory(queryParams)
 
   const inspectTaskId = inspectItem?.task?.id
   const inspectSessionId = inspectItem?.session?.id
 
-  const { data: logsPage } = useQuery({
-    queryKey: inspectSessionId
-      ? queryKeys.sessionLogs(inspectSessionId)
-      : queryKeys.taskLogs(inspectTaskId ?? 'none'),
-    queryFn: () =>
-      inspectSessionId
-        ? api.getSessionLogs(inspectSessionId)
-        : api.getTaskLogs(inspectTaskId!),
-    enabled: Boolean(inspectSessionId || inspectTaskId),
+  const { data: sessionLogsPage } = useSessionLogs(inspectSessionId, {
+    enabled: Boolean(inspectSessionId),
+    refetchInterval: false,
   })
+  const { data: taskLogsPage } = useTaskLogs(inspectTaskId, {
+    enabled: !inspectSessionId && Boolean(inspectTaskId),
+    refetchInterval: false,
+  })
+  const logsPage = inspectSessionId ? sessionLogsPage : taskLogsPage
 
   const handleExportCsv = () => {
     if (!data || data.items.length === 0) return

@@ -1,15 +1,15 @@
 import * as React from 'react'
 import * as Popover from '@radix-ui/react-popover'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQueryClient } from '@tanstack/react-query'
 import { Bell, KeyRound, LogOut, Menu, Moon, Sun, Wifi, WifiOff } from 'lucide-react'
 import { Link, useLocation } from 'react-router-dom'
 import { toast } from 'sonner'
-import { api, queryKeys } from '@/api/endpoints'
 import { realtimeClient } from '@/api/wsClient'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Dialog, DialogContent } from '@/components/ui/Dialog'
 import { Input, Label } from '@/components/ui/Input'
+import { useAccounts, useHealth, useLogoutSession } from '@/hooks'
 import { IS_MOCK_MODE } from '@/lib/env'
 import { cn, formatRelativeTime } from '@/lib/utils'
 import { useAuthStore } from '@/stores/authStore'
@@ -37,11 +37,12 @@ export function TopHeader() {
   const markLoggedOut = useAuthStore((s) => s.markLoggedOut)
   const [tokenDraft, setTokenDraft] = React.useState('')
   const [loggingOut, setLoggingOut] = React.useState(false)
+  const logoutSessionMutation = useLogoutSession()
 
   const handleLogout = async () => {
     setLoggingOut(true)
     try {
-      await api.logoutSession()
+      await logoutSessionMutation.mutateAsync()
     } catch {
       // ignore network error on logout; still clear local session
     } finally {
@@ -55,16 +56,8 @@ export function TopHeader() {
 
   const unreadCount = notifications.filter((n) => !n.read).length
 
-  const { data: health } = useQuery({
-    queryKey: queryKeys.health,
-    queryFn: () => api.getHealth(),
-    refetchInterval: 30_000,
-  })
-
-  const { data: accountsPage } = useQuery({
-    queryKey: queryKeys.accounts,
-    queryFn: () => api.getAccounts(),
-  })
+  const { data: health } = useHealth()
+  const { data: accountsPage } = useAccounts()
 
   const primaryAccount = accountsPage?.items[0] ?? null
 

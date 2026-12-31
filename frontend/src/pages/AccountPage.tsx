@@ -1,5 +1,4 @@
 import * as React from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   AlertTriangle,
   ExternalLink,
@@ -10,7 +9,6 @@ import {
   Zap,
 } from 'lucide-react'
 import { toast } from 'sonner'
-import { api, queryKeys } from '@/api/endpoints'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
@@ -18,22 +16,23 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { Dialog, DialogContent } from '@/components/ui/Dialog'
 import { Input, Label } from '@/components/ui/Input'
 import { EmptyState, ErrorState, PageLoadingSkeleton } from '@/components/ui/StateViews'
+import {
+  useAccounts,
+  useCompleteGoogleOAuth,
+  useLogoutAccount,
+  useStartGoogleOAuth,
+} from '@/hooks'
 import { formatCuRate, formatDateTime, formatNumber, formatRelativeTime } from '@/lib/utils'
 import type { Account, OAuthStartResponse } from '@/types/api'
 
 export function AccountPage() {
-  const queryClient = useQueryClient()
   const [oauthFlow, setOauthFlow] = React.useState<OAuthStartResponse | null>(null)
   const [oauthCode, setOauthCode] = React.useState('')
   const [logoutTarget, setLogoutTarget] = React.useState<Account | null>(null)
 
-  const { data: page, isLoading, isError, refetch, isFetching } = useQuery({
-    queryKey: queryKeys.accounts,
-    queryFn: () => api.getAccounts(),
-  })
+  const { data: page, isLoading, isError, refetch, isFetching } = useAccounts()
 
-  const startOAuthMutation = useMutation({
-    mutationFn: () => api.startGoogleOAuth(),
+  const startOAuthMutation = useStartGoogleOAuth({
     onSuccess: (flow) => {
       setOauthFlow(flow)
       setOauthCode('')
@@ -42,30 +41,18 @@ export function AccountPage() {
     onError: (err) => toast.error(err instanceof Error ? err.message : '启动 Google OAuth 失败'),
   })
 
-  const completeOAuthMutation = useMutation({
-    mutationFn: () => {
-      if (!oauthFlow) throw new Error('OAuth 流程未初始化')
-      return api.completeGoogleOAuth({
-        flow_id: oauthFlow.flow_id,
-        code: oauthCode.trim(),
-      })
-    },
+  const completeOAuthMutation = useCompleteGoogleOAuth({
     onSuccess: () => {
       setOauthFlow(null)
       setOauthCode('')
-      void queryClient.invalidateQueries({ queryKey: queryKeys.accounts })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.dashboard })
       toast.success('Google 账号授权成功')
     },
     onError: (err) => toast.error(err instanceof Error ? err.message : '提交授权码失败'),
   })
 
-  const logoutMutation = useMutation({
-    mutationFn: (id: string) => api.logoutAccount(id),
+  const logoutMutation = useLogoutAccount({
     onSuccess: () => {
       setLogoutTarget(null)
-      void queryClient.invalidateQueries({ queryKey: queryKeys.accounts })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.dashboard })
       toast.info('已退出该 Google 账号授权')
     },
     onError: (err) => {
@@ -243,8 +230,11 @@ export function AccountPage() {
               className="space-y-3.5"
               onSubmit={(e) => {
                 e.preventDefault()
-                if (!oauthCode.trim()) return
-                completeOAuthMutation.mutate()
+                if (!oauthCode.trim() || !oauthFlow) return
+                completeOAuthMutation.mutate({
+                  flow_id: oauthFlow.flow_id,
+                  code: oauthCode.trim(),
+                })
               }}
             >
               <div className="flex items-center justify-between rounded-md border border-border-subtle bg-bg-subtle/40 px-3 py-2 text-xs">

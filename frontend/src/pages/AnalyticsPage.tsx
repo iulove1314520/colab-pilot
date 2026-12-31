@@ -1,5 +1,4 @@
 import * as React from 'react'
-import { useQuery } from '@tanstack/react-query'
 import { BarChart3, Clock, Cpu, TrendingUp } from 'lucide-react'
 import {
   Bar,
@@ -12,12 +11,12 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
-import { api, queryKeys } from '@/api/endpoints'
 import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
 import { SelectField } from '@/components/ui/Input'
 import { MetricCard } from '@/components/ui/MetricCard'
 import { ProgressBar } from '@/components/ui/Progress'
 import { ErrorState, PageLoadingSkeleton } from '@/components/ui/StateViews'
+import { useAnalytics } from '@/hooks'
 import { formatCu, formatDurationSeconds, formatNumber } from '@/lib/utils'
 import type { Bucket, Gpu } from '@/types/api'
 
@@ -86,33 +85,16 @@ export function AnalyticsPage() {
     bucket: Bucket | undefined
   } | null>(null)
 
-  const gpuQuery = useQuery({
-    queryKey: queryKeys.analytics('gpu'),
-    queryFn: () => api.getAnalytics({ group_by: 'gpu' }),
-  })
-  const dayQuery = useQuery({
-    queryKey: queryKeys.analytics('day'),
-    queryFn: () => api.getAnalytics({ group_by: 'day', limit: 30 }),
-  })
-  const monthQuery = useQuery({
-    queryKey: queryKeys.analytics('month'),
-    queryFn: () => api.getAnalytics({ group_by: 'month', limit: 12 }),
-  })
+  const gpuQuery = useAnalytics({ group_by: 'gpu' })
+  const dayQuery = useAnalytics({ group_by: 'day', limit: 30 })
+  const monthQuery = useAnalytics({ group_by: 'month', limit: 12 })
   const selectedGpuParam = heatmapGpu === 'ALL' ? undefined : heatmapGpu
-  const weekdayHourQuery = useQuery({
-    queryKey: queryKeys.analytics('weekday_hour', undefined, undefined, {
-      metric: 'attempts',
-      timezone: heatmapTimezone,
-      gpu: selectedGpuParam,
-    }),
-    queryFn: () =>
-      api.getAnalytics({
-        group_by: 'weekday_hour',
-        limit: 168,
-        metric: 'attempts',
-        timezone: heatmapTimezone,
-        gpu: selectedGpuParam,
-      }),
+  const weekdayHourQuery = useAnalytics({
+    group_by: 'weekday_hour',
+    limit: 168,
+    metric: 'attempts',
+    timezone: heatmapTimezone,
+    gpu: selectedGpuParam,
   })
 
   if (

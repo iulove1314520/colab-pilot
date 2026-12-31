@@ -1,4 +1,13 @@
 import type { QueryClient } from '@tanstack/react-query'
+import {
+  invalidateAccountState,
+  invalidateAutoScheduleState,
+  invalidateDeploymentState,
+  invalidateSessionState,
+  invalidateSettingsState,
+  invalidateTaskState,
+  invalidateTemplateState,
+} from '@/hooks/invalidation'
 import { getWsUrl, IS_MOCK_MODE } from '@/lib/env'
 import { useAuthStore } from '@/stores/authStore'
 import { useUiStore } from '@/stores/uiStore'
@@ -191,9 +200,7 @@ class RealtimeClient {
     }
 
     if (type.startsWith('task.')) {
-      void qc.invalidateQueries({ queryKey: queryKeys.tasks })
-      void qc.invalidateQueries({ queryKey: ['scheduler-task-attempts'] })
-      void qc.invalidateQueries({ queryKey: queryKeys.dashboard })
+      void invalidateTaskState(qc)
       if (
         type === 'task.started' ||
         type === 'task.succeeded' ||
@@ -225,13 +232,9 @@ class RealtimeClient {
     }
 
     if (type.startsWith('session.')) {
-      void qc.invalidateQueries({ queryKey: queryKeys.sessions })
-      void qc.invalidateQueries({ queryKey: queryKeys.dashboard })
-      void qc.invalidateQueries({ queryKey: ['history'] })
-      if (type === 'session.released') {
-        void qc.invalidateQueries({ queryKey: queryKeys.deployments })
-        void qc.invalidateQueries({ queryKey: queryKeys.lastDeployment })
-      }
+      void invalidateSessionState(qc, {
+        includeDeployments: type === 'session.released',
+      })
       if (
         type === 'session.stopping' ||
         type === 'session.disconnected' ||
@@ -255,12 +258,9 @@ class RealtimeClient {
     }
 
     if (type.startsWith('deployment.')) {
-      void qc.invalidateQueries({ queryKey: queryKeys.deployments })
-      void qc.invalidateQueries({ queryKey: queryKeys.lastDeployment })
-      void qc.invalidateQueries({ queryKey: queryKeys.dashboard })
-      if (type === 'deployment.failed' || type === 'deployment.cancelled') {
-        void qc.invalidateQueries({ queryKey: queryKeys.sessions })
-      }
+      void invalidateDeploymentState(qc, {
+        includeSessions: type === 'deployment.failed' || type === 'deployment.cancelled',
+      })
       if (
         type === 'deployment.started' ||
         type === 'deployment.succeeded' ||
@@ -292,8 +292,7 @@ class RealtimeClient {
     }
 
     if (type.startsWith('account.')) {
-      void qc.invalidateQueries({ queryKey: queryKeys.accounts })
-      void qc.invalidateQueries({ queryKey: queryKeys.dashboard })
+      void invalidateAccountState(qc)
       if (type === 'account.low_balance' || type === 'account.auth_expired') {
         useUiStore.getState().pushNotification({
           id: `ws-${event.sequence}`,
@@ -311,18 +310,17 @@ class RealtimeClient {
     }
 
     if (type === 'template.updated') {
-      void qc.invalidateQueries({ queryKey: queryKeys.templates })
+      void invalidateTemplateState(qc)
       return
     }
 
     if (type === 'settings.updated') {
-      void qc.invalidateQueries({ queryKey: queryKeys.settings })
+      void invalidateSettingsState(qc)
       return
     }
 
     if (type === 'auto_schedule.updated') {
-      void qc.invalidateQueries({ queryKey: queryKeys.tasks })
-      void qc.invalidateQueries({ queryKey: queryKeys.dashboard })
+      void invalidateAutoScheduleState(qc)
     }
   }
 }

@@ -1,5 +1,4 @@
 import * as React from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Copy,
   Download,
@@ -12,7 +11,6 @@ import {
 } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
-import { api, queryKeys } from '@/api/endpoints'
 import { SchemaForm } from '@/components/deploy/SchemaForm'
 import {
   getSchemaDefaults,
@@ -26,6 +24,16 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { Dialog, DialogContent } from '@/components/ui/Dialog'
 import { Input, Label, SelectField, Textarea } from '@/components/ui/Input'
 import { EmptyState, ErrorState, PageLoadingSkeleton } from '@/components/ui/StateViews'
+import {
+  useCopyTemplate,
+  useDeleteTemplate,
+  useExportTemplate,
+  useImportTemplate,
+  usePluginSchemas,
+  useSaveTemplate,
+  useSetDefaultTemplate,
+  useTemplates,
+} from '@/hooks'
 import { KIND_LABELS } from '@/lib/domainLabels'
 import { downloadFile, formatDateTime } from '@/lib/utils'
 import { sanitizeNonSensitiveParams, useDraftStore } from '@/stores/draftStore'
@@ -48,7 +56,6 @@ const EMPTY_EDITOR: EditorState = {
 
 export function TemplatesPage() {
   const navigate = useNavigate()
-  const queryClient = useQueryClient()
   const updateSchedulerDraft = useDraftStore((s) => s.updateSchedulerDraft)
   const setDeploySelection = useDraftStore((s) => s.setDeploySelection)
 
@@ -58,62 +65,48 @@ export function TemplatesPage() {
   const [deleteTarget, setDeleteTarget] = React.useState<Template | null>(null)
   const fileInputRef = React.useRef<HTMLInputElement>(null)
 
-  const { data: page, isLoading, isError, refetch } = useQuery({
-    queryKey: queryKeys.templates,
-    queryFn: () => api.getTemplates(),
-  })
+  const { data: page, isLoading, isError, refetch } = useTemplates()
 
-  const { data: schemasPage } = useQuery({
-    queryKey: queryKeys.pluginSchemas(),
-    queryFn: () => api.getPluginSchemas(),
-  })
+  const { data: schemasPage } = usePluginSchemas()
 
   const schemaByKind = React.useMemo(
     () => new Map((schemasPage?.items ?? []).map((s) => [s.kind, s])),
     [schemasPage],
   )
 
-  const saveMutation = useMutation({
-    mutationFn: (payload: { id?: string; input: TemplateInput }) =>
-      payload.id
-        ? api.updateTemplate(payload.id, payload.input)
-        : api.createTemplate(payload.input),
+  const saveMutation = useSaveTemplate({
     onSuccess: () => {
       toast.success(editor.id ? '模板已更新' : '新模板已创建')
       setEditorOpen(false)
-      void queryClient.invalidateQueries({ queryKey: queryKeys.templates })
     },
     onError: (err) => toast.error(err instanceof Error ? err.message : '保存模板失败'),
   })
 
-  const copyMutation = useMutation({
-    mutationFn: (id: string) => api.copyTemplate(id),
+  const copyMutation = useCopyTemplate({
     onSuccess: () => {
       toast.success('已复制模板')
-      void queryClient.invalidateQueries({ queryKey: queryKeys.templates })
     },
   })
 
-  const defaultMutation = useMutation({
-    mutationFn: (id: string) => api.setDefaultTemplate(id),
+  const defaultMutation = useSetDefaultTemplate({
     onSuccess: () => {
       toast.success('已设为默认模板')
-      void queryClient.invalidateQueries({ queryKey: queryKeys.templates })
     },
   })
 
-  const deleteMutation = useMutation({
-    mutationFn: (id: string) => api.deleteTemplate(id),
+  const deleteMutation = useDeleteTemplate({
     onSuccess: () => {
       toast.info('模板已删除')
       setDeleteTarget(null)
-      void queryClient.invalidateQueries({ queryKey: queryKeys.templates })
     },
   })
 
+  const exportMutation = useExportTemplate()
+  const importMutation = useImportTemplate()
+
   const handleExportSingle = async (tpl: Template) => {
     try {
-      const exported = await api.exportTemplate(tpl.id)
+      const exported = await exportMutation.mutateAsync(tpl.id)
       downloadFile(
         `template-${tpl.id}.json`,
         JSON.stringify(exported, null, 2),
@@ -134,7 +127,7 @@ export function TemplatesPage() {
         toast.warning('JSON 缺少 name 或 kind 字段')
         return
       }
-      await api.importTemplate({
+      await importMutation.mutateAsync({
         name: parsed.name,
         kind: parsed.kind,
         parameters: sanitizeNonSensitiveParams(
@@ -143,7 +136,6 @@ export function TemplatesPage() {
         plugin: parsed.plugin ?? null,
       })
       toast.success(`已导入模板「${parsed.name}」`)
-      void queryClient.invalidateQueries({ queryKey: queryKeys.templates })
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '导入失败：JSON 格式无效')
     } finally {

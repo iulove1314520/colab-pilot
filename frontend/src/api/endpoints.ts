@@ -50,6 +50,7 @@ export const queryKeys = {
   autoSchedule: ['scheduler-schedule'] as const,
   tasks: ['scheduler-tasks'] as const,
   taskLogs: (id: string) => ['scheduler-task-logs', id] as const,
+  taskAttemptsAll: ['scheduler-task-attempts'] as const,
   taskAttempts: (id: string, limit = 20, offset = 0) =>
     ['scheduler-task-attempts', id, limit, offset] as const,
   sessions: ['sessions'] as const,
@@ -61,18 +62,27 @@ export const queryKeys = {
   deployments: ['deployments'] as const,
   lastDeployment: ['deployments-last'] as const,
   deploymentLogs: (id: string) => ['deployment-logs', id] as const,
+  historyAll: ['history'] as const,
   history: (params: Record<string, unknown>) => ['history', params] as const,
   analytics: (
     groupBy: AnalyticsGroupBy,
     from?: string,
     to?: string,
-    extra?: { metric?: AnalyticsMetric; timezone?: string; gpu?: Gpu },
+    extra?: {
+      limit?: number
+      offset?: number
+      metric?: AnalyticsMetric
+      timezone?: string
+      gpu?: Gpu
+    },
   ) =>
     [
       'analytics',
       groupBy,
       from ?? '',
       to ?? '',
+      extra?.limit ?? '',
+      extra?.offset ?? '',
       extra?.metric ?? '',
       extra?.timezone ?? '',
       extra?.gpu ?? '',
