@@ -1,8 +1,9 @@
-import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { queryOptions, useMutation, useQuery } from '@tanstack/react-query'
 import { generateIdempotencyKey } from '@/api/client'
 import { api, queryKeys } from '@/api/endpoints'
 import type { Ack, Telegram, ToggleRequest } from '@/types/api'
 import type { MutationOverrides, QueryOverrides } from './types'
+import { useInvalidatingMutation } from './useInvalidatingMutation'
 
 export function telegramQueryOptions() {
   return queryOptions({
@@ -19,16 +20,13 @@ export function useTelegram(options?: QueryOverrides) {
 }
 
 export function useUpdateTelegram(options?: MutationOverrides<Telegram, ToggleRequest>) {
-  const queryClient = useQueryClient()
-  const { onSuccess, ...rest } = options ?? {}
-  return useMutation({
-    ...rest,
-    mutationFn: (payload: ToggleRequest) => api.updateTelegram(payload),
-    onSuccess: (updated, ...restArgs) => {
+  return useInvalidatingMutation(
+    (payload: ToggleRequest) => api.updateTelegram(payload),
+    (queryClient, updated) => {
       queryClient.setQueryData(queryKeys.telegram, updated)
-      onSuccess?.(updated, ...restArgs)
     },
-  })
+    options,
+  )
 }
 
 /**
