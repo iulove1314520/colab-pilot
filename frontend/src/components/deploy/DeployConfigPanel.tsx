@@ -25,6 +25,7 @@ interface DeployConfigPanelProps {
   activePilotSessions: Session[]
   selectedSessionId: string
   selectedSession: Session | null
+  sessionFallbackNotice?: string | null
   matchingTemplates: Template[]
   selectedTemplateId: string
   selectedTemplate: Template | null
@@ -314,6 +315,7 @@ export function DeployConfigPanel({
   activePilotSessions,
   selectedSessionId,
   selectedSession,
+  sessionFallbackNotice = null,
   matchingTemplates,
   selectedTemplateId,
   selectedTemplate,
@@ -358,6 +360,16 @@ export function DeployConfigPanel({
             <span>
               <strong>{KIND_LABELS[activeSchema.kind]}</strong> 当前暂不支持直接部署：仅支持校验并保存为模板草稿。
             </span>
+          </div>
+        ) : null}
+
+        {sessionFallbackNotice ? (
+          <div
+            role="status"
+            className="flex items-start gap-2 rounded-md border border-status-warn/30 bg-status-warn-bg px-3 py-2 text-xs text-status-warn"
+          >
+            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>{sessionFallbackNotice}</span>
           </div>
         ) : null}
 

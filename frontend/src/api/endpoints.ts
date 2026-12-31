@@ -2,6 +2,7 @@ import { ApiError, apiRequest } from './client'
 import type {
   Account,
   Ack,
+  AdjustWaitRequest,
   AnalyticsGroupBy,
   AnalyticsMetric,
   AttemptRecord,
@@ -244,6 +245,18 @@ export const api = {
 
   cancelTask(id: string): Promise<Task> {
     return apiRequest<Task>(`/scheduler/tasks/${id}/cancel`, { method: 'POST' })
+  },
+
+  adjustTaskWait(
+    id: string,
+    body: AdjustWaitRequest,
+    idempotencyKey?: string,
+  ): Promise<Task> {
+    return apiRequest<Task>(`/scheduler/tasks/${id}/adjust-wait`, {
+      method: 'POST',
+      body,
+      idempotencyKey,
+    })
   },
 
   getSessions(limit = 20, offset = 0): Promise<Page<Session>> {

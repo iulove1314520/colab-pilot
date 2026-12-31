@@ -104,6 +104,9 @@ function ImmediateTaskWorkspace({
     pauseMutation,
     resumeMutation,
     cancelMutation,
+    adjustWaitMutation,
+    adjustWaitError,
+    clearAdjustWaitError,
   } = workflow
 
   if (gpusLoading) return <PageLoadingSkeleton cards={5} />
@@ -127,9 +130,18 @@ function ImmediateTaskWorkspace({
           isPausing={pauseMutation.isPending}
           isResuming={resumeMutation.isPending}
           isCancelling={cancelMutation.isPending}
+          isAdjustingWait={adjustWaitMutation.isPending}
+          adjustWaitError={adjustWaitError}
+          onClearAdjustWaitError={clearAdjustWaitError}
           onPause={(id) => pauseMutation.mutate(id)}
           onResume={(id) => resumeMutation.mutate(id)}
           onCancel={(id, onSuccess) => cancelMutation.mutate(id, { onSuccess })}
+          onAdjustWait={(id, value, timezone, onSuccess) =>
+            adjustWaitMutation.mutate(
+              { id, body: timezone ? { value, timezone } : { value } },
+              { onSuccess },
+            )
+          }
         />
       ) : null}
 

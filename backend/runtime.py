@@ -18,6 +18,7 @@ from models import (
 )
 from runtime_common import (
     add_seconds,
+    adjust_task_wait,
     attempt_id,
     control_task,
     create_task,
@@ -114,6 +115,10 @@ def control(store, id, action):
         # The local simulator has no external resources to orphan.
         return finish_task(store, task, "cancelled")
     return control_task(store, task, action)
+
+
+def adjust_wait(store, id, data):
+    return adjust_task_wait(store, store.get(Task, id), data.value, timezone=data.timezone)
 
 
 def budget_stop(store, session):

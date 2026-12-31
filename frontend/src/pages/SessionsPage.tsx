@@ -2,7 +2,6 @@ import * as React from 'react'
 import {
   AlertTriangle,
   CheckCircle2,
-  Clock,
   Lock,
   Power,
   RefreshCw,
@@ -11,6 +10,7 @@ import {
 } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
+import { SessionExtendControl } from '@/components/sessions/SessionExtendControl'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
@@ -34,6 +34,7 @@ import {
   useStopSession,
 } from '@/hooks'
 import {
+  formatApiError,
   getMetricsSourceBadge,
   RATE_SOURCE_LABEL,
   SESSION_ACCESS_LABEL,
@@ -52,6 +53,7 @@ import {
   formatDurationSeconds,
   formatRelativeTime,
 } from '@/lib/utils'
+import { useDraftStore } from '@/stores/draftStore'
 import type { Session } from '@/types/api'
 
 const METRICS_STALE_SECONDS = 60
@@ -150,6 +152,7 @@ const MetricsStaleBanner = React.memo(function MetricsStaleBanner({
 export function SessionsPage() {
   const [selectedId, setSelectedId] = React.useState<string | null>(null)
   const [stopTarget, setStopTarget] = React.useState<Session | null>(null)
+  const setDeploySelection = useDraftStore((s) => s.setDeploySelection)
 
   const { data: health } = useHealth()
 
@@ -181,10 +184,11 @@ export function SessionsPage() {
   })
 
   const extendMutation = useExtendSession({
-    onSuccess: (_, vars) => {
-      toast.success(`已延长运行时间 +${vars.minutes} 分钟`)
+    onSuccess: (updated, vars) => {
+      const suffix = updated.stop_at ? `（新自动停止：${formatDateTime(updated.stop_at)}）` : ''
+      toast.success(`已延长运行时间 +${vars.minutes} 分钟${suffix}`)
     },
-    onError: (err) => toast.error(err instanceof Error ? err.message : '延长时间失败'),
+    onError: (err) => toast.error(formatApiError(err, '延长时间失败')),
   })
 
   const stopMutation = useStopSession({
@@ -420,19 +424,15 @@ export function SessionsPage() {
                             确认接管
                           </Button>
                         ) : null}
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          className="min-h-[36px] sm:min-h-0"
+                        <SessionExtendControl
+                          asFragment
+                          buttonClassName="min-h-[36px] sm:min-h-0"
                           disabled={!canMutate}
-                          loading={extendMutation.isPending}
-                          onClick={() =>
-                            extendMutation.mutate({ id: activeSession.id, minutes: 60 })
+                          isPending={extendMutation.isPending}
+                          onExtend={(minutes) =>
+                            extendMutation.mutate({ id: activeSession.id, minutes })
                           }
-                        >
-                          <Clock className="h-3.5 w-3.5" />
-                          延长 60m
-                        </Button>
+                        />
                         <Button
                           variant="danger"
                           size="sm"
@@ -508,7 +508,10 @@ export function SessionsPage() {
                 </p>
                 {isPilotOwned ? (
                   <Button asChild variant="secondary" size="sm">
-                    <Link to="/deploy">
+                    <Link
+                      to={`/deploy?session_id=${encodeURIComponent(activeSession.id)}`}
+                      onClick={() => setDeploySelection({ sessionId: activeSession.id })}
+                    >
                       <Terminal className="h-3.5 w-3.5" />
                       前往应用部署页
                     </Link>

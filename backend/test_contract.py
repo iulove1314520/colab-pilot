@@ -249,6 +249,14 @@ def test_live_mock_mode_responses_match_openapi_schemas(tmp_path, monkeypatch):
         _request_and_validate(
             client,
             "post",
+            "/api/v1/scheduler/tasks/{id}/adjust-wait",
+            f"/api/v1/scheduler/tasks/{task_id}/adjust-wait",
+            json_body={"value": "1h"},
+            idem_key="contract-task-adjust-wait-0001",
+        )
+        _request_and_validate(
+            client,
+            "post",
             "/api/v1/scheduler/tasks/{id}/cancel",
             f"/api/v1/scheduler/tasks/{task_id}/cancel",
             idem_key="contract-task-cancel-0001",

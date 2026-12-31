@@ -152,3 +152,165 @@ def test_clear_wait_messages(tmp_path, config, monkeypatch):
         service.process(message(1, "/g4"))
         monkeypatch.setattr("telegram_bot.asyncio.sleep", AsyncMock())
         asyncio.run(exercise(service))
+
+
+def test_web_adjust_wait_mock_and_idempotency(tmp_path):
+    with client(tmp_path) as c:
+        created = send(c, "/api/v1/scheduler/tasks", {"account_id": "mock"})
+        task_id = created["id"]
+        initial_deadline = datetime.fromisoformat(created["deadline"])
+        initial_max_wait = created["policy"]["max_wait_seconds"]
+
+        # Requires Idempotency-Key
+        missing = c.post(
+            f"/api/v1/scheduler/tasks/{task_id}/adjust-wait",
+            json={"value": "1h"},
+        )
+        assert missing.status_code == 400
+        assert missing.json()["code"] == "invalid_request"
+
+        # Relative duration addition + idempotent replay
+        idem = "adjust-wait-idem-key-0001"
+        body1 = send(
+            c,
+            f"/api/v1/scheduler/tasks/{task_id}/adjust-wait",
+            {"value": "1h"},
+            key=idem,
+        )
+        assert datetime.fromisoformat(body1["deadline"]) == initial_deadline + timedelta(hours=1)
+        assert body1["policy"]["max_wait_seconds"] == initial_max_wait + 3600
+
+        body2 = send(
+            c,
+            f"/api/v1/scheduler/tasks/{task_id}/adjust-wait",
+            {"value": "1h"},
+            key=idem,
+        )
+        assert body2["deadline"] == body1["deadline"]
+
+        # Verify task.updated event emitted
+        with c.app.state.db.transaction() as store:
+            events = store.events_after(0)
+        assert any(e.type == "task.updated" and e.resource_id == task_id for e in events)
+
+        # Explicit target clock time with explicit timezone
+        r_clock = send(
+            c,
+            f"/api/v1/scheduler/tasks/{task_id}/adjust-wait",
+            {"value": "08:00", "timezone": "UTC"},
+        )
+        clock_deadline = datetime.fromisoformat(r_clock["deadline"])
+        assert clock_deadline.hour == 8 and clock_deadline.minute == 0
+
+        # Works while paused
+        send(c, f"/api/v1/scheduler/tasks/{task_id}/pause")
+        r_paused = send(
+            c,
+            f"/api/v1/scheduler/tasks/{task_id}/adjust-wait",
+            {"value": "30m"},
+        )
+        assert (
+            datetime.fromisoformat(r_paused["deadline"])
+            == clock_deadline + timedelta(minutes=30)
+        )
+
+        # Rejects invalid values and invalid timezone
+        for bad in [
+            {"value": "0h"},
+            {"value": "-3m"},
+            {"value": "25:00"},
+            {"value": "abc"},
+            {"value": "08:00", "timezone": "Bad/Zone"},
+        ]:
+            err = send(
+                c,
+                f"/api/v1/scheduler/tasks/{task_id}/adjust-wait",
+                bad,
+                status=422,
+            )
+            assert err["code"] == "invalid_request"
+
+
+def test_web_adjust_wait_rejects_inflight_expired_and_terminal_tasks(tmp_path):
+    with client(tmp_path) as c:
+        created = send(c, "/api/v1/scheduler/tasks", {"account_id": "mock"})
+        task_id = created["id"]
+
+        for blocked_status in ("requesting", "reconciling"):
+            with c.app.state.db.transaction(True) as store:
+                task = store.get(Task, task_id)
+                task.status = blocked_status
+                store.save(task, True)
+            err = send(
+                c,
+                f"/api/v1/scheduler/tasks/{task_id}/adjust-wait",
+                {"value": "1h"},
+                status=409,
+            )
+            assert err["code"] == "conflict"
+
+        # Expired task rejected with timeout
+        with c.app.state.db.transaction(True) as store:
+            task = store.get(Task, task_id)
+            task.status = "waiting"
+            task.deadline = task.created_at - timedelta(minutes=1)
+            store.save(task, True)
+        expired = send(
+            c,
+            f"/api/v1/scheduler/tasks/{task_id}/adjust-wait",
+            {"value": "1h"},
+            status=409,
+        )
+        assert expired["code"] == "timeout"
+
+        # Restore deadline, cancel, then verify terminal task is rejected
+        with c.app.state.db.transaction(True) as store:
+            task = store.get(Task, task_id)
+            task.deadline = datetime.now(UTC) + timedelta(hours=1)
+            store.save(task, True)
+        send(c, f"/api/v1/scheduler/tasks/{task_id}/cancel")
+        terminal = send(
+            c,
+            f"/api/v1/scheduler/tasks/{task_id}/adjust-wait",
+            {"value": "1h"},
+            status=409,
+        )
+        assert terminal["code"] == "conflict"
+
+
+def test_web_adjust_wait_live_and_readonly_guard(tmp_path, monkeypatch):
+    fake_live_google(monkeypatch)
+    with live_alloc_client(tmp_path, monkeypatch) as c:
+        account_id = authorize(c)
+        created = send(c, "/api/v1/scheduler/tasks", {"account_id": account_id})
+        task_id = created["id"]
+        initial_deadline = datetime.fromisoformat(created["deadline"])
+        res = send(
+            c,
+            f"/api/v1/scheduler/tasks/{task_id}/adjust-wait",
+            {"value": "3h"},
+        )
+        assert (
+            datetime.fromisoformat(res["deadline"])
+            == initial_deadline + timedelta(hours=3)
+        )
+
+    # Read-only mode (allow_allocate = False) must return 501 unsupported
+    from cryptography.fernet import Fernet
+    from fastapi.testclient import TestClient
+
+    from main import create_app
+
+    key = tmp_path / "ro.key"
+    key.write_bytes(Fernet.generate_key())
+    monkeypatch.setenv("PILOT_KEY_FILE", str(key))
+    monkeypatch.delenv("PILOT_COLAB_ALLOW_ALLOCATE", raising=False)
+    app = create_app("a" * 32, mode="colab", data_dir=tmp_path / "ro", run_worker=False)
+    with TestClient(app, headers={"Authorization": "Bearer " + "a" * 32}) as ro:
+        err = send(
+            ro,
+            "/api/v1/scheduler/tasks/demo/adjust-wait",
+            {"value": "1h"},
+            status=501,
+        )
+        assert err["code"] == "unsupported"

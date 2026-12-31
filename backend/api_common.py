@@ -9,6 +9,7 @@ import runtime as rt
 from analytics import aggregate, resolve_timezone
 from http_security import command_context
 from models import (
+    AdjustWait,
     Deployment,
     Extend,
     Gpu,
@@ -121,7 +122,7 @@ def mount_session_queries(
         return session(id).metrics
 
 
-def mount_mutations(api, *, schedule, control, manage):
+def mount_mutations(api, *, schedule, control, adjust_wait, manage):
     """Mount canonical task scheduling/control and session management routes."""
 
     @api.post("/scheduler/tasks")
@@ -134,6 +135,10 @@ def mount_mutations(api, *, schedule, control, manage):
     def control_task(request: Request, id: str):
         action = request.url.path.split("/")[-1]
         return control(command_context(request), id, action)
+
+    @api.post("/scheduler/tasks/{id}/adjust-wait")
+    def adjust_task_wait_route(request: Request, id: str, data: AdjustWait):
+        return adjust_wait(command_context(request), id, data)
 
     @api.post("/sessions/{id}/claim")
     @api.post("/sessions/{id}/stop")

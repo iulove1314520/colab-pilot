@@ -57,6 +57,9 @@ def router(db):
         control=lambda ctx, id, action: db.mutate(
             ctx, None, lambda s: rt.control(s, id, action)
         ),
+        adjust_wait=lambda ctx, id, data: db.mutate(
+            ctx, data, lambda s: rt.adjust_wait(s, id, data)
+        ),
         manage=lambda ctx, id, action, data=None: db.mutate(
             ctx, data, lambda s: rt.manage(s, id, action, data)
         ),

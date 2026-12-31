@@ -1,4 +1,5 @@
 import * as React from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import {
   getDirtySchemaKeys,
@@ -43,13 +44,24 @@ function isDeploymentStatusActive(deployment: Deployment | null | undefined): bo
 
 function resolveSelectedSession(
   activePilotSessions: Session[],
+  querySessionId: string,
   savedSessionId: string,
-): Session | null {
+): {
+  session: Session | null
+  queryMatched: boolean
+} {
+  if (querySessionId) {
+    const matchedQuery = activePilotSessions.find((s) => s.id === querySessionId)
+    if (matchedQuery) {
+      return { session: matchedQuery, queryMatched: true }
+    }
+    return { session: activePilotSessions[0] ?? null, queryMatched: false }
+  }
   if (savedSessionId) {
     const matched = activePilotSessions.find((s) => s.id === savedSessionId)
-    if (matched) return matched
+    if (matched) return { session: matched, queryMatched: false }
   }
-  return activePilotSessions[0] ?? null
+  return { session: activePilotSessions[0] ?? null, queryMatched: false }
 }
 
 function resolveCurrentDeployment(
@@ -153,6 +165,8 @@ async function executeDeployFlow(params: DeployFlowParams): Promise<void> {
 }
 
 export function useDeployWorkflow() {
+  const [searchParams, setSearchParams] = useSearchParams()
+  const querySessionId = searchParams.get('session_id')?.trim() ?? ''
   const savedSessionId = useDraftStore((s) => s.deploySelectedSessionId)
   const savedTemplateId = useDraftStore((s) => s.deploySelectedTemplateId)
   const savedKind = useDraftStore((s) => s.deploySelectedKind)
@@ -208,12 +222,31 @@ export function useDeployWorkflow() {
     [sessionsPage],
   )
 
-  const selectedSession = React.useMemo(
-    () => resolveSelectedSession(activePilotSessions, savedSessionId),
-    [activePilotSessions, savedSessionId],
+  const sessionResolution = React.useMemo(
+    () => resolveSelectedSession(activePilotSessions, querySessionId, savedSessionId),
+    [activePilotSessions, querySessionId, savedSessionId],
   )
+  const selectedSession = sessionResolution.session
   const selectedSessionId = selectedSession?.id ?? ''
   const isSelectedSessionUnclaimed = selectedSession?.status === 'unclaimed'
+
+  const sessionsLoaded = sessionsPage !== undefined
+  const sessionFallbackNotice = React.useMemo(() => {
+    if (!querySessionId || !sessionsLoaded || sessionResolution.queryMatched) {
+      return null
+    }
+    if (selectedSession) {
+      return `指定实例 ${querySessionId} 当前不可用或已释放，已自动切换至 ${selectedSession.id}。`
+    }
+    return `指定实例 ${querySessionId} 当前不可用或已释放，且暂无其他可用托管实例。`
+  }, [querySessionId, sessionsLoaded, sessionResolution.queryMatched, selectedSession])
+
+  React.useEffect(() => {
+    if (!sessionsLoaded || !querySessionId) return
+    if (selectedSessionId && savedSessionId !== selectedSessionId) {
+      setDeploySelection({ sessionId: selectedSessionId })
+    }
+  }, [sessionsLoaded, querySessionId, selectedSessionId, savedSessionId, setDeploySelection])
 
   const matchingTemplates = React.useMemo(
     () => templates.filter((t) => t.kind === activeSchema?.kind),
@@ -463,6 +496,22 @@ export function useDeployWorkflow() {
     [templates, activeSchema, effectiveKind, setDeploySelection],
   )
 
+  const handleSelectSession = React.useCallback(
+    (sessionId: string) => {
+      setDeploySelection({ sessionId })
+      if (searchParams.has('session_id')) {
+        const nextParams = new URLSearchParams(searchParams)
+        if (sessionId) {
+          nextParams.set('session_id', sessionId)
+        } else {
+          nextParams.delete('session_id')
+        }
+        setSearchParams(nextParams, { replace: true })
+      }
+    },
+    [searchParams, setSearchParams, setDeploySelection],
+  )
+
   const handleResetToSaved = React.useCallback(() => {
     setEditedValues(null)
     setFormErrors({})
@@ -486,6 +535,7 @@ export function useDeployWorkflow() {
     activePilotSessions,
     selectedSessionId,
     selectedSession,
+    sessionFallbackNotice,
     isSelectedSessionUnclaimed,
     matchingTemplates,
     selectedTemplateId,
@@ -502,6 +552,7 @@ export function useDeployWorkflow() {
     isDeploymentActive,
     isMockProvider: health?.provider === 'mock',
     setDeploySelection,
+    handleSelectSession,
     handleSelectKind,
     handleSelectTemplate,
     handleResetToSaved,

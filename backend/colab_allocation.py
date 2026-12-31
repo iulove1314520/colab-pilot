@@ -24,6 +24,7 @@ from models import ErrorCode, Session, Task, Template
 from runtime_common import (
     SILENT_LOGGER,
     add_seconds,
+    adjust_task_wait,
     attempt_id,
     control_task,
     create_task,
@@ -108,6 +109,17 @@ class ColabAllocator:
             return control_task(store, task, action, clear_cancel_intent=True)
 
         return self.db.mutate(ctx, None, change)
+
+    def adjust_wait(self, ctx, id, data):
+        if not self.access.allow_allocate:
+            raise Problem("unsupported", 501)
+        return self.db.mutate(
+            ctx,
+            data,
+            lambda store: adjust_task_wait(
+                store, store.get(Task, id), data.value, timezone=data.timezone
+            ),
+        )
 
     @staticmethod
     def _reserve_session(store, session, at):

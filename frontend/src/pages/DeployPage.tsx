@@ -16,6 +16,7 @@ export function DeployPage() {
     activePilotSessions,
     selectedSessionId,
     selectedSession,
+    sessionFallbackNotice,
     matchingTemplates,
     selectedTemplateId,
     selectedTemplate,
@@ -30,7 +31,7 @@ export function DeployPage() {
     currentDeployment,
     isDeploymentActive,
     isMockProvider,
-    setDeploySelection,
+    handleSelectSession,
     handleSelectKind,
     handleSelectTemplate,
     handleResetToSaved,
@@ -77,6 +78,7 @@ export function DeployPage() {
             activePilotSessions={activePilotSessions}
             selectedSessionId={selectedSessionId}
             selectedSession={selectedSession}
+            sessionFallbackNotice={sessionFallbackNotice}
             matchingTemplates={matchingTemplates}
             selectedTemplateId={selectedTemplateId}
             selectedTemplate={selectedTemplate}
@@ -92,7 +94,7 @@ export function DeployPage() {
             isUpdatingTemplate={updateTemplateMutation.isPending}
             isClaimingSession={claimSessionMutation.isPending}
             isDeploying={deployMutation.isPending}
-            onSelectSession={(sessionId) => setDeploySelection({ sessionId })}
+            onSelectSession={handleSelectSession}
             onSelectTemplate={handleSelectTemplate}
             onResetToSaved={handleResetToSaved}
             onDraftNameChange={setDraftName}
