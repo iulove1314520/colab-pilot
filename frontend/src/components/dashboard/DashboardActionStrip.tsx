@@ -1,8 +1,10 @@
+import * as React from 'react'
 import { ArrowRight, Cpu, Link2, Pause, Play, Rocket, Square } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { useCancelTask, usePauseTask, useResumeTask } from '@/hooks'
 import { TASK_STATE_BADGE } from '@/lib/domainLabels'
 import { formatNumber, getErrorMessage } from '@/lib/utils'
@@ -13,6 +15,7 @@ const ACTIONABLE_TASK_STATES = new Set<TaskState>([
   'requesting',
   'waiting',
   'paused',
+  'reconciling',
 ])
 
 const DEPLOY_DISABLED_TOOLTIP = '需要先有运行中的托管 GPU 实例才能部署应用'
@@ -54,6 +57,8 @@ function DisconnectedHero({ account }: { account: Account | null }) {
 }
 
 function InlineTaskControls({ task }: { task: Task }) {
+  const [cancelConfirmOpen, setCancelConfirmOpen] = React.useState(false)
+
   const pauseMutation = usePauseTask({
     onSuccess: () => toast.info('已暂停调度任务'),
     onError: (err) => toast.error(getErrorMessage(err) ?? '暂停调度任务失败'),
@@ -65,49 +70,65 @@ function InlineTaskControls({ task }: { task: Task }) {
   })
 
   const cancelMutation = useCancelTask({
-    onSuccess: () => toast.info('已取消调度任务'),
+    onSuccess: () => {
+      setCancelConfirmOpen(false)
+      toast.info('已取消调度任务')
+    },
     onError: (err) => toast.error(getErrorMessage(err) ?? '取消调度任务失败'),
   })
 
   const isBusy =
     pauseMutation.isPending || resumeMutation.isPending || cancelMutation.isPending
+  const isReconciling = task.status === 'reconciling'
 
   return (
-    <div className="flex items-center gap-1.5">
-      {task.status === 'paused' ? (
+    <>
+      <div className="flex items-center gap-1.5">
+        {task.status === 'paused' ? (
+          <Button
+            variant="outline"
+            size="sm"
+            loading={resumeMutation.isPending}
+            disabled={isBusy}
+            onClick={() => resumeMutation.mutate(task.id)}
+          >
+            <Play className="h-3 w-3" aria-hidden="true" />
+            恢复
+          </Button>
+        ) : (
+          <Button
+            variant="outline"
+            size="sm"
+            loading={pauseMutation.isPending}
+            disabled={isBusy || isReconciling}
+            onClick={() => pauseMutation.mutate(task.id)}
+          >
+            <Pause className="h-3 w-3" aria-hidden="true" />
+            暂停
+          </Button>
+        )}
         <Button
           variant="outline"
           size="sm"
-          loading={resumeMutation.isPending}
-          disabled={isBusy}
-          onClick={() => resumeMutation.mutate(task.id)}
+          disabled={isBusy || isReconciling}
+          onClick={() => setCancelConfirmOpen(true)}
         >
-          <Play className="h-3 w-3" aria-hidden="true" />
-          恢复
+          <Square className="h-3 w-3" aria-hidden="true" />
+          取消
         </Button>
-      ) : (
-        <Button
-          variant="outline"
-          size="sm"
-          loading={pauseMutation.isPending}
-          disabled={isBusy}
-          onClick={() => pauseMutation.mutate(task.id)}
-        >
-          <Pause className="h-3 w-3" aria-hidden="true" />
-          暂停
-        </Button>
-      )}
-      <Button
-        variant="outline"
-        size="sm"
+      </div>
+
+      <ConfirmDialog
+        open={cancelConfirmOpen}
+        onOpenChange={setCancelConfirmOpen}
+        title="取消当前 GPU 调度任务"
+        description="取消后将停止后续重试；若此时有在途请求，任务可能短时进入状态对账中。"
+        confirmLabel="确认取消"
+        destructive
         loading={cancelMutation.isPending}
-        disabled={isBusy}
-        onClick={() => cancelMutation.mutate(task.id)}
-      >
-        <Square className="h-3 w-3" aria-hidden="true" />
-        取消
-      </Button>
-    </div>
+        onConfirm={() => cancelMutation.mutate(task.id)}
+      />
+    </>
   )
 }
 
@@ -177,7 +198,11 @@ export function DashboardActionStrip({
         <Badge
           tone={taskBadge.tone}
           dot
-          pulse={task?.status === 'requesting' || task?.status === 'waiting'}
+          pulse={
+            task?.status === 'requesting' ||
+            task?.status === 'waiting' ||
+            task?.status === 'reconciling'
+          }
         >
           {taskBadge.label}
         </Badge>

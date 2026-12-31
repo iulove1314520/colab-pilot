@@ -5,10 +5,12 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from '@/api/endpoints'
+import { SchemaForm } from '@/components/deploy/SchemaForm'
 import { NumberInput, type NumberInputProps } from '@/components/ui/NumberInput'
 import { SchedulerPage } from '@/pages/SchedulerPage'
 import { SettingsPage } from '@/pages/SettingsPage'
 import { DEFAULT_SCHEDULER_DRAFT, useDraftStore } from '@/stores/draftStore'
+import type { JsonSchemaObject, ScalarParamValue } from '@/types/api'
 import { installApiFetchMock, type ApiFetchMockHandle } from './fixtures/apiFetchMock'
 
 function ControlledNumberInput({
@@ -337,5 +339,151 @@ describe('SettingsPage and SchedulerPage NumberInput integration', () => {
     expect(dailyMultInput).toHaveValue(9)
     await user.keyboard('{Enter}')
     expect(dailyMultInput).toHaveValue(5)
+  })
+
+  it('uses NumberInput for max_cu_per_hour and maps cleared or zero values back to null in both scheduler panels', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(api, 'getTasks').mockResolvedValue({ items: [], total: 0 })
+    renderWithProviders(<SchedulerPage />, ['/scheduler'])
+
+    // Immediate panel max_cu_per_hour
+    const immediateRateInput = await screen.findByLabelText('最高费率 (CU/h)')
+    expect(immediateRateInput).toHaveValue(null)
+    await user.type(immediateRateInput, '3.5')
+    expect(useDraftStore.getState().schedulerDraft.policy.max_cu_per_hour).toBe(3.5)
+
+    // Clearing stores null rather than 0
+    await user.clear(immediateRateInput)
+    await user.tab()
+    expect(immediateRateInput).toHaveValue(null)
+    expect(useDraftStore.getState().schedulerDraft.policy.max_cu_per_hour).toBeNull()
+
+    // Negative values clamp to 0 on blur and map to null
+    await user.type(immediateRateInput, '-2')
+    await user.tab()
+    expect(immediateRateInput).toHaveValue(null)
+    expect(useDraftStore.getState().schedulerDraft.policy.max_cu_per_hour).toBeNull()
+
+    // Daily Auto-Schedule panel custom policy max_cu_per_hour
+    await user.click(screen.getByRole('tab', { name: '每日自动定时' }))
+    const overrideCheckbox = await screen.findByLabelText(/使用当前 GPU 顺位与策略覆盖默认设置/)
+    await user.click(overrideCheckbox)
+
+    const dailyRateInput = screen.getByLabelText('最高费率 (CU/h)')
+    expect(dailyRateInput).toHaveValue(null)
+    await user.type(dailyRateInput, '2.5')
+    expect(dailyRateInput).toHaveValue(2.5)
+    await user.clear(dailyRateInput)
+    await user.tab()
+    expect(dailyRateInput).toHaveValue(null)
+
+    // Saving daily schedule sends max_cu_per_hour: null (not 0)
+    await user.click(screen.getByRole('button', { name: /保存每日定时调度/ }))
+    await waitFor(() => {
+      const putReqs = fetchHandle.requests.filter(
+        (r) => r.method === 'PUT' && r.path === '/scheduler/schedule',
+      )
+      expect(putReqs).toHaveLength(1)
+      expect(
+        (putReqs[0].body as { policy?: { max_cu_per_hour?: unknown } }).policy?.max_cu_per_hour,
+      ).toBeNull()
+    })
+  })
+})
+
+describe('SchemaForm NumberInput, helper text, and regex placeholder hygiene', () => {
+  const sampleSchema: JsonSchemaObject = {
+    type: 'object',
+    required: ['model_file'],
+    properties: {
+      precision: {
+        type: 'string',
+        title: '精度模式',
+        enum: ['auto', 'fp16'],
+        default: 'auto',
+        description: '选择推理精度以平衡速度与显存占用',
+      },
+      context_size: {
+        type: 'integer',
+        title: '上下文长度',
+        minimum: 512,
+        maximum: 131072,
+        default: 4096,
+        description: '单次对话支持的最大 Token 数',
+      },
+      batch_size: {
+        type: 'integer',
+        title: '批大小',
+        minimum: 4,
+        maximum: 64,
+        description: '未指定默认值时应回退到最小值',
+      },
+      model_file: {
+        type: 'string',
+        title: '模型文件名',
+        pattern: '^[A-Za-z0-9_][A-Za-z0-9._-]*\\.gguf$',
+        description: '仅支持 GGUF 格式的权重文件名',
+      },
+    },
+  }
+
+  function ControlledSchemaForm({
+    initialValues = { precision: 'auto', context_size: 4096, model_file: '' },
+  }: {
+    initialValues?: Record<string, ScalarParamValue>
+  }) {
+    const [values, setValues] = React.useState<Record<string, ScalarParamValue>>(initialValues)
+    return (
+      <div>
+        <SchemaForm schema={sampleSchema} values={values} onChange={setValues} />
+        <output data-testid="schema-values">{JSON.stringify(values)}</output>
+      </div>
+    )
+  }
+
+  it('renders prop.description for enum, numeric, and string fields and omits raw regex placeholders', () => {
+    render(<ControlledSchemaForm />)
+
+    expect(screen.getByText('选择推理精度以平衡速度与显存占用')).toBeInTheDocument()
+    expect(screen.getByText('单次对话支持的最大 Token 数')).toBeInTheDocument()
+    expect(screen.getByText('仅支持 GGUF 格式的权重文件名')).toBeInTheDocument()
+
+    const modelInput = screen.getByLabelText(/模型文件名/)
+    expect(modelInput).not.toHaveAttribute('placeholder')
+  })
+
+  it('clamps numeric values on blur and falls back cleanly when prop.default is omitted', async () => {
+    const user = userEvent.setup()
+    render(<ControlledSchemaForm />)
+
+    const contextInput = screen.getByLabelText('上下文长度')
+    expect(contextInput).toHaveValue(4096)
+
+    // Below minimum clamps to 512 on blur
+    await user.clear(contextInput)
+    await user.type(contextInput, '100')
+    expect(contextInput).toHaveValue(100)
+    await user.tab()
+    expect(contextInput).toHaveValue(512)
+
+    // Clearing restores default fallback 4096 on blur
+    await user.clear(contextInput)
+    await user.tab()
+    expect(contextInput).toHaveValue(4096)
+
+    // Field without prop.default falls back to prop.minimum (4)
+    const batchInput = screen.getByLabelText('批大小')
+    expect(batchInput).toHaveValue(4)
+    await user.clear(batchInput)
+    await user.type(batchInput, '128')
+    await user.tab()
+    expect(batchInput).toHaveValue(64)
+
+    const output = JSON.parse(screen.getByTestId('schema-values').textContent ?? '{}') as Record<
+      string,
+      ScalarParamValue
+    >
+    expect(output.context_size).toBe(4096)
+    expect(output.batch_size).toBe(64)
   })
 })

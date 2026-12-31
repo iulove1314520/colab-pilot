@@ -103,12 +103,18 @@ export function NumberInput({
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const raw = e.target.value
-    setEditingDraft(raw)
+    const isFocused = editingDraft !== null || document.activeElement === e.currentTarget
+
+    if (isFocused) {
+      setEditingDraft(raw)
+    }
 
     const trimmed = raw.trim()
     if (trimmed === '') {
       if (zeroAsEmpty && value !== 0) {
         onValueChange(0)
+      } else if (!isFocused) {
+        commitDraft(raw)
       }
       return
     }
@@ -119,6 +125,8 @@ export function NumberInput({
       if (next !== value) {
         onValueChange(next)
       }
+    } else if (!isFocused) {
+      commitDraft(raw)
     }
   }
 

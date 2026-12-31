@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { toast } from 'sonner'
@@ -296,6 +296,108 @@ describe('TemplatesPage mutation error toasts and per-template pending states', 
     await waitFor(() => {
       expect(toastErrorSpy).toHaveBeenCalledWith('Export backend 502')
       expect(exportBtnA).not.toBeDisabled()
+    })
+  })
+
+  it('preserves existing plugin metadata on edit and sends plugin: null for newly created templates', async () => {
+    const user = userEvent.setup()
+    const pluginSpec = {
+      source: 'https://github.com/example/custom-plugin',
+      revision: 'v1.2.3',
+      permissions: ['network'],
+      needs: ['hf_token'],
+      trusted: false as const,
+    }
+    const templatesWithPlugin: Template[] = [
+      makeTemplate({
+        id: 'tpl_plugin',
+        name: '插件模板',
+        kind: 'clean',
+        plugin: pluginSpec,
+      }),
+    ]
+    vi.spyOn(api, 'getTemplates').mockResolvedValue({
+      items: templatesWithPlugin,
+      total: templatesWithPlugin.length,
+    })
+    const updateSpy = vi
+      .spyOn(api, 'updateTemplate')
+      .mockResolvedValueOnce(templatesWithPlugin[0])
+    const createSpy = vi
+      .spyOn(api, 'createTemplate')
+      .mockResolvedValueOnce(makeTemplate({ id: 'tpl_new', name: '全新模板', plugin: null }))
+
+    renderWithProviders(<TemplatesPage />, ['/templates'])
+
+    await screen.findByText('插件模板')
+    const card = getCardByTitle('插件模板')
+    await user.click(within(card).getByRole('button', { name: '编辑' }))
+
+    const editDialog = await screen.findByRole('dialog')
+    await user.click(within(editDialog).getByRole('button', { name: '保存' }))
+
+    await waitFor(() => {
+      expect(updateSpy).toHaveBeenCalledWith(
+        'tpl_plugin',
+        expect.objectContaining({
+          name: '插件模板',
+          kind: 'clean',
+          plugin: pluginSpec,
+        }),
+      )
+    })
+
+    // Creating a brand-new template still submits plugin: null
+    await user.click(screen.getByRole('button', { name: '新建模板' }))
+    const createDialog = await screen.findByRole('dialog')
+    await user.type(within(createDialog).getByLabelText('模板名称'), '全新模板')
+    await user.click(within(createDialog).getByRole('button', { name: '保存' }))
+
+    await waitFor(() => {
+      expect(createSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: '全新模板',
+          kind: 'clean',
+          plugin: null,
+        }),
+      )
+    })
+  })
+
+  it('disables the JSON import button while importTemplate is pending and ignores concurrent uploads', async () => {
+    const deferred = createDeferred<Template>()
+    const importSpy = vi.spyOn(api, 'importTemplate').mockReturnValueOnce(deferred.promise)
+
+    const { container } = renderWithProviders(<TemplatesPage />, ['/templates'])
+    await screen.findByText('模板 Alpha')
+
+    const importBtn = screen.getByRole('button', { name: '导入 JSON' })
+    const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement
+    expect(fileInput).not.toBeNull()
+
+    const validJson = JSON.stringify({ name: '导入模板', kind: 'clean', parameters: {} })
+    const firstFile = new File([validJson], 'template.json', { type: 'application/json' })
+    Object.defineProperty(firstFile, 'text', { value: async () => validJson })
+
+    fireEvent.change(fileInput, { target: { files: [firstFile] } })
+
+    await waitFor(() => {
+      expect(importSpy).toHaveBeenCalledTimes(1)
+      expect(importBtn).toBeDisabled()
+      expect(fileInput).toBeDisabled()
+    })
+
+    // Second change while pending must be ignored
+    const secondFile = new File([validJson], 'template-2.json', { type: 'application/json' })
+    Object.defineProperty(secondFile, 'text', { value: async () => validJson })
+    fireEvent.change(fileInput, { target: { files: [secondFile] } })
+    expect(importSpy).toHaveBeenCalledTimes(1)
+
+    deferred.resolve(makeTemplate({ id: 'tpl_imported', name: '导入模板' }))
+
+    await waitFor(() => {
+      expect(importBtn).not.toBeDisabled()
+      expect(fileInput).not.toBeDisabled()
     })
   })
 })

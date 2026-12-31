@@ -37,7 +37,13 @@ import {
 import { KIND_LABELS } from '@/lib/domainLabels'
 import { downloadFile, formatDateTime } from '@/lib/utils'
 import { sanitizeNonSensitiveParams, useDraftStore } from '@/stores/draftStore'
-import type { Kind, ScalarParamValue, Template, TemplateInput } from '@/types/api'
+import type {
+  Kind,
+  PluginSpec,
+  ScalarParamValue,
+  Template,
+  TemplateInput,
+} from '@/types/api'
 
 interface EditorState {
   id?: string
@@ -45,6 +51,7 @@ interface EditorState {
   kind: Kind
   params: Record<string, ScalarParamValue>
   rawJson: string
+  plugin: PluginSpec | null
 }
 
 const EMPTY_EDITOR: EditorState = {
@@ -52,6 +59,7 @@ const EMPTY_EDITOR: EditorState = {
   kind: 'clean',
   params: {},
   rawJson: '{}',
+  plugin: null,
 }
 
 export function TemplatesPage() {
@@ -126,6 +134,10 @@ export function TemplatesPage() {
   }
 
   const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (importMutation.isPending) {
+      e.target.value = ''
+      return
+    }
     const file = e.target.files?.[0]
     if (!file) return
     try {
@@ -174,12 +186,15 @@ export function TemplatesPage() {
             ref={fileInputRef}
             type="file"
             accept="application/json"
+            disabled={importMutation.isPending}
             className="hidden"
             onChange={(e) => void handleImportFile(e)}
           />
           <Button
             variant="secondary"
             size="sm"
+            loading={importMutation.isPending}
+            disabled={importMutation.isPending}
             onClick={() => fileInputRef.current?.click()}
           >
             <Upload className="h-3.5 w-3.5" />
@@ -280,6 +295,7 @@ export function TemplatesPage() {
                             ? getSchemaDefaults(s.parameters_schema, tpl.parameters)
                             : tpl.parameters,
                           rawJson: JSON.stringify(tpl.parameters, null, 2),
+                          plugin: tpl.plugin ?? null,
                         })
                         setFormErrors({})
                         setEditorOpen(true)
@@ -356,7 +372,7 @@ export function TemplatesPage() {
                     name: editor.name.trim(),
                     kind: editor.kind,
                     parameters: cleanParams,
-                    plugin: null,
+                    plugin: editor.plugin,
                   },
                 })
                 return
@@ -372,7 +388,7 @@ export function TemplatesPage() {
                     name: editor.name.trim(),
                     kind: editor.kind,
                     parameters: sanitizeNonSensitiveParams(parsed),
-                    plugin: null,
+                    plugin: editor.plugin,
                   },
                 })
               } catch {
