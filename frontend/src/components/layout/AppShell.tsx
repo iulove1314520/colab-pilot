@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { Outlet, useLocation } from 'react-router-dom'
 import { realtimeClient } from '@/api/wsClient'
 import { ErrorBoundary } from '@/components/ui/ErrorBoundary'
+import { useAuthStore } from '@/stores/authStore'
 import { useUiStore } from '@/stores/uiStore'
 import { ConnectionBanner } from './ConnectionBanner'
 import { MobileBottomNav, MobileDrawer } from './MobileNav'
@@ -16,7 +17,13 @@ export function AppShell() {
   React.useEffect(() => {
     realtimeClient.connect(queryClient)
 
+    const isSessionExpired = () => {
+      const { authStatus, authenticated, operatorToken } = useAuthStore.getState()
+      return authStatus === 'session_expired' && !authenticated && !operatorToken
+    }
+
     const handleOnline = () => {
+      if (isSessionExpired()) return
       if (useUiStore.getState().wsState !== 'connected') {
         realtimeClient.reconnectNow()
       }
@@ -24,6 +31,7 @@ export function AppShell() {
 
     const handleVisibilityChange = () => {
       if (document.visibilityState !== 'visible') return
+      if (isSessionExpired()) return
       if (useUiStore.getState().wsState !== 'connected') {
         realtimeClient.reconnectNow()
       } else {

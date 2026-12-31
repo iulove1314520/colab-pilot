@@ -281,10 +281,11 @@ describe('Colab Pilot Frontend (Contract v0.2.0)', () => {
   it('enforces full-screen LoginGate without leaking sidebar or dashboard when unauthenticated', async () => {
     const user = userEvent.setup()
     useAuthStore.setState({
+      authStatus: 'checking',
+      outageError: null,
       operatorToken: '',
       authenticated: false,
       authMethod: 'none',
-      sessionChecked: false,
       passkeyRegistered: false,
       passkeySupported: true,
       lastAuthError: null,

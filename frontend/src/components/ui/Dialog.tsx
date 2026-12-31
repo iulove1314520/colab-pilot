@@ -10,16 +10,21 @@ export function DialogContent({
   children,
   title,
   description,
+  dismissible = true,
 }: {
   className?: string
   children: React.ReactNode
   title: string
   description?: string
+  dismissible?: boolean
 }) {
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/65" />
       <DialogPrimitive.Content
+        onEscapeKeyDown={dismissible ? undefined : (e) => e.preventDefault()}
+        onPointerDownOutside={dismissible ? undefined : (e) => e.preventDefault()}
+        onInteractOutside={dismissible ? undefined : (e) => e.preventDefault()}
         className={cn(
           'fixed left-1/2 top-1/2 z-50 w-[calc(100vw-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 rounded-lg border border-border-default bg-bg-surface p-5 shadow-lg focus:outline-none max-h-[88dvh] overflow-y-auto',
           className,
@@ -36,12 +41,14 @@ export function DialogContent({
               </DialogPrimitive.Description>
             ) : null}
           </div>
-          <DialogPrimitive.Close
-            aria-label="关闭弹窗"
-            className="rounded-md p-1 text-text-tertiary hover:bg-bg-subtle hover:text-text-primary"
-          >
-            <X className="h-4 w-4" />
-          </DialogPrimitive.Close>
+          {dismissible ? (
+            <DialogPrimitive.Close
+              aria-label="关闭弹窗"
+              className="rounded-md p-1 text-text-tertiary hover:bg-bg-subtle hover:text-text-primary"
+            >
+              <X className="h-4 w-4" />
+            </DialogPrimitive.Close>
+          ) : null}
         </div>
         <div className="mt-4">{children}</div>
       </DialogPrimitive.Content>
