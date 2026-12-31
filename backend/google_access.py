@@ -355,6 +355,7 @@ def router(access):
             api,
             schedule=access.runtime.schedule,
             control=access.runtime.control,
+            adjust_wait=access.runtime.adjust_wait,
             manage=access.runtime.manage,
         )
 

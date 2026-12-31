@@ -286,6 +286,7 @@ def test_shared_routes_defined_canonically_in_api_common():
         ("POST", "/scheduler/tasks/{id}/pause"),
         ("POST", "/scheduler/tasks/{id}/resume"),
         ("POST", "/scheduler/tasks/{id}/cancel"),
+        ("POST", "/scheduler/tasks/{id}/adjust-wait"),
         ("POST", "/sessions/{id}/claim"),
         ("POST", "/sessions/{id}/stop"),
         ("POST", "/sessions/{id}/extend"),

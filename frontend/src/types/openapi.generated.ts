@@ -532,6 +532,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/scheduler/tasks/{id}/adjust-wait": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["post_scheduler_tasks_by_id_adjust_wait"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sessions/{id}/claim": {
         parameters: {
             query?: never;
@@ -1568,6 +1584,16 @@ export interface components {
             session_id: string;
             /** Template Id */
             template_id: string;
+        };
+        /** AdjustWait */
+        AdjustWait: {
+            /** Value */
+            value: string;
+            /**
+             * Timezone
+             * @default null
+             */
+            timezone: string | null;
         };
         /** Extend */
         Extend: {
@@ -4360,6 +4386,92 @@ export interface operations {
                      *       },
                      *       "template_id": null,
                      *       "status": "cancelled",
+                     *       "created_at": "2026-01-01T00:00:00Z",
+                     *       "deadline": "2026-01-01T02:00:00Z",
+                     *       "next_attempt_at": null,
+                     *       "attempts": 0,
+                     *       "current_gpu": null,
+                     *       "session_id": null,
+                     *       "error": null,
+                     *       "finished_at": null
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Task"];
+                };
+            };
+            400: components["responses"]["400"];
+            401: components["responses"]["401"];
+            403: components["responses"]["403"];
+            404: components["responses"]["404"];
+            409: components["responses"]["409"];
+            422: components["responses"]["422"];
+            429: components["responses"]["429"];
+            500: components["responses"]["500"];
+            501: components["responses"]["501"];
+            503: components["responses"]["503"];
+        };
+    };
+    post_scheduler_tasks_by_id_adjust_wait: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "value": "1h",
+                 *       "timezone": null
+                 *     }
+                 */
+                "application/json": components["schemas"]["AdjustWait"];
+            };
+        };
+        responses: {
+            /** @description Snapshot after acceptance */
+            200: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "demo",
+                     *       "account_id": "demo",
+                     *       "policy": {
+                     *         "priority": [
+                     *           {
+                     *             "gpu": "G4",
+                     *             "min_vram_mib": 0
+                     *           },
+                     *           {
+                     *             "gpu": "H100",
+                     *             "min_vram_mib": 0
+                     *           },
+                     *           {
+                     *             "gpu": "A100",
+                     *             "min_vram_mib": 80000
+                     *           }
+                     *         ],
+                     *         "min_vram_mib": 0,
+                     *         "max_cu_per_hour": null,
+                     *         "max_wait_seconds": 7200,
+                     *         "retry": {
+                     *           "initial_seconds": 60,
+                     *           "cap_seconds": 180,
+                     *           "multiplier": 2,
+                     *           "jitter_fraction": 0.2
+                     *         }
+                     *       },
+                     *       "template_id": null,
+                     *       "status": "queued",
                      *       "created_at": "2026-01-01T00:00:00Z",
                      *       "deadline": "2026-01-01T02:00:00Z",
                      *       "next_attempt_at": null,

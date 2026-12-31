@@ -2,6 +2,7 @@ import * as React from 'react'
 import { toast } from 'sonner'
 import {
   useAccounts,
+  useAdjustTaskWait,
   useAnalytics,
   useCancelTask,
   useCreateTask,
@@ -13,6 +14,7 @@ import {
   useTemplates,
 } from '@/hooks'
 import { formatApiError, formatErrorCode } from '@/lib/domainLabels'
+import { formatDateTime } from '@/lib/utils'
 import { useDraftStore } from '@/stores/draftStore'
 import type { Bucket, Gpu, Hardware, Page, Preflight, Task, TaskState } from '@/types/api'
 
@@ -38,6 +40,7 @@ export function useSchedulerWorkflow(activeTab: 'immediate' | 'daily' = 'immedia
   const recordLastSubmitted = useDraftStore((s) => s.recordLastSubmittedScheduler)
 
   const [preflightResult, setPreflightResult] = React.useState<Preflight | null>(null)
+  const [adjustWaitError, setAdjustWaitError] = React.useState<string | null>(null)
 
   const { data: accountsPage } = useAccounts()
 
@@ -161,6 +164,21 @@ export function useSchedulerWorkflow(activeTab: 'immediate' | 'daily' = 'immedia
     onError: (err) => toast.error(formatApiError(err, '取消调度任务失败')),
   })
 
+  const adjustWaitMutation = useAdjustTaskWait({
+    onMutate: () => {
+      setAdjustWaitError(null)
+    },
+    onSuccess: (updated) => {
+      setAdjustWaitError(null)
+      toast.success(`排队截止时间已更新至 ${formatDateTime(updated.deadline)}`)
+    },
+    onError: (err) => {
+      const msg = formatApiError(err, '调整排队截止时间失败')
+      setAdjustWaitError(msg)
+      toast.error(msg)
+    },
+  })
+
   const handleModeChange = React.useCallback(
     (mode: 'single' | 'priority') => {
       if (mode === 'single') {
@@ -277,5 +295,8 @@ export function useSchedulerWorkflow(activeTab: 'immediate' | 'daily' = 'immedia
     pauseMutation,
     resumeMutation,
     cancelMutation,
+    adjustWaitMutation,
+    adjustWaitError,
+    clearAdjustWaitError: () => setAdjustWaitError(null),
   }
 }

@@ -225,6 +225,8 @@ def _request_body(body):
         request["account_id"] = "mock"
     elif body == m.AutoScheduleInput:
         request.update(enabled=True, timezone="Asia/Taipei", **_AUTOSCHEDULE_BASE)
+    elif body == m.AdjustWait:
+        request.update(value="1h", timezone=None)
     return {"required": True, "content": media(s, request)}, request
 
 
@@ -316,7 +318,7 @@ for path, out, body in [
 ]:
     route("post", path, out, body)
 for path, out, actions in [
-    ("scheduler/tasks", m.Task, "pause resume cancel"),
+    ("scheduler/tasks", m.Task, "pause resume cancel adjust-wait"),
     ("sessions", m.Session, "claim extend stop"),
     ("templates", m.Template, "copy default"),
 ]:
@@ -325,7 +327,7 @@ for path, out, actions in [
             "post",
             path + "/{id}/" + action,
             out,
-            m.Extend if action == "extend" else None,
+            {"extend": m.Extend, "adjust-wait": m.AdjustWait}.get(action),
         )
 route("get", "templates/{id}/plan", m.DeploymentPlan)
 route("post", "deployments/{id}/cancel", m.Deployment)

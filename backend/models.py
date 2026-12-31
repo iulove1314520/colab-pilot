@@ -263,6 +263,11 @@ class Extend(Model):
     minutes: PositiveInt
 
 
+class AdjustWait(Model):
+    value: Annotated[str, Field(min_length=1, max_length=32)]
+    timezone: Annotated[str | None, Field(min_length=1, max_length=64)] = None
+
+
 class Plugin(Model):
     source: HttpUrl
     revision: Id

@@ -2,6 +2,7 @@ import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/r
 import { generateIdempotencyKey } from '@/api/client'
 import { api, queryKeys } from '@/api/endpoints'
 import type {
+  AdjustWaitRequest,
   AutoSchedule,
   AutoScheduleInput,
   Page,
@@ -204,6 +205,29 @@ export function useCancelTask(options?: MutationOverrides<Task, string>) {
     onSuccess: (...args) => {
       void invalidateTaskState(queryClient)
       onSuccess?.(...args)
+    },
+  })
+}
+
+export function useAdjustTaskWait(
+  options?: MutationOverrides<Task, { id: string; body: AdjustWaitRequest }>,
+) {
+  const queryClient = useQueryClient()
+  const { onSuccess, ...rest } = options ?? {}
+  return useMutation({
+    ...rest,
+    mutationFn: ({ id, body }: { id: string; body: AdjustWaitRequest }) =>
+      api.adjustTaskWait(id, body, generateIdempotencyKey()),
+    onSuccess: (updated, ...restArgs) => {
+      queryClient.setQueryData<Page<Task>>(queryKeys.tasks, (prev) => {
+        if (!prev) return prev
+        return {
+          ...prev,
+          items: prev.items.map((item) => (item.id === updated.id ? updated : item)),
+        }
+      })
+      void invalidateTaskState(queryClient)
+      onSuccess?.(updated, ...restArgs)
     },
   })
 }

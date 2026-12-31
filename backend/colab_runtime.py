@@ -111,6 +111,9 @@ class ColabRuntime:
     def control(self, ctx, id, action):
         return self._allocator.control(ctx, id, action)
 
+    def adjust_wait(self, ctx, id, data):
+        return self._allocator.adjust_wait(ctx, id, data)
+
     def release_owned(self, session_id, *, only_if_expired=False):
         return self._lease.release_owned(session_id, only_if_expired=only_if_expired)
 

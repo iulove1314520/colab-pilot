@@ -2,6 +2,7 @@ import * as React from 'react'
 import { CheckCircle2, Clock, Gauge, Lock, Power } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
+import { SessionExtendControl } from '@/components/sessions/SessionExtendControl'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
@@ -10,6 +11,7 @@ import { PercentTelemetryBar, VramTelemetryBar } from '@/components/ui/Telemetry
 import { EmptyState, InlineErrorBanner } from '@/components/ui/StateViews'
 import { useClaimSession, useExtendSession, useStopSession } from '@/hooks'
 import {
+  formatApiError,
   getMetricsSourceBadge,
   SESSION_OWNERSHIP_LABEL,
   SESSION_STATE_BADGE,
@@ -173,7 +175,7 @@ function ActiveSessionBody({
   isClaiming: boolean
   isExtending: boolean
   onClaim: () => void
-  onExtend: () => void
+  onExtend: (minutes: number) => void
   onRequestStop: () => void
 }) {
   const isPilotOwned = session.ownership === 'pilot'
@@ -221,21 +223,15 @@ function ActiveSessionBody({
       />
 
       {canMutate ? (
-        <div className="flex items-center gap-2 border-t border-border-subtle pt-3">
-          <Button
-            variant="secondary"
-            size="sm"
-            className="flex-1"
-            loading={isExtending}
-            onClick={onExtend}
-          >
-            <Clock className="h-3.5 w-3.5" aria-hidden="true" />
-            延长 60m
-          </Button>
+        <div className="space-y-2 border-t border-border-subtle pt-3">
+          <SessionExtendControl
+            isPending={isExtending}
+            onExtend={onExtend}
+          />
           <Button
             variant="danger"
             size="sm"
-            className="flex-1"
+            className="w-full"
             onClick={onRequestStop}
           >
             <Power className="h-3.5 w-3.5" aria-hidden="true" />
@@ -326,8 +322,11 @@ export function CurrentGpuStatusPanel({
   })
 
   const extendMutation = useExtendSession({
-    onSuccess: (_, vars) => toast.success(`已延长运行时间 +${vars.minutes} 分钟`),
-    onError: (err) => toast.error(getErrorMessage(err) ?? '延长时间失败'),
+    onSuccess: (updated, vars) => {
+      const suffix = updated.stop_at ? `（新自动停止：${formatDateTime(updated.stop_at)}）` : ''
+      toast.success(`已延长运行时间 +${vars.minutes} 分钟${suffix}`)
+    },
+    onError: (err) => toast.error(formatApiError(err, '延长时间失败')),
   })
 
   const stopMutation = useStopSession({
@@ -360,8 +359,8 @@ export function CurrentGpuStatusPanel({
               isClaiming={claimMutation.isPending}
               isExtending={extendMutation.isPending}
               onClaim={() => claimMutation.mutate(primarySession.id)}
-              onExtend={() =>
-                extendMutation.mutate({ id: primarySession.id, minutes: 60 })
+              onExtend={(minutes) =>
+                extendMutation.mutate({ id: primarySession.id, minutes })
               }
               onRequestStop={() => setStopTarget(primarySession)}
             />

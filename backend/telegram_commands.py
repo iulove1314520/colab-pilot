@@ -1,8 +1,6 @@
 """Telegram command and callback execution flows (wait, mock, readonly, and live Colab)."""
 
 import html
-from datetime import timedelta
-from math import ceil
 from typing import NamedTuple
 
 from aiogram.types import ForceReply
@@ -13,6 +11,7 @@ import deployments
 import runtime as rt
 import storage
 from models import Extend, Log, Schedule, Session, Task, Template
+from runtime_common import adjust_task_wait
 from storage import CommandContext, Problem
 from telegram_daily import format_daily_summary, handle_daily, handle_readonly_daily
 from telegram_views import (
@@ -59,17 +58,16 @@ def adjust_wait(store, action, arg, target, *, at=None):
             f"请回复本条消息，输入 08:00 设置截止时刻，或 3h、30m 延长排队（{tz_label}）。\n任务 #{task.id[:12]}",
             ForceReply(force_reply=True, input_field_placeholder="08:00 / 3h / 30m"),
         )
+    raw_value = {"wait1": "1h", "wait3": "3h"}.get(action, arg)
     try:
-        seconds, end = wait_value(
-            {"wait1": "1h", "wait3": "3h"}.get(action, arg), current_time
-        )
-        deadline = end or task.deadline + timedelta(seconds=seconds)
-    except (ValueError, OverflowError):
-        return wait_hint(), None
-    task.deadline = deadline
-    task.policy.max_wait_seconds = ceil((deadline - task.created_at).total_seconds())
-    store.transition(task, "task.updated", True)
-    return WaitUpdated(f"✅ 排队截止时间已改为 {deadline_text(task)}（{tz_label}）")
+        updated = adjust_task_wait(store, task, raw_value, at=current_time)
+    except Problem as exc:
+        if exc.code == "invalid_request":
+            return wait_hint(), None
+        if exc.code == "timeout":
+            return "当前没有可调整的排队任务，或这张卡片已失效。", None
+        return "任务正在申请或核对中，请稍后再试。", None
+    return WaitUpdated(f"✅ 排队截止时间已改为 {deadline_text(updated)}（{tz_label}）")
 
 
 def _mock_query_command(store, action, task, session, current_time):

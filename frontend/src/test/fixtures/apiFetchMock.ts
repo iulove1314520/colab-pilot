@@ -71,6 +71,45 @@ const DEFAULT_POLICY: Policy = {
   },
 }
 
+function handleMockAdjustWait(
+  method: string,
+  path: string,
+  body: unknown,
+  tasks: Task[],
+): { response: Response; nextTasks: Task[] } | null {
+  const match = method === 'POST' ? path.match(/^\/scheduler\/tasks\/([^/]+)\/adjust-wait$/) : null
+  if (!match) return null
+  const target = tasks.find((t) => t.id === match[1])
+  if (!target) {
+    return {
+      response: jsonResponse({ code: 'not_found', message: 'not_found', request_id: 'req_mock' }, 404),
+      nextTasks: tasks,
+    }
+  }
+  const payload = body as { value?: string } | undefined
+  const raw = (payload?.value ?? '').trim().toLowerCase()
+  const dur = /^([1-9]\d*)(h|m)$/.exec(raw)
+  const deltaMs = dur
+    ? Number(dur[1]) * (dur[2] === 'h' ? 3600_000 : 60_000)
+    : 3600_000
+  const nextDeadline = new Date(new Date(target.deadline).getTime() + deltaMs)
+  const updated: Task = {
+    ...target,
+    deadline: nextDeadline.toISOString(),
+    policy: {
+      ...target.policy,
+      max_wait_seconds: Math.max(
+        1,
+        Math.ceil((nextDeadline.getTime() - new Date(target.created_at).getTime()) / 1000),
+      ),
+    },
+  }
+  return {
+    response: jsonResponse(updated),
+    nextTasks: tasks.map((t) => (t.id === target.id ? updated : t)),
+  }
+}
+
 function buildWeekdayHourBuckets(): Bucket[] {
   const items: Bucket[] = []
   for (let iso = 1; iso <= 7; iso++) {
@@ -684,6 +723,12 @@ export function installApiFetchMock(options: ApiFetchMockOptions = {}): ApiFetch
     if (method === 'GET' && /^\/scheduler\/tasks\/[^/]+\/logs$/.test(path)) {
       const page: Page<Log> = { items: [], total: 0 }
       return jsonResponse(page)
+    }
+
+    const adjustWaitHandled = handleMockAdjustWait(method, path, body, tasks)
+    if (adjustWaitHandled) {
+      tasks = adjustWaitHandled.nextTasks
+      return adjustWaitHandled.response
     }
 
     if (method === 'GET' && path === '/sessions') {

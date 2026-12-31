@@ -2,9 +2,12 @@
 
 import hashlib
 import logging
+import os
+import re
 from datetime import timedelta
 from math import ceil
 from uuid import UUID, uuid4, uuid5
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import storage
 from models import AttemptRecord, Metrics, Rate, Task
@@ -12,6 +15,10 @@ from storage import Problem
 
 SILENT_LOGGER = logging.Logger("pilot.colab.silent")
 SILENT_LOGGER.disabled = True
+QUEUE_TASK_STATES = ("queued", "waiting", "paused")
+DEFAULT_WAIT_TIMEZONE = "Asia/Taipei"
+_CLOCK_WAIT_RE = re.compile(r"(?:[01]?[0-9]|2[0-3]):[0-5][0-9]")
+_DURATION_WAIT_RE = re.compile(r"([0-9]{1,8})(h|m)")
 
 
 def add_seconds(at, seconds):
@@ -134,6 +141,57 @@ def control_task(store, task, action, *, clear_cancel_intent=False):
         )
     else:
         raise Problem()
+    return store.transition(task, "task.updated", True)
+
+
+def resolve_wait_timezone(timezone: str | None = None) -> ZoneInfo:
+    if timezone is not None:
+        cleaned = timezone.strip()
+        if not cleaned:
+            raise Problem("invalid_request", 422)
+        try:
+            return ZoneInfo(cleaned)
+        except ZoneInfoNotFoundError:
+            raise Problem("invalid_request", 422) from None
+    env_name = (os.getenv("PILOT_TIMEZONE") or DEFAULT_WAIT_TIMEZONE).strip() or DEFAULT_WAIT_TIMEZONE
+    try:
+        return ZoneInfo(env_name)
+    except ZoneInfoNotFoundError:
+        return ZoneInfo(DEFAULT_WAIT_TIMEZONE)
+
+
+def parse_wait_value(value: str, at, *, timezone: str | None = None):
+    cleaned = (value or "").strip().lower()
+    if _CLOCK_WAIT_RE.fullmatch(cleaned):
+        hour, minute = map(int, cleaned.split(":"))
+        tz = resolve_wait_timezone(timezone)
+        local = at.astimezone(tz)
+        end = local.replace(hour=hour, minute=minute, second=0, microsecond=0)
+        if end <= local:
+            end += timedelta(days=1)
+        return None, end.astimezone(at.tzinfo)
+    match = _DURATION_WAIT_RE.fullmatch(cleaned)
+    if not match or not int(match[1]):
+        raise ValueError("invalid wait duration")
+    seconds = int(match[1]) * (3600 if match[2] == "h" else 60)
+    return seconds, None
+
+
+def adjust_task_wait(store, task, value: str, *, at=None, timezone: str | None = None):
+    current_time = at if at is not None else storage.now()
+    if task.status not in QUEUE_TASK_STATES:
+        raise Problem("conflict", 409)
+    if task.deadline <= current_time:
+        raise Problem("timeout", 409)
+    try:
+        seconds, end = parse_wait_value(value, current_time, timezone=timezone)
+        deadline = end if end is not None else add_seconds(task.deadline, seconds)
+    except (ValueError, OverflowError):
+        raise Problem("invalid_request", 422) from None
+    task.deadline = deadline
+    task.policy.max_wait_seconds = max(
+        1, ceil((deadline - task.created_at).total_seconds())
+    )
     return store.transition(task, "task.updated", True)
 
 
