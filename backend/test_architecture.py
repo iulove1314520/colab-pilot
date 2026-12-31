@@ -85,3 +85,30 @@ def test_cycle_detector_catches_synthetic_cycles():
     assert _find_cycles(cyclic) == [["a", "b", "c", "a"]]
     acyclic = {"a": {"b"}, "b": {"c"}, "c": set()}
     assert _find_cycles(acyclic) == []
+
+
+def test_colab_runtime_layering_boundaries():
+    domain_modules = {
+        "colab_deployments",
+        "colab_session",
+        "colab_allocation",
+        "colab_scheduling",
+    }
+    upper_modules = {"colab_runtime", "google_access", "main", "telegram_bot"}
+
+    gateway_path = BACKEND_DIR / "colab_gateway.py"
+    assert gateway_path.exists(), "backend/colab_gateway.py must exist"
+    gateway_imports = _imported_top_level_modules(gateway_path)
+    forbidden_for_gateway = sorted(gateway_imports & (domain_modules | upper_modules))
+    assert not forbidden_for_gateway, (
+        f"colab_gateway.py must not import upper or domain modules; found: {forbidden_for_gateway}"
+    )
+
+    for name in sorted(domain_modules):
+        path = BACKEND_DIR / f"{name}.py"
+        assert path.exists(), f"backend/{name}.py must exist"
+        imported = _imported_top_level_modules(path)
+        forbidden = sorted(imported & ((domain_modules - {name}) | upper_modules))
+        assert not forbidden, (
+            f"{name}.py must not import sibling domain or upper modules; found: {forbidden}"
+        )
