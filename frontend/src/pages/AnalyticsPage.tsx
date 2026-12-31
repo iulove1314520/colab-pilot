@@ -1,5 +1,6 @@
 import * as React from 'react'
-import { BarChart3, Clock, Cpu, TrendingUp } from 'lucide-react'
+import { BarChart3, CalendarClock, Clock, Cpu, TrendingUp } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
 import {
   Bar,
   BarChart,
@@ -11,6 +12,11 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
+import {
+  computeDefaultEndTime,
+  type DailySchedulePrefill,
+} from '@/components/scheduler/dailyScheduleUtils'
+import { Button } from '@/components/ui/Button'
 import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
 import { SelectField } from '@/components/ui/Input'
 import { MetricCard } from '@/components/ui/MetricCard'
@@ -224,26 +230,36 @@ function MonthlyCuChartBody({
   )
 }
 
+interface HeatmapCellSelection {
+  dayIso: number
+  dayLabel: string
+  hour: string
+  bucket: Bucket | undefined
+}
+
 function HeatmapHoverBar({
-  hoveredCell,
+  activeCell,
   heatmapTimezone,
   heatmapGpu,
+  onScheduleCell,
 }: {
-  hoveredCell: { dayLabel: string; hour: string; bucket: Bucket | undefined } | null
+  activeCell: HeatmapCellSelection | null
   heatmapTimezone: string
   heatmapGpu: Gpu | 'ALL'
+  onScheduleCell: (cell: HeatmapCellSelection) => void
 }) {
-  if (!hoveredCell) {
+  if (!activeCell) {
     return (
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-md border border-border-subtle bg-bg-subtle/40 px-3 py-2 text-xs">
         <span className="text-text-tertiary">
-          悬停或点击任意时间格子查看按次尝试成功率与样本数（1-00 表示 {heatmapTimezone} 周一 00:00）
+          悬停或点击任意时间格子查看按次尝试成功率与样本数，点击后可一键预填每日定时窗口（1-00 表示{' '}
+          {heatmapTimezone} 周一 00:00）
         </span>
       </div>
     )
   }
 
-  const { bucket } = hoveredCell
+  const { bucket } = activeCell
   let summaryText: string
   if (!bucket || bucket.requests <= 0 || bucket.success_ratio === null) {
     summaryText = '无样本（0 次有效尝试）'
@@ -255,28 +271,54 @@ function HeatmapHoverBar({
 
   return (
     <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-md border border-border-subtle bg-bg-subtle/40 px-3 py-2 text-xs">
-      <span className="font-medium text-text-primary">
-        {hoveredCell.dayLabel}{' '}
-        <span className="mono-num">
-          {heatmapTimezone} {hoveredCell.hour}:00 - {hoveredCell.hour}:59
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span className="font-medium text-text-primary">
+          {activeCell.dayLabel}{' '}
+          <span className="mono-num">
+            {heatmapTimezone} {activeCell.hour}:00 - {activeCell.hour}:59
+          </span>
+          {heatmapGpu !== 'ALL' ? (
+            <span className="ml-1.5 text-text-tertiary">· NVIDIA {heatmapGpu}</span>
+          ) : null}
         </span>
-        {heatmapGpu !== 'ALL' ? (
-          <span className="ml-1.5 text-text-tertiary">· NVIDIA {heatmapGpu}</span>
-        ) : null}
-      </span>
-      <span className="mono-num text-text-secondary">{summaryText}</span>
+        <span className="mono-num text-text-secondary">{summaryText}</span>
+      </div>
+      <Button
+        type="button"
+        variant="primary"
+        size="sm"
+        onClick={() => onScheduleCell(activeCell)}
+      >
+        <CalendarClock className="h-3.5 w-3.5" aria-hidden="true" />
+        设为每日定时窗口
+      </Button>
     </div>
   )
 }
 
 export function AnalyticsPage() {
+  const navigate = useNavigate()
   const heatmapTimezone = React.useMemo(() => getBrowserTimezone(), [])
   const [heatmapGpu, setHeatmapGpu] = React.useState<Gpu | 'ALL'>('ALL')
-  const [hoveredCell, setHoveredCell] = React.useState<{
-    dayLabel: string
-    hour: string
-    bucket: Bucket | undefined
-  } | null>(null)
+  const [hoveredCell, setHoveredCell] = React.useState<HeatmapCellSelection | null>(null)
+  const [selectedCell, setSelectedCell] = React.useState<HeatmapCellSelection | null>(null)
+
+  const handleScheduleCell = React.useCallback(
+    (cell: HeatmapCellSelection) => {
+      const startHour = Number(cell.hour)
+      const prefill: DailySchedulePrefill = {
+        timezone: heatmapTimezone,
+        startTime: `${cell.hour}:00`,
+        endTime: computeDefaultEndTime(startHour, 2),
+        weekdays: [cell.dayIso],
+        gpu: heatmapGpu === 'ALL' ? null : heatmapGpu,
+        successRatio: cell.bucket?.success_ratio ?? null,
+        dayLabel: cell.dayLabel,
+      }
+      navigate('/scheduler?tab=daily', { state: { dailySchedulePrefill: prefill } })
+    },
+    [heatmapGpu, heatmapTimezone, navigate],
+  )
 
   const gpuQuery = useAnalytics({ group_by: 'gpu' })
   const dayQuery = useAnalytics({ group_by: 'day', limit: 30 })
@@ -484,6 +526,7 @@ export function AnalyticsPage() {
                   onChange={(e) => {
                     setHeatmapGpu(e.target.value as Gpu | 'ALL')
                     setHoveredCell(null)
+                    setSelectedCell(null)
                   }}
                 >
                   <option value="ALL">全部 GPU</option>
@@ -580,16 +623,22 @@ export function AnalyticsPage() {
                           const pctLabel = noSamples
                             ? ''
                             : formatHeatPercent(bucket.success_ratio!)
+                          const isSelected =
+                            selectedCell?.dayIso === day.iso && selectedCell.hour === hour
+                          const cellData: HeatmapCellSelection = {
+                            dayIso: day.iso,
+                            dayLabel: day.label,
+                            hour,
+                            bucket,
+                          }
                           return (
                             <button
                               key={key}
                               type="button"
-                              onMouseEnter={() =>
-                                setHoveredCell({ dayLabel: day.label, hour, bucket })
-                              }
-                              onFocus={() =>
-                                setHoveredCell({ dayLabel: day.label, hour, bucket })
-                              }
+                              aria-pressed={isSelected}
+                              onClick={() => setSelectedCell(cellData)}
+                              onMouseEnter={() => setHoveredCell(cellData)}
+                              onFocus={() => setHoveredCell(cellData)}
                               aria-label={
                                 noSamples
                                   ? `${day.label} ${heatmapTimezone} ${hour}:00 无样本`
@@ -598,6 +647,10 @@ export function AnalyticsPage() {
                                     : `${day.label} ${heatmapTimezone} ${hour}:00 成功率 ${pctLabel}（${bucket.requests} 次）`
                               }
                               className={`relative flex h-7 w-full items-center justify-center rounded-[3px] border text-[10px] font-medium mono-num leading-none transition-transform hover:scale-105 hover:border-text-primary/60 cursor-pointer ${
+                                isSelected
+                                  ? 'ring-2 ring-accent ring-offset-1 ring-offset-bg-surface'
+                                  : ''
+                              } ${
                                 noSamples
                                   ? 'heat-insufficient-cell border-border-subtle'
                                   : lowSample
@@ -627,9 +680,10 @@ export function AnalyticsPage() {
               </div>
 
               <HeatmapHoverBar
-                hoveredCell={hoveredCell}
+                activeCell={selectedCell ?? hoveredCell}
                 heatmapTimezone={heatmapTimezone}
                 heatmapGpu={heatmapGpu}
+                onScheduleCell={handleScheduleCell}
               />
             </>
           )}
