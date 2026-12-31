@@ -1,5 +1,6 @@
 """Unit tests for CommandContext, Database idempotency, Warning compatibility, and typed Store methods."""
 
+import asyncio
 from contextlib import contextmanager
 from dataclasses import FrozenInstanceError
 from datetime import UTC, datetime, timedelta, timezone
@@ -601,3 +602,45 @@ def test_recent_logs_bounds_deserialization_and_ordering(tmp_path, monkeypatch):
         assert len(queries) == 1
         assert [item.id for item in latest3] == ["log-024", "log-023", "log-022"]
         assert deserialized == 3
+
+
+def test_event_notifications_fire_only_on_committed_emit_and_across_threads(tmp_path):
+    db = Database(tmp_path / "event_notify.sqlite")
+
+    async def scenario():
+        loop = asyncio.get_running_loop()
+        event, unsubscribe = db.subscribe_events(loop)
+        try:
+            # 1. Rolled-back transaction that called Store.emit() must NOT notify.
+            with pytest.raises(RuntimeError, match="abort"):
+                with db.transaction(True) as store:
+                    store.emit("task.updated", "task-rb")
+                    raise RuntimeError("abort")
+            await asyncio.sleep(0.02)
+            assert not event.is_set()
+
+            # 2. Committed transaction without Store.emit() must NOT notify.
+            with db.transaction(True) as store:
+                store.save(Settings())
+            await asyncio.sleep(0.02)
+            assert not event.is_set()
+
+            # 3. Cross-thread Database.run_transaction() with emit() wakes subscriber cleanly.
+            await db.run_transaction(
+                lambda store: store.emit("session.updated", "sess-1"), write=True
+            )
+            await asyncio.wait_for(event.wait(), timeout=0.05)
+            assert event.is_set()
+
+            # 4. Unsubscribing prevents further notifications.
+            event.clear()
+            unsubscribe()
+            await db.run_transaction(
+                lambda store: store.emit("session.updated", "sess-2"), write=True
+            )
+            await asyncio.sleep(0.02)
+            assert not event.is_set()
+        finally:
+            unsubscribe()
+
+    asyncio.run(scenario())

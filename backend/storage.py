@@ -14,16 +14,9 @@ from alembic.config import Config
 from pydantic import BaseModel
 from sqlalchemy import URL, bindparam, create_engine, event, text
 
+import storage_queries
 from models import AttemptRecord, Event, Log, Settings, Task
-from storage_queries import (
-    AnalyticsRequest,
-    AnalyticsSession,
-    build_analytics_request_query,
-    build_analytics_sessions_query,
-    build_tasks_page_query,
-    parse_analytics_request_rows,
-    parse_analytics_session_rows,
-)
+from storage_events import EventNotifier
 
 
 def now():
@@ -74,6 +67,7 @@ class Problem(Exception):
 
 class Database:
     def __init__(self, path):
+        self._events = EventNotifier()
         path = Path(path).resolve()
         path.parent.mkdir(parents=True, exist_ok=True)
         self.engine = create_engine(
@@ -95,11 +89,19 @@ class Database:
             cfg.attributes["connection"] = conn
             command.upgrade(cfg, "head")
 
+    def subscribe_events(self, loop=None):
+        return self._events.subscribe(loop)
+
     @contextmanager
     def transaction(self, write=False, request_id=None):
+        emitted = False
         with self.engine.begin() as conn:
             conn.exec_driver_sql("BEGIN IMMEDIATE" if write else "BEGIN")
-            yield Store(conn, request_id)
+            store = Store(conn, request_id)
+            yield store
+            emitted = store._emitted
+        if emitted:
+            self._events.notify()
 
     async def run_transaction(self, fn, *, write=False, request_id=None):
         def _run():
@@ -169,6 +171,7 @@ class Store:
     def __init__(self, conn, request_id):
         self.conn = conn
         self.request_id = request_id
+        self._emitted = False
 
     def _sql(self, query, **kwargs):
         return self.conn.execute(text(query), kwargs)
@@ -322,10 +325,7 @@ class Store:
     ) -> tuple[int, list[Log]]:
         where = " FROM records WHERE kind='Log' AND json_extract(payload,'$.resource_id')=:id"
         params = {"id": resource_id}
-        for op, key, value in [
-            (">=", "start", start),
-            ("<", "end", end),
-        ]:
+        for op, key, value in [(">=", "start", start), ("<", "end", end)]:
             if value:
                 where += f" AND julianday(json_extract(payload,'$.at')) {op} julianday(:{key})"
                 params[key] = value.isoformat()
@@ -350,7 +350,7 @@ class Store:
         start: datetime | None = None,
         end: datetime | None = None,
     ) -> tuple[int, list[Task]]:
-        query, params = build_tasks_page_query(
+        query, params = storage_queries.build_tasks_page_query(
             limit=limit,
             offset=offset,
             status=status,
@@ -380,8 +380,8 @@ class Store:
         start: datetime | None,
         end: datetime | None,
         gpu: str | None,
-    ) -> list[AnalyticsRequest]:
-        query, params = build_analytics_request_query(
+    ) -> list[storage_queries.AnalyticsRequest]:
+        query, params = storage_queries.build_analytics_request_query(
             kind=kind,
             time_path=time_path,
             gpu_path=gpu_path,
@@ -390,7 +390,7 @@ class Store:
             end=end,
             gpu=gpu,
         )
-        return parse_analytics_request_rows(self._sql(query, **params))
+        return storage_queries.parse_analytics_request_rows(self._sql(query, **params))
 
     def analytics_tasks(
         self,
@@ -398,7 +398,7 @@ class Store:
         start: datetime | None = None,
         end: datetime | None = None,
         gpu: str | None = None,
-    ) -> list[AnalyticsRequest]:
+    ) -> list[storage_queries.AnalyticsRequest]:
         return self._analytics_request_rows(
             kind="Task",
             time_path="$.created_at",
@@ -415,7 +415,7 @@ class Store:
         start: datetime | None = None,
         end: datetime | None = None,
         gpu: str | None = None,
-    ) -> list[AnalyticsRequest]:
+    ) -> list[storage_queries.AnalyticsRequest]:
         predicate = (
             "(json_extract(payload,'$.status')='succeeded'"
             " OR json_extract(payload,'$.error')='capacity_exhausted'"
@@ -440,14 +440,11 @@ class Store:
         end: datetime | None = None,
         gpu: str | None = None,
         require_gpu: bool = False,
-    ) -> list[AnalyticsSession]:
-        query, params = build_analytics_sessions_query(
-            start=start,
-            end=end,
-            gpu=gpu,
-            require_gpu=require_gpu,
+    ) -> list[storage_queries.AnalyticsSession]:
+        query, params = storage_queries.build_analytics_sessions_query(
+            start=start, end=end, gpu=gpu, require_gpu=require_gpu
         )
-        return parse_analytics_session_rows(self._sql(query, **params))
+        return storage_queries.parse_analytics_session_rows(self._sql(query, **params))
 
     def event_bounds(self) -> tuple[int | None, int]:
         low, high = self._sql("SELECT min(sequence),max(sequence) FROM events").one()
@@ -484,6 +481,7 @@ class Store:
             "INSERT INTO events(payload) VALUES(:payload)",
             payload=item.model_dump_json(exclude={"sequence"}),
         ).lastrowid
+        self._emitted = True
         if seq % 100 == 0:
             self._sql(
                 "DELETE FROM records WHERE kind='Log' AND rowid < (SELECT rowid FROM records WHERE kind='Log' ORDER BY rowid DESC LIMIT 1 OFFSET 9999)"
