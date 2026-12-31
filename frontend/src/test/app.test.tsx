@@ -325,14 +325,70 @@ describe('Colab Pilot Frontend (Contract v0.2.0)', () => {
       expect(screen.getByText('剩余 CU')).toBeInTheDocument()
     })
 
+    // Cookie-authenticated header must NOT show contradictory token prompt or modal
+    expect(screen.queryByRole('button', { name: /配置令牌|令牌已配置/ })).not.toBeInTheDocument()
+    expect(screen.queryByText(/Operator Bearer Token/)).not.toBeInTheDocument()
+
     sessionSpy.mockRestore()
     loginSpy.mockRestore()
   })
 
+  it('unifies header session controls with active auth status, Passkey settings link, and sign-out without token prompt', async () => {
+    const user = userEvent.setup()
+    const logoutSpy = vi.spyOn(api, 'logoutSession').mockResolvedValue({ id: 'logout-1', ok: true })
+
+    useAuthStore.getState().applySessionStatus({
+      authenticated: true,
+      method: 'cookie',
+      passkey_registered: true,
+      passkey_supported: true,
+      rp_id: 'localhost',
+    })
+    useAuthStore.setState({ operatorToken: '' })
+
+    // Dead modal state must not exist on authStore
+    expect('authModalOpen' in useAuthStore.getState()).toBe(false)
+    expect('setAuthModalOpen' in useAuthStore.getState()).toBe(false)
+
+    renderAt('/')
+    expect(await screen.findByText('剩余 CU')).toBeInTheDocument()
+
+    // No contradictory token button or modal in header
+    expect(screen.queryByRole('button', { name: /配置令牌|令牌已配置/ })).not.toBeInTheDocument()
+    expect(screen.queryByText(/Operator Bearer Token/)).not.toBeInTheDocument()
+
+    // Existing Google Colab account link (/account) remains intact
+    const accountLinks = screen.getAllByRole('link', { name: /@|未授权 Google/ })
+    expect(accountLinks.some((link) => link.getAttribute('href') === '/account')).toBe(true)
+
+    // Open unified session menu
+    const sessionTrigger = screen.getByRole('button', { name: '管理端会话菜单' })
+    await user.click(sessionTrigger)
+
+    expect(await screen.findByText('7 天 HttpOnly 安全会话 Cookie')).toBeInTheDocument()
+    expect(screen.getByText('已认证')).toBeInTheDocument()
+    const settingsLink = screen.getByRole('link', { name: /Passkey 与安全设置/ })
+    expect(settingsLink).toHaveAttribute('href', '/settings')
+
+    // Sign out from session menu
+    const logoutBtn = screen.getByRole('button', { name: /退出登录/ })
+    await user.click(logoutBtn)
+
+    await waitFor(() => {
+      expect(logoutSpy).toHaveBeenCalledTimes(1)
+      expect(useAuthStore.getState().authenticated).toBe(false)
+      expect(useAuthStore.getState().authMethod).toBe('none')
+    })
+
+    logoutSpy.mockRestore()
+  })
+
   it('renders Passkey management section on Settings page and preserves setOperatorToken compatibility', async () => {
+    const user = userEvent.setup()
     useAuthStore.getState().setOperatorToken('compat-token')
     expect(useAuthStore.getState().operatorToken).toBe('compat-token')
     expect(useAuthStore.getState().authenticated).toBe(true)
+    expect(useAuthStore.getState().authMethod).toBe('bearer')
 
     renderAt('/settings')
     expect(await screen.findByText('安全与 Passkey 管理')).toBeInTheDocument()
@@ -340,6 +396,11 @@ describe('Colab Pilot Frontend (Contract v0.2.0)', () => {
     expect(
       screen.getByRole('button', { name: /绑定新 Passkey（支持 1Password）/ }),
     ).toBeInTheDocument()
+
+    // Session menu reflects programmatic bearer token compatibility without token config button
+    expect(screen.queryByRole('button', { name: /配置令牌|令牌已配置/ })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '管理端会话菜单' }))
+    expect(await screen.findByText('内存 Bearer 令牌会话')).toBeInTheDocument()
   })
 
   it('starts with an empty notification list (no hardcoded fake notifications)', () => {

@@ -7,7 +7,6 @@ import type { AuthMethod, AuthSessionStatus } from '@/types/api'
  */
 interface AuthState {
   operatorToken: string
-  authModalOpen: boolean
   lastAuthError: string | null
   sessionChecked: boolean
   authenticated: boolean
@@ -17,14 +16,12 @@ interface AuthState {
   rpId: string | null
   setOperatorToken: (token: string) => void
   clearOperatorToken: (reason?: string) => void
-  setAuthModalOpen: (open: boolean) => void
   applySessionStatus: (status: AuthSessionStatus) => void
   markLoggedOut: (reason?: string) => void
 }
 
 export const useAuthStore = create<AuthState>((set) => ({
   operatorToken: '',
-  authModalOpen: false,
   lastAuthError: null,
   sessionChecked: false,
   authenticated: false,
@@ -39,7 +36,6 @@ export const useAuthStore = create<AuthState>((set) => ({
       authenticated: Boolean(trimmed),
       authMethod: trimmed ? 'bearer' : 'none',
       sessionChecked: true,
-      authModalOpen: false,
       lastAuthError: null,
     })
   },
@@ -49,10 +45,8 @@ export const useAuthStore = create<AuthState>((set) => ({
       authenticated: false,
       authMethod: 'none',
       sessionChecked: true,
-      authModalOpen: false,
       lastAuthError: reason ?? null,
     }),
-  setAuthModalOpen: (open) => set({ authModalOpen: open }),
   applySessionStatus: (status) =>
     set((state) => ({
       sessionChecked: true,
@@ -69,7 +63,6 @@ export const useAuthStore = create<AuthState>((set) => ({
       authenticated: false,
       authMethod: 'none',
       sessionChecked: true,
-      authModalOpen: false,
       lastAuthError: reason ?? null,
     }),
 }))

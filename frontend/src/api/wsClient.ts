@@ -111,7 +111,9 @@ class RealtimeClient {
         if (ev.code === 4401 || ev.code === 4403) {
           useUiStore.getState().setWsState('auth_failed')
           if (ev.code === 4401) {
-            useAuthStore.getState().clearOperatorToken('WebSocket 认证失败 (4401)，请检查 Operator Token。')
+            useAuthStore
+              .getState()
+              .clearOperatorToken('实时连接认证已失效 (4401)，请重新登录。')
           }
           return
         }
