@@ -118,7 +118,8 @@ def test_web_auth_cookie_signing_verification_and_revocation():
 
     # Tampered signature or expiry must fail verification.
     sid, exp_s, sig = cookie.value.split(".")
-    assert auth.verify_cookie(f"{sid}.{exp_s}.{sig[:-1]}A") is False
+    tampered_last = "B" if sig[-1] == "A" else "A"
+    assert auth.verify_cookie(f"{sid}.{exp_s}.{sig[:-1]}{tampered_last}") is False
     assert auth.verify_cookie(f"{sid}.1.{sig}") is False
 
     # Different secret cannot verify the cookie.
