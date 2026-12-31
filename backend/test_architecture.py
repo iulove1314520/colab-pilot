@@ -85,3 +85,39 @@ def test_cycle_detector_catches_synthetic_cycles():
     assert _find_cycles(cyclic) == [["a", "b", "c", "a"]]
     acyclic = {"a": {"b"}, "b": {"c"}, "c": set()}
     assert _find_cycles(acyclic) == []
+
+
+def test_colab_runtime_module_boundaries():
+    forbidden = {
+        "colab_transport": {"colab_lease", "colab_allocation", "colab_runtime"},
+        "colab_lease": {"colab_allocation", "colab_runtime"},
+        "colab_allocation": {"colab_runtime"},
+    }
+    for mod, disallowed in forbidden.items():
+        path = BACKEND_DIR / f"{mod}.py"
+        assert path.exists(), f"backend/{mod}.py must exist"
+        imported = _imported_top_level_modules(path)
+        violations = sorted(imported & disallowed)
+        assert not violations, (
+            f"{mod}.py must not import higher-level modules; found: {violations}"
+        )
+
+
+def test_telegram_module_boundaries():
+    forbidden = {
+        "telegram_format": {
+            "telegram_commands",
+            "telegram_bot",
+            "runtime",
+            "colab_runtime",
+        },
+        "telegram_commands": {"telegram_bot"},
+    }
+    for mod, disallowed in forbidden.items():
+        path = BACKEND_DIR / f"{mod}.py"
+        assert path.exists(), f"backend/{mod}.py must exist"
+        imported = _imported_top_level_modules(path)
+        violations = sorted(imported & disallowed)
+        assert not violations, (
+            f"{mod}.py must not import higher-level modules; found: {violations}"
+        )
