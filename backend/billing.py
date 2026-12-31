@@ -19,16 +19,7 @@ def available_budget(balance, settings):
     return max(0, min(settings.max_session_cu, float(available)))
 
 
-def evaluate(
-    provider,
-    account,
-    inventory_count,
-    settings,
-    policy,
-    quotes,
-    busy=False,
-    allow_allocate=False,
-):
+def _account_blockers(provider, account, inventory_count, budget, busy, allow_allocate):
     blocked = []
     if provider != "mock" and not (provider == "colab" and allow_allocate):
         blocked.append("unsupported")
@@ -42,43 +33,62 @@ def evaluate(
         blocked.append("allocation_uncertain")
     if busy or account.assignment_count or inventory_count:
         blocked.append("conflict")
-    budget = available_budget(account.balance_cu, settings)
     if budget is None:
         blocked.append("provider_unavailable")
     elif budget <= 0:
         blocked.append("low_balance")
-    candidates = []
-    for target in policy.priority:
-        errors = []
-        rate = quotes.get(
-            target.gpu, Rate(source="unavailable", cu_per_hour=None, observed_at=None)
+    return blocked
+
+
+def _evaluate_candidate(
+    target, provider, settings, policy, quotes, budget, allow_allocate
+):
+    errors = []
+    rate = quotes.get(
+        target.gpu, Rate(source="unavailable", cu_per_hour=None, observed_at=None)
+    )
+    price = rate.cu_per_hour if rate.source != "unavailable" else None
+    if not price:
+        if not (
+            provider == "colab" and allow_allocate and policy.max_cu_per_hour is None
+        ):
+            errors.append("rate_unknown")
+    elif policy.max_cu_per_hour is not None and price > policy.max_cu_per_hour:
+        errors.append("rate_exceeded")
+    seconds = affordable_seconds(budget, price)
+    if seconds == 0 and budget:
+        errors.append("low_balance")
+    duration = min(seconds, settings.run_minutes * 60) if seconds is not None else None
+    return CandidateCheck(
+        gpu=target.gpu,
+        min_vram_mib=max(target.min_vram_mib, policy.min_vram_mib),
+        rate=rate,
+        affordable_seconds=seconds,
+        projected_cu=duration * price / 3600 if duration is not None else None,
+        blockers=errors,
+    )
+
+
+def evaluate(
+    provider,
+    account,
+    inventory_count,
+    settings,
+    policy,
+    quotes,
+    busy=False,
+    allow_allocate=False,
+):
+    budget = available_budget(account.balance_cu, settings)
+    blocked = _account_blockers(
+        provider, account, inventory_count, budget, busy, allow_allocate
+    )
+    candidates = [
+        _evaluate_candidate(
+            target, provider, settings, policy, quotes, budget, allow_allocate
         )
-        price = rate.cu_per_hour if rate.source != "unavailable" else None
-        if not price:
-            if not (
-                provider == "colab"
-                and allow_allocate
-                and policy.max_cu_per_hour is None
-            ):
-                errors.append("rate_unknown")
-        elif policy.max_cu_per_hour is not None and price > policy.max_cu_per_hour:
-            errors.append("rate_exceeded")
-        seconds = affordable_seconds(budget, price)
-        if seconds == 0 and budget:
-            errors.append("low_balance")
-        duration = (
-            min(seconds, settings.run_minutes * 60) if seconds is not None else None
-        )
-        candidates.append(
-            CandidateCheck(
-                gpu=target.gpu,
-                min_vram_mib=max(target.min_vram_mib, policy.min_vram_mib),
-                rate=rate,
-                affordable_seconds=seconds,
-                projected_cu=duration * price / 3600 if duration is not None else None,
-                blockers=errors,
-            )
-        )
+        for target in policy.priority
+    ]
     if all(c.blockers for c in candidates):
         blocked.extend(code for c in candidates for code in c.blockers)
     return Preflight(

@@ -72,6 +72,56 @@ def adjust_wait(store, action, arg, target, *, at=None):
     return WaitUpdated(f"✅ 排队截止时间已改为 {deadline_text(task)}（{tz_label}）")
 
 
+def _mock_query_command(store, action, task, session, current_time):
+    if action in ("start", "help"):
+        _, tz_label = configured_timezone()
+        return COMMANDS.format(tz=tz_label), buttons(session)
+    if action == "status":
+        daily_view = auto_schedule.view(auto_schedule.load(store), current_time)
+        task_status = task.status if task else "-"
+        session_status = session.status if session else "-"
+        summary = html.escape(format_daily_summary(daily_view))
+        return (
+            f"Task: {task_status} | Session: {session_status} | Daily: {summary}",
+            buttons(session),
+        )
+    if action == "balance":
+        return f"{rt.account(store).balance_cu:.3f} CU", None
+    if action == "logs":
+        text = "\n".join(
+            f"{log.at.isoformat()} {log.message}" for log in store.all(Log)[:8]
+        )
+        return text or "-", None
+    return None
+
+
+def _schedule_mock(store, action, arg, current_time):
+    policy = store.settings().policy.model_copy(deep=True)
+    vram_floor, wait_arg = split_schedule_arg(action, arg)
+    if action != "auto":
+        select_gpu(policy, action, min_vram_mib=vram_floor)
+    end = None
+    if wait_arg:
+        seconds, end = wait_value(wait_arg, current_time)
+        if seconds:
+            policy.max_wait_seconds = seconds
+    task = rt.schedule(store, Schedule(account_id="mock", policy=policy), deadline=end)
+    return task.status, None
+
+
+def _mock_session_action(store, session, action, arg):
+    if action in ("claim", "extend", "stop"):
+        body = Extend(minutes=arg or 10) if action == "extend" else None
+        result = rt.manage(store, session.id, action, body)
+        return result.status, buttons(result) if action != "stop" else None
+    if action == "deploy":
+        item = next((t for t in store.all(Template) if t.is_default), None)
+        if not item:
+            raise Problem("not_found", 404)
+        return deployments.deploy(store, session.id, item.id).status, None
+    return None
+
+
 def mock_command(store, action, arg, target, *, at=None):
     current_time = at if at is not None else storage.now()
     if action in ("daily", "daily_toggle"):
@@ -86,46 +136,14 @@ def mock_command(store, action, arg, target, *, at=None):
     session = store.active(Session)
     if target and (not session or session.id != target):
         raise Problem()
-    if action in ("start", "help"):
-        _, tz_label = configured_timezone()
-        return COMMANDS.format(tz=tz_label), buttons(session)
-    if action == "status":
-        daily_view = auto_schedule.view(auto_schedule.load(store), current_time)
-        return (
-            f"Task: {task.status if task else '-'} | Session: {session.status if session else '-'} | Daily: {html.escape(format_daily_summary(daily_view))}",
-            buttons(session),
-        )
-    if action == "balance":
-        return f"{rt.account(store).balance_cu:.3f} CU", None
+    if reply := _mock_query_command(store, action, task, session, current_time):
+        return reply
     if action in SCHEDULE_COMMANDS:
-        policy = store.settings().policy.model_copy(deep=True)
-        vram_floor, wait_arg = split_schedule_arg(action, arg)
-        if action != "auto":
-            select_gpu(policy, action, min_vram_mib=vram_floor)
-        end = None
-        if wait_arg:
-            seconds, end = wait_value(wait_arg, current_time)
-            if seconds:
-                policy.max_wait_seconds = seconds
-        task = rt.schedule(
-            store, Schedule(account_id="mock", policy=policy), deadline=end
-        )
-        return task.status, None
+        return _schedule_mock(store, action, arg, current_time)
     if action == "cancel" and task:
         return rt.control(store, task.id, "cancel").status, None
-    if action == "logs":
-        return "\n".join(
-            f"{log.at.isoformat()} {log.message}" for log in store.all(Log)[:8]
-        ) or "-", None
-    if session and action in ("claim", "extend", "stop"):
-        body = Extend(minutes=arg or 10) if action == "extend" else None
-        result = rt.manage(store, session.id, action, body)
-        return result.status, buttons(result) if action != "stop" else None
-    if session and action == "deploy":
-        item = next((t for t in store.all(Template) if t.is_default), None)
-        if not item:
-            raise Problem("not_found", 404)
-        return deployments.deploy(store, session.id, item.id).status, None
+    if session and (reply := _mock_session_action(store, session, action, arg)):
+        return reply
     raise Problem("invalid_request", 422)
 
 
@@ -146,6 +164,73 @@ def process_readonly_colab(db, access, action, arg, target, *, at=None):
         return format_readonly_status(account, format_daily_summary(daily_view)), None
     except Problem as e:
         return "[Colab] " + zh_error(e.code), None
+
+
+def _live_status_reply(access, task, session, daily_view):
+    account, _ = access.read()
+    if not account:
+        return "🔑 <b>尚未绑定 Google 账号</b>\n请先在 Web 后台完成 OAuth 登录。", None
+    card = format_live_status_card(
+        account, task, session, format_daily_summary(daily_view)
+    )
+    return card, buttons(session, allow_deploy=False)
+
+
+def _live_schedule_reply(db, access, action, arg, current_time):
+    vram_floor, wait_arg = split_schedule_arg(action, arg)
+    seconds, end = wait_value(wait_arg, current_time) if wait_arg else (None, None)
+    account, _ = access.read()
+    if not account:
+        return "🔑 <b>尚未绑定 Google 账号</b>", None
+    with db.transaction() as store:
+        policy = store.settings().policy.model_copy(deep=True)
+    if action != "auto":
+        select_gpu(policy, action, min_vram_mib=vram_floor)
+    if seconds:
+        policy.max_wait_seconds = seconds
+    created = access.runtime.schedule(
+        CommandContext.for_internal("/api/v1/scheduler/tasks"),
+        Schedule(account_id=account.id, policy=policy),
+        deadline=end,
+    )
+    return format_task_submitted(created), None
+
+
+def _live_session_reply(access, session, action, arg):
+    body = Extend(minutes=arg or 10) if action == "extend" else None
+    res = access.runtime.manage(
+        CommandContext.for_internal(f"/api/v1/sessions/{session.id}/{action}"),
+        session.id,
+        action,
+        body,
+    )
+    return (
+        format_session_action(res, action),
+        buttons(res, allow_deploy=False) if action != "stop" else None,
+    )
+
+
+def _dispatch_live_action(db, access, action, arg, task, session, daily_view, at):
+    try:
+        if action in ("balance", "status"):
+            return _live_status_reply(access, task, session, daily_view)
+        if action in SCHEDULE_COMMANDS:
+            return _live_schedule_reply(db, access, action, arg, at)
+        if action == "cancel" and task:
+            done = access.runtime.control(
+                CommandContext.for_internal(f"/api/v1/scheduler/tasks/{task.id}/cancel"),
+                task.id,
+                "cancel",
+            )
+            return f"🛑 <b>任务状态</b>：{zh_state(done.status)}", None
+        if session and action in ("claim", "extend", "stop"):
+            return _live_session_reply(access, session, action, arg)
+        return f"⚠️ {html.escape(zh_error('invalid_request'))}", None
+    except (Problem, ValidationError) as e:
+        return (
+            f"⚠️ {html.escape(zh_error(getattr(e, 'code', 'invalid_request')))}",
+            None,
+        )
 
 
 def process_live_colab(db, access, action, arg, target, *, at=None):
@@ -175,60 +260,6 @@ def process_live_colab(db, access, action, arg, target, *, at=None):
             COLAB_LIVE_COMMANDS.format(tz=configured_timezone()[1]),
             buttons(session, allow_deploy=False),
         )
-    try:
-        if action in ("balance", "status"):
-            account, _ = access.read()
-            if not account:
-                return (
-                    "🔑 <b>尚未绑定 Google 账号</b>\n请先在 Web 后台完成 OAuth 登录。",
-                    None,
-                )
-            card = format_live_status_card(
-                account, task, session, format_daily_summary(daily_view)
-            )
-            return card, buttons(session, allow_deploy=False)
-        if action in SCHEDULE_COMMANDS:
-            vram_floor, wait_arg = split_schedule_arg(action, arg)
-            seconds, end = (
-                wait_value(wait_arg, current_time) if wait_arg else (None, None)
-            )
-            account, _ = access.read()
-            if not account:
-                return "🔑 <b>尚未绑定 Google 账号</b>", None
-            with db.transaction() as store:
-                policy = store.settings().policy.model_copy(deep=True)
-            if action != "auto":
-                select_gpu(policy, action, min_vram_mib=vram_floor)
-            if seconds:
-                policy.max_wait_seconds = seconds
-            created = access.runtime.schedule(
-                CommandContext.for_internal("/api/v1/scheduler/tasks"),
-                Schedule(account_id=account.id, policy=policy),
-                deadline=end,
-            )
-            return format_task_submitted(created), None
-        if action == "cancel" and task:
-            done = access.runtime.control(
-                CommandContext.for_internal(f"/api/v1/scheduler/tasks/{task.id}/cancel"),
-                task.id,
-                "cancel",
-            )
-            return f"🛑 <b>任务状态</b>：{zh_state(done.status)}", None
-        if session and action in ("claim", "extend", "stop"):
-            body = Extend(minutes=arg or 10) if action == "extend" else None
-            res = access.runtime.manage(
-                CommandContext.for_internal(f"/api/v1/sessions/{session.id}/{action}"),
-                session.id,
-                action,
-                body,
-            )
-            return (
-                format_session_action(res, action),
-                buttons(res, allow_deploy=False) if action != "stop" else None,
-            )
-        return f"⚠️ {html.escape(zh_error('invalid_request'))}", None
-    except (Problem, ValidationError) as e:
-        return (
-            f"⚠️ {html.escape(zh_error(getattr(e, 'code', 'invalid_request')))}",
-            None,
-        )
+    return _dispatch_live_action(
+        db, access, action, arg, task, session, daily_view, current_time
+    )

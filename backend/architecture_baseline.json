@@ -9,9 +9,9 @@
     "contract.py": 427,
     "google_access.py": 420,
     "models.py": 408,
-    "runtime.py": 378,
+    "runtime.py": 369,
     "storage.py": 378,
-    "telegram_bot.py": 438,
+    "telegram_bot.py": 435,
     "telegram_views.py": 472,
     "web_auth.py": 315
   },
@@ -22,9 +22,6 @@
     "contract.py:route": 220,
     "google_access.py:router": 84,
     "main.py:create_app": 99,
-    "runtime.py:reserve": 116,
-    "telegram_commands.py:process_live_colab": 84,
-    "telegram_daily.py:handle_daily": 100,
     "templates.py:mount": 153
   }
 }

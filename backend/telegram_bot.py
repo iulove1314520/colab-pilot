@@ -230,6 +230,16 @@ class TelegramService:
         await asyncio.to_thread(confirm)
         return ack
 
+    def _validate_schedule_wait(self, action, arg, at):
+        if action in SCHEDULE_COMMANDS and arg:
+            _, wait_arg = split_schedule_arg(action, arg)
+            if wait_arg:
+                try:
+                    wait_value(wait_arg, at)
+                except ValueError:
+                    return wait_hint(), None
+        return None
+
     def process(self, update):
         at = now()
         parsed = parse(update, self.user, at=at)
@@ -245,13 +255,8 @@ class TelegramService:
                 action, arg, target = parsed
                 if action in WAIT_ACTIONS:
                     return adjust_wait(store, action, arg, target, at=at)
-                if action in SCHEDULE_COMMANDS and arg:
-                    _, wait_arg = split_schedule_arg(action, arg)
-                    if wait_arg:
-                        try:
-                            wait_value(wait_arg, at)
-                        except ValueError:
-                            return wait_hint(), None
+                if invalid := self._validate_schedule_wait(action, arg, at):
+                    return invalid
             if not self.access:
                 try:
                     with store.conn.begin_nested():
@@ -272,6 +277,55 @@ class TelegramService:
                 return buttons(session, allow_deploy=not self.access)
         return None
 
+    async def _send_event(self, bot, event):
+        await bot.send_message(
+            self.user,
+            EVENT_LABELS.get(event.type, event.type),
+            reply_markup=self._event_keyboard(event),
+            parse_mode="HTML",
+        )
+
+    async def _update_progress_message(self, bot, prefix, progress):
+        prog_tid, prog_mid, prog_text = progress
+        with self.db.transaction() as store:
+            task = store.get(Task, prog_tid, False)
+        if not task:
+            return progress
+        text, kb = format_task_progress(task, prefix)
+        if text != prog_text:
+            with suppress(TelegramAPIError):
+                await bot.edit_message_text(
+                    text, chat_id=self.user, message_id=prog_mid, reply_markup=kb, parse_mode="HTML"
+                )
+                prog_text = text
+        if task.status in ("succeeded", "failed", "timed_out", "cancelled"):
+            return None, None, None
+        return prog_tid, prog_mid, prog_text
+
+    async def _dispatch_notification(self, bot, event, cfg, prefix, progress):
+        if event.type == "task.started" and cfg.events.get("task.started", False):
+            with self.db.transaction() as store:
+                task = store.get(Task, event.resource_id, False)
+            if task:
+                text, kb = format_task_progress(task, prefix)
+                sent = await bot.send_message(self.user, text, reply_markup=kb, parse_mode="HTML")
+                return task.id, getattr(sent, "message_id", None), text
+            await bot.send_message(self.user, EVENT_LABELS["task.started"], parse_mode="HTML")
+            return progress
+        if (
+            progress[0]
+            and progress[1]
+            and event.resource_id == progress[0]
+            and event.type in ("task.updated", "task.succeeded", "task.failed", "task.timed_out")
+        ):
+            progress = await self._update_progress_message(bot, prefix, progress)
+            if event.type != "task.updated" and cfg.events.get(event.type, False):
+                await self._send_event(bot, event)
+            return progress
+        if cfg.events.get(event.type, False):
+            await self._send_event(bot, event)
+        return progress
+
     async def notify(self, bot):
         cfg = await asyncio.to_thread(self.current)
         if not cfg.enabled:
@@ -281,72 +335,15 @@ class TelegramService:
             return
         cursor = latest
         prefix = "[Colab]" if self.access else "[模拟]"
-        prog_tid = cfg.progress_task_id
-        prog_mid = cfg.progress_msg_id
-        prog_text = cfg.progress_text
+        progress = (cfg.progress_task_id, cfg.progress_msg_id, cfg.progress_text)
         for event in events or []:
-            if event.type == "task.started" and cfg.events.get("task.started", False):
-                with self.db.transaction() as store:
-                    task = store.get(Task, event.resource_id, False)
-                if task:
-                    text, kb = format_task_progress(task, prefix)
-                    sent = await bot.send_message(
-                        self.user, text, reply_markup=kb, parse_mode="HTML"
-                    )
-                    prog_tid = task.id
-                    prog_mid = getattr(sent, "message_id", None)
-                    prog_text = text
-                else:
-                    await bot.send_message(
-                        self.user, EVENT_LABELS["task.started"], parse_mode="HTML"
-                    )
-            elif (
-                event.type
-                in ("task.updated", "task.succeeded", "task.failed", "task.timed_out")
-                and prog_tid
-                and prog_mid
-                and event.resource_id == prog_tid
-            ):
-                with self.db.transaction() as store:
-                    task = store.get(Task, prog_tid, False)
-                if task:
-                    text, kb = format_task_progress(task, prefix)
-                    if text != prog_text:
-                        try:
-                            await bot.edit_message_text(
-                                text,
-                                chat_id=self.user,
-                                message_id=prog_mid,
-                                reply_markup=kb,
-                                parse_mode="HTML",
-                            )
-                            prog_text = text
-                        except TelegramAPIError:
-                            pass
-                    if task.status in ("succeeded", "failed", "timed_out", "cancelled"):
-                        prog_tid = prog_mid = prog_text = None
-                if event.type != "task.updated" and cfg.events.get(event.type, False):
-                    await bot.send_message(
-                        self.user,
-                        EVENT_LABELS.get(event.type, event.type),
-                        reply_markup=self._event_keyboard(event),
-                        parse_mode="HTML",
-                    )
-            elif cfg.events.get(event.type, False):
-                await bot.send_message(
-                    self.user,
-                    EVENT_LABELS.get(event.type, event.type),
-                    reply_markup=self._event_keyboard(event),
-                    parse_mode="HTML",
-                )
+            progress = await self._dispatch_notification(bot, event, cfg, prefix, progress)
             cursor = event.sequence
         with self.db.transaction(True) as store:
             fresh = state(store)
             if fresh.enabled and fresh.cursor == cfg.cursor:
                 fresh.cursor = cursor
-                fresh.progress_task_id = prog_tid
-                fresh.progress_msg_id = prog_mid
-                fresh.progress_text = prog_text
+                fresh.progress_task_id, fresh.progress_msg_id, fresh.progress_text = progress
                 store.save(fresh)
 
     async def clear_wait(self, bot, ids):
