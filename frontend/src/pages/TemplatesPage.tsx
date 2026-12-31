@@ -117,7 +117,7 @@ export function TemplatesPage() {
         JSON.stringify(exported, null, 2),
         'application/json',
       )
-      toast.success(`已导出模板「${tpl.name}」（TemplateInput，不含 ID 与凭据）`)
+      toast.success(`已导出模板「${tpl.name}」（不含 ID 与凭据）`)
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '导出失败')
     } finally {
@@ -167,7 +167,7 @@ export function TemplatesPage() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border-subtle bg-bg-surface px-4 py-3">
         <div className="text-xs text-text-secondary">
-          支持按后端插件 Schema 编辑内置模板草稿；导入导出严格使用 <code className="font-mono">TemplateInput</code>，不含 ID、默认值标记、密钥或信任状态。
+          支持按后端应用规范编辑内置模板草稿；导入导出仅包含模板配置本身，不含 ID、默认值标记、密钥或信任状态。
         </div>
         <div className="flex items-center gap-2">
           <input
@@ -327,7 +327,7 @@ export function TemplatesPage() {
       <Dialog open={editorOpen} onOpenChange={setEditorOpen}>
         <DialogContent
           title={editor.id ? '编辑部署模板' : '新建部署模板'}
-          description="内置应用按后端 JSON Schema 校验并渲染；仅提交非敏感标量参数"
+          description="内置应用按后端参数规范校验并渲染；仅提交非敏感标量参数"
         >
           <form
             className="space-y-3.5"
@@ -390,7 +390,7 @@ export function TemplatesPage() {
               />
             </div>
             <div>
-              <Label htmlFor="tpl-kind">应用类型 (Kind)</Label>
+              <Label htmlFor="tpl-kind">应用类型</Label>
               <SelectField
                 id="tpl-kind"
                 value={editor.kind}

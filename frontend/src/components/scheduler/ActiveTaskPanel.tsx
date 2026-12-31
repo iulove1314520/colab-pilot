@@ -50,7 +50,7 @@ export function ActiveTaskPanel({
                   task.status === 'reconciling'
                 }
               >
-                {task.status}
+                {TASK_STATE_BADGE[task.status].label}
               </Badge>
             </div>
           }
@@ -103,7 +103,7 @@ export function ActiveTaskPanel({
         open={cancelConfirmOpen}
         onOpenChange={setCancelConfirmOpen}
         title="取消当前 GPU 调度任务"
-        description="取消后将停止后续重试；若此时有在途请求，任务可能短时进入 reconciling 对账状态。"
+        description="取消后将停止后续重试；若此时有在途请求，任务可能短时进入状态对账中。"
         confirmLabel="确认取消"
         destructive
         loading={isCancelling}

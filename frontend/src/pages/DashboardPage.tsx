@@ -29,7 +29,11 @@ import {
   StaleDataBanner,
 } from '@/components/ui/StateViews'
 import { useAnalytics, useDashboard, useHistory, useSessions } from '@/hooks'
-import { RATE_SOURCE_LABEL } from '@/lib/domainLabels'
+import {
+  getHistoryStatusBadge,
+  HEALTH_PROVIDER_BADGE,
+  RATE_SOURCE_LABEL,
+} from '@/lib/domainLabels'
 import {
   formatCu,
   formatCuRate,
@@ -95,26 +99,14 @@ function RecentHistoryContent({
           {items.map((item, idx) => {
             const id = item.session?.id ?? item.task.id ?? `row-${idx}`
             const gpu = item.session?.gpu ?? item.task.current_gpu ?? '--'
-            const status = item.task.status
+            const statusBadge = getHistoryStatusBadge(item.task.status)
             const createdAt = item.task.created_at
             return (
               <tr key={id} className="hover:bg-bg-subtle/40 transition-colors">
                 <td className="mono-num px-4 py-2.5 font-medium text-text-primary">{id}</td>
                 <td className="px-4 py-2.5 text-text-secondary">{gpu}</td>
                 <td className="px-4 py-2.5">
-                  <Badge
-                    tone={
-                      status === 'succeeded'
-                        ? 'active'
-                        : status === 'timed_out'
-                          ? 'warn'
-                          : status === 'failed'
-                            ? 'danger'
-                            : 'neutral'
-                    }
-                  >
-                    {status}
-                  </Badge>
+                  <Badge tone={statusBadge.tone}>{statusBadge.label}</Badge>
                 </td>
                 <td className="mono-num px-4 py-2.5 text-right text-text-secondary">
                   {formatDurationSeconds(item.wait_seconds)}
@@ -235,7 +227,7 @@ export function DashboardPage() {
           <div className="flex items-center gap-2">
             <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
             <span>
-              当前后端 Provider 模式为 <strong className="font-mono uppercase">{health.provider}</strong>
+              当前后端运行模式为 <strong>{HEALTH_PROVIDER_BADGE[health.provider].label}</strong>
               （版本 {health.version}），此模式下不会分配真实 Google Colab GPU 资源。
             </span>
           </div>
@@ -320,7 +312,7 @@ export function DashboardPage() {
         <Panel className="lg:col-span-2">
           <PanelHeader
             title="近期算力消费曲线"
-            description="基于 /api/v1/analytics?group_by=day 聚合（未知消费不按 0 累加）"
+            description="按日聚合近期算力消费趋势（未知消费不按 0 累加）"
             action={
               <Link to="/analytics" className="text-xs text-accent hover:underline">
                 完整分析

@@ -4,6 +4,7 @@ import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { LogViewer } from '@/components/ui/LogViewer'
 import { SCHEDULER_POLL_INTERVAL_MS, useTaskAttempts, useTaskLogs } from '@/hooks'
+import { TASK_STATE_BADGE } from '@/lib/domainLabels'
 import { formatCountdown, formatDateTime, formatDurationSeconds } from '@/lib/utils'
 import type { AttemptRecord, Page, Task } from '@/types/api'
 
@@ -14,19 +15,13 @@ interface TaskDiagnosticsBodyProps {
   isTaskInFlight: boolean
 }
 
-function getAttemptTone(status: AttemptRecord['status']): 'active' | 'danger' | 'neutral' {
-  if (status === 'succeeded') return 'active'
-  if (status === 'failed') return 'danger'
-  return 'neutral'
-}
-
 function formatAllocationResult(att: AttemptRecord): string {
   if (att.allocated_gpu) {
     const vramSuffix = att.vram_mib ? ` (${Math.round(att.vram_mib / 1024)}GB)` : ''
     return `${att.allocated_gpu}${vramSuffix}`
   }
   if (att.observed_count != null) {
-    return `observed: ${att.observed_count}`
+    return `已观测分配：${att.observed_count} 次`
   }
   return '--'
 }
@@ -46,7 +41,7 @@ function AttemptsTable({ attemptsPage, attemptsPageIdx, onPageChange }: Attempts
     <div className="overflow-hidden rounded-lg border border-border-subtle bg-bg-inset">
       <div className="flex items-center justify-between border-b border-border-subtle bg-bg-subtle/60 px-3 py-2 text-xs">
         <span className="font-medium text-text-secondary">
-          各次尝试记录 (Attempts · {total})
+          各次尝试记录（共 {total} 次）
         </span>
         {total > ATTEMPTS_LIMIT ? (
           <div className="flex items-center gap-1">
@@ -97,7 +92,9 @@ function AttemptsTable({ attemptsPage, attemptsPageIdx, onPageChange }: Attempts
                   <td className="mono-num px-3 py-2 text-text-secondary">#{att.number}</td>
                   <td className="mono-num px-3 py-2 text-text-primary">{att.gpu}</td>
                   <td className="px-3 py-2">
-                    <Badge tone={getAttemptTone(att.status)}>{att.status}</Badge>
+                    <Badge tone={TASK_STATE_BADGE[att.status].tone}>
+                      {TASK_STATE_BADGE[att.status].label}
+                    </Badge>
                   </td>
                   <td className="mono-num px-3 py-2 text-status-warn">
                     {att.error ?? '--'}

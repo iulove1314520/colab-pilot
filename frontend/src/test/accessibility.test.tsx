@@ -175,7 +175,7 @@ describe('Keyboard focus and accessibility controls', () => {
     await waitFor(() => {
       expect(extRow).toHaveAttribute('aria-selected', 'true')
       expect(pilotRow).toHaveAttribute('aria-selected', 'false')
-      expect(screen.getByText('手动 SSH 映射 (operator_ssh · 仅展示)')).toBeInTheDocument()
+      expect(screen.getByText('手动 SSH 映射（仅展示）')).toBeInTheDocument()
     })
 
     // Select pilot session back via keyboard Space
@@ -185,7 +185,7 @@ describe('Keyboard focus and accessibility controls', () => {
     await waitFor(() => {
       expect(pilotRow).toHaveAttribute('aria-selected', 'true')
       expect(extRow).toHaveAttribute('aria-selected', 'false')
-      expect(screen.getByText('模拟采样 (mock)')).toBeInTheDocument()
+      expect(screen.getByText('模拟采样')).toBeInTheDocument()
     })
   })
 

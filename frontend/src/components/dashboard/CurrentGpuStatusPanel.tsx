@@ -9,6 +9,11 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { ProgressBar } from '@/components/ui/Progress'
 import { EmptyState, InlineErrorBanner } from '@/components/ui/StateViews'
 import { useClaimSession, useExtendSession, useStopSession } from '@/hooks'
+import {
+  getMetricsSourceBadge,
+  SESSION_OWNERSHIP_LABEL,
+  SESSION_STATE_BADGE,
+} from '@/lib/domainLabels'
 import { cn, formatCountdown, formatDateTime, formatNumber, getErrorMessage } from '@/lib/utils'
 import type { HealthProvider, Session } from '@/types/api'
 
@@ -149,12 +154,11 @@ function formatPanelDescription(
   provider: HealthProvider,
 ): string {
   if (!primarySession) return '主运行实例硬件快照'
-  const source =
-    primarySession.metrics.source ?? (provider === 'mock' ? 'legacy mock' : 'unavailable')
+  const sourceLabel = getMetricsSourceBadge(primarySession.metrics.source, provider).label
   const timestamp = primarySession.metrics.sampled_at
     ? ` · ${formatDateTime(primarySession.metrics.sampled_at)}`
     : ''
-  return `来源：${source}${timestamp}`
+  return `来源：${sourceLabel}${timestamp}`
 }
 
 export interface CurrentGpuStatusPanelProps {
@@ -210,11 +214,11 @@ function ActiveSessionBody({
           {!isPilotOwned ? (
             <Badge tone="warn">
               <Lock className="h-3 w-3" aria-hidden="true" />
-              只读 ({session.ownership})
+              只读（{SESSION_OWNERSHIP_LABEL[session.ownership]}）
             </Badge>
           ) : null}
-          <Badge tone={session.status === 'active' ? 'active' : 'warn'} dot>
-            {session.status}
+          <Badge tone={SESSION_STATE_BADGE[session.status].tone} dot>
+            {SESSION_STATE_BADGE[session.status].label}
           </Badge>
         </div>
       </div>
@@ -335,7 +339,7 @@ export function CurrentGpuStatusPanel({
   }, [hasDeadline])
 
   const claimMutation = useClaimSession({
-    onSuccess: () => toast.success('已确认接管实例，claim_by 倒计时已清除'),
+    onSuccess: () => toast.success('已确认接管实例，接管倒计时已清除'),
     onError: (err) => toast.error(getErrorMessage(err) ?? '接管失败'),
   })
 
@@ -347,7 +351,7 @@ export function CurrentGpuStatusPanel({
   const stopMutation = useStopSession({
     onSuccess: () => {
       setStopTarget(null)
-      toast.info('实例已进入 releasing 状态，等待远端确认释放')
+      toast.info('实例正在释放中，等待远端确认释放')
     },
     onError: (err) => toast.error(getErrorMessage(err) ?? '停止实例失败'),
   })
@@ -397,7 +401,7 @@ export function CurrentGpuStatusPanel({
           if (!open) setStopTarget(null)
         }}
         title={`停止实例 ${stopTarget?.id ?? ''}`}
-        description="停止操作将进入 releasing 状态，直至后端确认远端 Colab 运行时彻底释放。"
+        description="停止操作将进入释放中状态，直至后端确认远端 Colab 运行时彻底释放。"
         warningNote="警告：实例本地磁盘（/content）中未保存至 Google Drive 或外部存储的临时数据可能永久丢失。"
         confirmLabel="确认停止实例"
         destructive

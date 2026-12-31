@@ -15,7 +15,7 @@ const ACTIONABLE_TASK_STATES = new Set<TaskState>([
   'paused',
 ])
 
-const DEPLOY_DISABLED_TOOLTIP = '需要先有运行中的 Pilot GPU 实例才能部署应用'
+const DEPLOY_DISABLED_TOOLTIP = '需要先有运行中的托管 GPU 实例才能部署应用'
 
 function isActionableTask(task: Task | null): task is Task {
   return task !== null && ACTIONABLE_TASK_STATES.has(task.status)

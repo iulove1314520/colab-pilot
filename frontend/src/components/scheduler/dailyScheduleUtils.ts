@@ -1,3 +1,4 @@
+import { AUTO_SCHEDULE_OUTCOME_BADGE } from '@/lib/domainLabels'
 import { DEFAULT_POLICY } from '@/stores/draftStore'
 import type { AutoSchedule, AutoScheduleOutcome, Gpu, Policy } from '@/types/api'
 
@@ -152,22 +153,10 @@ export function getOutcomeDisplay(outcome: AutoScheduleOutcome | null): {
   label: string
   tone: 'active' | 'warn' | 'danger' | 'neutral'
 } {
-  switch (outcome) {
-    case 'triggered':
-      return { label: 'triggered (已触发)', tone: 'active' }
-    case 'skipped_busy':
-      return { label: 'skipped_busy (已有运行任务)', tone: 'warn' }
-    case 'skipped_no_account':
-      return { label: 'skipped_no_account (无可用账号)', tone: 'warn' }
-    case 'skipped_readonly':
-      return { label: 'skipped_readonly (后端只读)', tone: 'danger' }
-    case 'skipped_blocked':
-      return { label: 'skipped_blocked (预算/策略阻断)', tone: 'danger' }
-    case 'skipped_error':
-      return { label: 'skipped_error (触发失败)', tone: 'danger' }
-    default:
-      return { label: '暂无执行记录', tone: 'neutral' }
+  if (!outcome) {
+    return { label: '暂无执行记录', tone: 'neutral' }
   }
+  return AUTO_SCHEDULE_OUTCOME_BADGE[outcome]
 }
 
 export function isReadOnlyUnsupportedError(error: unknown): boolean {
