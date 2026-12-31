@@ -114,7 +114,7 @@ class ColabDeploymentRunner:
             session_id = dep.session_id
             config = dep.configuration
 
-        def on_stage(stage_name, status, detail):
+        def on_stage(stage_name, status):
             with self.db.transaction(True) as store:
                 current = store.get(Deployment, dep_id, False)
                 if not current or current.status != "running":

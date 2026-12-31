@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 import runtime as rt
 from main import create_app
 from models import Event, Session, Task
+from scheduler import Allocation
 from storage import now
 from test_contract import check
 
@@ -30,8 +31,16 @@ def send(c, url, body=None, key=None, status=200, method="POST"):
     return res.json()
 
 
+class MockProvider:
+    async def allocate(self, gpu):
+        return Allocation(uuid4().hex, gpu, rt.VRAM[gpu])
+
+    async def inventory(self):
+        return []
+
+
 def tick(c):
-    asyncio.run(rt.tick(c.app.state.db, rt.MockProvider()))
+    asyncio.run(rt.tick(c.app.state.db, MockProvider()))
 
 
 def test_lifecycle(tmp_path):
@@ -240,7 +249,7 @@ def test_online_backup(tmp_path):
 def test_backoff_survives_restart(tmp_path):
     from scheduler import ErrorCode, Rejected
 
-    class Limited(rt.MockProvider):
+    class Limited(MockProvider):
         async def allocate(self, gpu):
             raise Rejected(ErrorCode.RATE_LIMITED, 600)
 

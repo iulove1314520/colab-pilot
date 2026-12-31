@@ -173,10 +173,10 @@ class WebAuth:
         sess = self.store.get_session(sid)
         return bool(sess and sess.expires_at > now())
 
-    def issue_cookie(self, method: Literal["token", "passkey"]) -> SessionCookie:
+    def issue_cookie(self) -> SessionCookie:
         sid = uuid4().hex
         expires_at = now() + timedelta(seconds=SESSION_TTL)
-        sess = WebSession(id=sid, expires_at=expires_at, method=method)
+        sess = WebSession(id=sid, expires_at=expires_at)
         self.store.save_session(sess)
         value = self._sign(sid, int(expires_at.timestamp()))
         return SessionCookie(
@@ -299,7 +299,7 @@ class WebAuth:
             new_sign_count=verified.new_sign_count,
             used_at=now(),
         )
-        cookie = self.issue_cookie("passkey")
+        cookie = self.issue_cookie()
         status = AuthSessionStatus(
             authenticated=True,
             method="cookie",

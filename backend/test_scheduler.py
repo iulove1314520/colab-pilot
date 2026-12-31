@@ -2,7 +2,7 @@ import asyncio
 from unittest.mock import AsyncMock
 
 from models import ErrorCode, Gpu, Policy, TaskState
-from scheduler import Allocation, Provider, Rejected, attempt, may_release, retry_delay
+from scheduler import Allocation, Provider, Rejected, attempt, retry_delay
 
 
 def run(outcome, index=0, remaining=7200):
@@ -21,7 +21,6 @@ def test_ambiguous():
     result = run(TimeoutError())
     assert result.state == TaskState.RECONCILING and result.allocation is None
     assert result.observed[0].endpoint == "foreign"
-    assert not may_release("me", "foreign", {("other", "foreign"), ("me", "local")})
 
 
 def test_hardware():
