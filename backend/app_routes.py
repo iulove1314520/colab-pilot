@@ -96,13 +96,19 @@ def validate_settings_update(
     add_seconds(at or now(), max(updated.claim_minutes, updated.run_minutes) * 60)
 
 
-def _read_local_dashboard_state(db):
+def _read_colab_dashboard(db, info: Health, account: Account | None) -> Dashboard:
     with db.transaction() as store:
-        return (
-            store.active(Task),
-            store.active(Session),
-            deployments.latest(store),
-        )
+        active_task = store.active(Task)
+        active_session = store.active(Session)
+        last_dep = deployments.latest(store)
+    return assemble_dashboard(
+        health=info,
+        account=account,
+        task=active_task,
+        session=active_session,
+        last_deployment=last_dep,
+        enrich_telemetry=True,
+    )
 
 
 def _read_mock_dashboard(db, info: Health) -> Dashboard:
@@ -126,17 +132,7 @@ async def _read_dashboard(mode: str, db, access, request: Request) -> Dashboard:
         return assemble_dashboard(health=info)
     if access:
         account, _ = await asyncio.to_thread(access.read)
-        active_task, active_session, last_dep = await asyncio.to_thread(
-            _read_local_dashboard_state, db
-        )
-        return assemble_dashboard(
-            health=info,
-            account=account,
-            task=active_task,
-            session=active_session,
-            last_deployment=last_dep,
-            enrich_telemetry=True,
-        )
+        return await asyncio.to_thread(_read_colab_dashboard, db, info, account)
     return await asyncio.to_thread(_read_mock_dashboard, db, info)
 
 

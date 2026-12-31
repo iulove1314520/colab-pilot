@@ -191,6 +191,24 @@ class ColabAutoScheduler:
         _record(store, window, "triggered", at, task_id=created.id)
         return False
 
+    def _commit_trigger(self, store, window, vault_id, account, inventory) -> bool:
+        at = storage.now()
+        active = _active_window(store, window, at)
+        if not active:
+            return False
+        sched, current = active
+        if (current.end - at).total_seconds() < auto_schedule.MIN_REMAINING_SECONDS:
+            return False
+        validated = self._validate_trigger_preconditions(
+            store, sched, window, vault_id, account, at
+        )
+        if validated is None:
+            return False
+        config, policy = validated
+        return self._evaluate_and_trigger(
+            store, sched, window, account, inventory, config, policy, at
+        )
+
     async def trigger_auto_schedule(self, window, vault_id):
         if not self.access.allow_allocate:
             return
@@ -198,25 +216,13 @@ class ColabAutoScheduler:
         try:
             account, inventory = await asyncio.to_thread(self.access.read)
         except Problem as exc:
-            self._record_read_error(window, vault_id, exc)
+            await asyncio.to_thread(self._record_read_error, window, vault_id, exc)
             return
-        low_balance_alert = False
-        with self.db.transaction(True) as store:
-            at = storage.now()
-            active = _active_window(store, window, at)
-            if not active:
-                return
-            sched, current = active
-            if (current.end - at).total_seconds() < auto_schedule.MIN_REMAINING_SECONDS:
-                return
-            validated = self._validate_trigger_preconditions(
-                store, sched, window, vault_id, account, at
-            )
-            if validated is None:
-                return
-            config, policy = validated
-            low_balance_alert = self._evaluate_and_trigger(
-                store, sched, window, account, inventory, config, policy, at
-            )
+        low_balance_alert = await self.db.run_transaction(
+            lambda store: self._commit_trigger(store, window, vault_id, account, inventory),
+            write=True,
+        )
         if low_balance_alert:
-            self.access.alert(account.id, "account.low_balance", True)
+            await asyncio.to_thread(
+                self.access.alert, account.id, "account.low_balance", True
+            )

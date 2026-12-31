@@ -218,9 +218,9 @@ class ColabAllocator:
         try:
             account, inventory = await asyncio.to_thread(self.access.read)
         except Problem as exc:
-            self._handle_dispatch_read_error(task.id, exc)
+            await asyncio.to_thread(self._handle_dispatch_read_error, task.id, exc)
             return
-        reserved = self._prepare_dispatch(task.id, account, inventory)
+        reserved = await asyncio.to_thread(self._prepare_dispatch, task.id, account, inventory)
         if not reserved:
             return
         vault_id, email, raw, creds = await asyncio.to_thread(self._transport.credentials)
@@ -239,14 +239,14 @@ class ColabAllocator:
                 gpu=result.allocation.gpu, allocated_at=storage.now(),
                 balance=account.balance_cu, vram_mib=result.allocation.vram_mib,
             )
-            with self.db.transaction(True) as store:
-                store.save(pending)
+            await self.db.run_transaction(lambda store: store.save(pending), write=True)
         await asyncio.to_thread(self._transport.save_if_refreshed, vault_id, email, raw, creds)
         if pending:
             await self._hardware.verify_hardware(reserved, pending, provider.proxy)
             return
-        self.complete_attempt(
-            reserved, result, account.balance_cu, reconcile_error=provider.reconcile_error
+        await asyncio.to_thread(
+            self.complete_attempt,
+            reserved, result, account.balance_cu, reconcile_error=provider.reconcile_error,
         )
 
     def _complete_succeeded(self, store, current, result, balance, pending, at):

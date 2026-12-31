@@ -222,12 +222,7 @@ class TelegramService:
         except (TelegramAPIError, TimeoutError):
             raise Problem("provider_unavailable", 503) from None
         ack = Ack(id=delivery_id, ok=True)
-
-        def confirm():
-            with self.db.transaction(True) as store:
-                store.update_receipt_response(key, ack)
-
-        await asyncio.to_thread(confirm)
+        await self.db.run_transaction(lambda store: store.update_receipt_response(key, ack), write=True)
         return ack
 
     def _validate_schedule_wait(self, action, arg, at):
@@ -278,17 +273,17 @@ class TelegramService:
         return None
 
     async def _send_event(self, bot, event):
+        keyboard = await asyncio.to_thread(self._event_keyboard, event)
         await bot.send_message(
             self.user,
             EVENT_LABELS.get(event.type, event.type),
-            reply_markup=self._event_keyboard(event),
+            reply_markup=keyboard,
             parse_mode="HTML",
         )
 
     async def _update_progress_message(self, bot, prefix, progress):
         prog_tid, prog_mid, prog_text = progress
-        with self.db.transaction() as store:
-            task = store.get(Task, prog_tid, False)
+        task = await self.db.run_transaction(lambda store: store.get(Task, prog_tid, False))
         if not task:
             return progress
         text, kb = format_task_progress(task, prefix)
@@ -304,8 +299,7 @@ class TelegramService:
 
     async def _dispatch_notification(self, bot, event, cfg, prefix, progress):
         if event.type == "task.started" and cfg.events.get("task.started", False):
-            with self.db.transaction() as store:
-                task = store.get(Task, event.resource_id, False)
+            task = await self.db.run_transaction(lambda store: store.get(Task, event.resource_id, False))
             if task:
                 text, kb = format_task_progress(task, prefix)
                 sent = await bot.send_message(self.user, text, reply_markup=kb, parse_mode="HTML")
@@ -326,6 +320,14 @@ class TelegramService:
             await self._send_event(bot, event)
         return progress
 
+    @staticmethod
+    def _save_notify_cursor(store, expected_cursor, cursor, progress):
+        fresh = state(store)
+        if fresh.enabled and fresh.cursor == expected_cursor:
+            fresh.cursor = cursor
+            fresh.progress_task_id, fresh.progress_msg_id, fresh.progress_text = progress
+            store.save(fresh)
+
     async def notify(self, bot):
         cfg = await asyncio.to_thread(self.current)
         if not cfg.enabled:
@@ -339,12 +341,7 @@ class TelegramService:
         for event in events or []:
             progress = await self._dispatch_notification(bot, event, cfg, prefix, progress)
             cursor = event.sequence
-        with self.db.transaction(True) as store:
-            fresh = state(store)
-            if fresh.enabled and fresh.cursor == cfg.cursor:
-                fresh.cursor = cursor
-                fresh.progress_task_id, fresh.progress_msg_id, fresh.progress_text = progress
-                store.save(fresh)
+        await self.db.run_transaction(lambda store: self._save_notify_cursor(store, cfg.cursor, cursor, progress), write=True)
 
     async def clear_wait(self, bot, ids):
         await asyncio.sleep(5)
