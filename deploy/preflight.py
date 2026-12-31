@@ -21,75 +21,29 @@ def readable_by_backend(path, directory=False):
     return (info.st_mode >> shift) & bits == bits
 
 
-def inspect_config(config):
-    errors = []
+def _check_web_service(web, backend_port, require):
+    require(
+        web.get("read_only")
+        and not web.get("privileged")
+        and "ALL" in web.get("cap_drop", [])
+        and "no-new-privileges:true" in web.get("security_opt", []),
+        "web container restrictions missing",
+    )
+    web_ports = web.get("ports", [])
+    require(
+        len(web_ports) == 1
+        and web_ports[0].get("host_ip") == "127.0.0.1"
+        and web_ports[0].get("target") == 8080,
+        "web binding must be loopback only",
+    )
+    web_port = int(web_ports[0]["published"]) if web_ports else 0
+    require(
+        1024 <= web_port <= 65535 and web_port != backend_port,
+        "invalid web port",
+    )
 
-    def require(condition, reason):
-        if not condition:
-            errors.append(reason)
 
-    require(config.get("name") == "colab-pilot", "unexpected project name")
-    services = config["services"]
-    require(
-        set(services) <= {"backend", "web"} and "backend" in services,
-        "unexpected services",
-    )
-    app = services["backend"]
-    require(
-        app.get("read_only")
-        and not app.get("privileged")
-        and "ALL" in app.get("cap_drop", [])
-        and "no-new-privileges:true" in app.get("security_opt", []),
-        "container restrictions missing",
-    )
-    require(
-        not app.get("network_mode")
-        and not app.get("devices")
-        and not app.get("cap_add"),
-        "unsafe container settings",
-    )
-    ports = app.get("ports", [])
-    require(
-        len(ports) == 1
-        and ports[0].get("host_ip") == "127.0.0.1"
-        and ports[0].get("target") == 8000,
-        "management binding must be loopback only",
-    )
-    port = int(ports[0]["published"]) if ports else 0
-    require(1024 <= port <= 65535, "invalid management port")
-    if "web" in services:
-        web = services["web"]
-        require(
-            web.get("read_only")
-            and not web.get("privileged")
-            and "ALL" in web.get("cap_drop", [])
-            and "no-new-privileges:true" in web.get("security_opt", []),
-            "web container restrictions missing",
-        )
-        web_ports = web.get("ports", [])
-        require(
-            len(web_ports) == 1
-            and web_ports[0].get("host_ip") == "127.0.0.1"
-            and web_ports[0].get("target") == 8080,
-            "web binding must be loopback only",
-        )
-        web_port = int(web_ports[0]["published"]) if web_ports else 0
-        require(
-            1024 <= web_port <= 65535 and web_port != port,
-            "invalid web port",
-        )
-    env = app["environment"]
-    token = env.get("PILOT_TOKEN") or ""
-    require(
-        len(token) >= 32
-        and token.isascii()
-        and token.isalnum()
-        and len(set(token)) >= 8,
-        "operator token missing, invalid or repetitive",
-    )
-    mode = env.get("PILOT_PROVIDER")
-    require(mode in {"disabled", "mock", "colab"}, "invalid provider")
-    origin = env.get("PILOT_ORIGIN") or ""
+def _check_origin(origin, mode, errors, require):
     if origin:
         url = urlsplit(origin)
         require(
@@ -109,6 +63,9 @@ def inspect_config(config):
             errors.append("invalid origin port")
     elif mode != "disabled":
         errors.append("PILOT_ORIGIN missing")
+
+
+def _check_mounts_and_secrets(app, env, mode, require):
     mounts = {v["target"]: v for v in app.get("volumes", [])}
     require(
         set(mounts) <= {"/data", "/run/pilot", "/run/pilot-probes"}
@@ -175,6 +132,59 @@ def inspect_config(config):
                 "container user 10001 cannot read " + name,
             )
             require(not path.stat().st_mode & 0o007, "world-accessible " + name)
+
+
+def inspect_config(config):
+    errors = []
+
+    def require(condition, reason):
+        if not condition:
+            errors.append(reason)
+
+    require(config.get("name") == "colab-pilot", "unexpected project name")
+    services = config["services"]
+    require(
+        set(services) <= {"backend", "web"} and "backend" in services,
+        "unexpected services",
+    )
+    app = services["backend"]
+    require(
+        app.get("read_only")
+        and not app.get("privileged")
+        and "ALL" in app.get("cap_drop", [])
+        and "no-new-privileges:true" in app.get("security_opt", []),
+        "container restrictions missing",
+    )
+    require(
+        not app.get("network_mode")
+        and not app.get("devices")
+        and not app.get("cap_add"),
+        "unsafe container settings",
+    )
+    ports = app.get("ports", [])
+    require(
+        len(ports) == 1
+        and ports[0].get("host_ip") == "127.0.0.1"
+        and ports[0].get("target") == 8000,
+        "management binding must be loopback only",
+    )
+    port = int(ports[0]["published"]) if ports else 0
+    require(1024 <= port <= 65535, "invalid management port")
+    if "web" in services:
+        _check_web_service(services["web"], port, require)
+    env = app["environment"]
+    token = env.get("PILOT_TOKEN") or ""
+    require(
+        len(token) >= 32
+        and token.isascii()
+        and token.isalnum()
+        and len(set(token)) >= 8,
+        "operator token missing, invalid or repetitive",
+    )
+    mode = env.get("PILOT_PROVIDER")
+    require(mode in {"disabled", "mock", "colab"}, "invalid provider")
+    _check_origin(env.get("PILOT_ORIGIN") or "", mode, errors, require)
+    _check_mounts_and_secrets(app, env, mode, require)
     return errors, port
 
 
@@ -183,14 +193,7 @@ def command(args):
     return result.stdout
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--integrations", action="store_true")
-    parser.add_argument("--web", action="store_true")
-    parser.add_argument("--telemetry", action="store_true")
-    parser.add_argument("--config-only", action="store_true")
-    parser.add_argument("--compose-bin", type=Path, help="Standalone Compose v2 binary")
-    args = parser.parse_args()
+def _build_compose_command(args):
     compose = (
         [str(args.compose_bin.resolve())] if args.compose_bin else ["docker", "compose"]
     )
@@ -201,6 +204,63 @@ def main():
         compose += ["-f", "deploy/web.yml"]
     if args.telemetry:
         compose += ["-f", "deploy/telemetry.yml"]
+    return compose
+
+
+def _run_host_checks(port, web_port, errors):
+    if sys.platform != "linux":
+        errors.append("first install requires a Linux host")
+    if os.environ.get("DOCKER_HOST") or not command(
+        [
+            "docker",
+            "context",
+            "inspect",
+            "--format",
+            "{{.Endpoints.docker.Host}}",
+        ]
+    ).strip().startswith(b"unix://"):
+        errors.append("local Docker socket required")
+    elif command(
+        [
+            "docker",
+            "ps",
+            "-aq",
+            "--filter",
+            "label=com.docker.compose.project=colab-pilot",
+        ]
+    ).strip():
+        errors.append("existing Compose project detected")
+    elif command(
+        [
+            "docker",
+            "volume",
+            "ls",
+            "-q",
+            "--filter",
+            "name=^colab-pilot_pilot_data$",
+        ]
+    ).strip():
+        errors.append("existing database volume detected")
+    for check_port, label in (
+        (port, "management port unavailable"),
+        *([(web_port, "web port unavailable")] if web_port else []),
+    ):
+        with socket.socket() as sock:
+            try:
+                sock.bind(("127.0.0.1", check_port))
+            except OSError:
+                errors.append(label)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--integrations", action="store_true")
+    parser.add_argument("--web", action="store_true")
+    parser.add_argument("--telemetry", action="store_true")
+    parser.add_argument("--config-only", action="store_true")
+    parser.add_argument("--compose-bin", type=Path, help="Standalone Compose v2 binary")
+    args = parser.parse_args()
+    compose = _build_compose_command(args)
     try:
         config = json.loads(command([*compose, "config", "--format", "json"]))
         errors, port = inspect_config(config)
@@ -210,48 +270,7 @@ def main():
         if env.is_file() and env.stat().st_mode & 0o077:
             errors.append("restrict .env to its owner")
         if not args.config_only:
-            if sys.platform != "linux":
-                errors.append("first install requires a Linux host")
-            if os.environ.get("DOCKER_HOST") or not command(
-                [
-                    "docker",
-                    "context",
-                    "inspect",
-                    "--format",
-                    "{{.Endpoints.docker.Host}}",
-                ]
-            ).strip().startswith(b"unix://"):
-                errors.append("local Docker socket required")
-            elif command(
-                [
-                    "docker",
-                    "ps",
-                    "-aq",
-                    "--filter",
-                    "label=com.docker.compose.project=colab-pilot",
-                ]
-            ).strip():
-                errors.append("existing Compose project detected")
-            elif command(
-                [
-                    "docker",
-                    "volume",
-                    "ls",
-                    "-q",
-                    "--filter",
-                    "name=^colab-pilot_pilot_data$",
-                ]
-            ).strip():
-                errors.append("existing database volume detected")
-            for check_port, label in (
-                (port, "management port unavailable"),
-                *([(web_port, "web port unavailable")] if web_port else []),
-            ):
-                with socket.socket() as sock:
-                    try:
-                        sock.bind(("127.0.0.1", check_port))
-                    except OSError:
-                        errors.append(label)
+            _run_host_checks(port, web_port, errors)
     except (
         OSError,
         subprocess.SubprocessError,

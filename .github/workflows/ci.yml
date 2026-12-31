@@ -50,9 +50,11 @@ jobs:
         working-directory: frontend
         run: npm ci
 
-      - name: Lint backend
-        working-directory: backend
-        run: ruff check .
+      - name: Check Python formatting (backend and deploy)
+        run: ruff format --check backend deploy
+
+      - name: Lint Python (backend and deploy)
+        run: ruff check backend deploy
 
       - name: Run backend tests and contract validation
         working-directory: backend

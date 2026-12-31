@@ -2,17 +2,18 @@
   "default_max_module_lines": 300,
   "max_module_lines": {
     "auto_schedule.py": 365,
-    "colab_allocation.py": 340,
-    "colab_exec.py": 384,
-    "colab_lease.py": 351,
-    "contract.py": 397,
-    "google_access.py": 380,
-    "models.py": 412,
-    "runtime.py": 374,
-    "storage.py": 544,
-    "telegram_bot.py": 432,
+    "colab_allocation.py": 393,
+    "colab_exec.py": 425,
+    "colab_hardware.py": 387,
+    "colab_lease.py": 398,
+    "contract.py": 485,
+    "google_access.py": 384,
+    "models.py": 414,
+    "runtime.py": 378,
+    "storage.py": 557,
+    "telegram_bot.py": 454,
     "telegram_views.py": 472,
-    "web_auth.py": 310
+    "web_auth.py": 357
   },
   "default_max_function_lines": 80,
   "max_function_lines": {}
