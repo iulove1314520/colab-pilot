@@ -46,7 +46,6 @@ export type Health = Schemas['Health']
 export type Rate = Schemas['Rate']
 export type Account = Schemas['Account']
 export type Candidate = Schemas['Candidate']
-export type RetryPolicy = Schemas['Retry']
 export type Policy = Schemas['Policy']
 export type Hardware = Schemas['Hardware']
 export type Metrics = Schemas['Metrics']
@@ -141,8 +140,6 @@ export interface WsReadyFrame {
 export interface WsHeartbeatFrame {
   type: 'heartbeat'
 }
-
-export type TelegramEventMap = Record<NotificationEvent, boolean>
 
 export interface Page<T> {
   items: T[]

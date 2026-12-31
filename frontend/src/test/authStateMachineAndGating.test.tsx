@@ -48,7 +48,6 @@ function resetAuthStore(overrides: Partial<ReturnType<typeof useAuthStore.getSta
     authMethod: 'cookie',
     passkeyRegistered: true,
     passkeySupported: true,
-    rpId: 'colab.example.com',
     ...overrides,
   })
 }

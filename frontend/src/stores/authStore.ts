@@ -21,7 +21,6 @@ interface AuthState {
   authMethod: AuthMethod
   passkeyRegistered: boolean
   passkeySupported: boolean
-  rpId: string | null
   startSessionCheck: () => void
   markBackendUnreachable: (detail: string) => void
   markSessionExpired: (reason?: string) => void
@@ -40,7 +39,6 @@ export const useAuthStore = create<AuthState>((set) => ({
   authMethod: 'none',
   passkeyRegistered: false,
   passkeySupported: false,
-  rpId: null,
   startSessionCheck: () =>
     set({
       authStatus: 'checking',
@@ -105,7 +103,6 @@ export const useAuthStore = create<AuthState>((set) => ({
       authMethod: status.method,
       passkeyRegistered: status.passkey_registered,
       passkeySupported: status.passkey_supported,
-      rpId: status.rp_id,
       lastAuthError: status.authenticated ? null : state.lastAuthError,
     })),
   markLoggedOut: (reason) =>
