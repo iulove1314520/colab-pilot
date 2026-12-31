@@ -80,6 +80,22 @@ def test_runtime_common_dependency_boundary():
     )
 
 
+def test_telegram_views_dependency_boundary():
+    path = BACKEND_DIR / "telegram_views.py"
+    assert path.exists(), "backend/telegram_views.py must exist"
+    imported = _imported_top_level_modules(path)
+    allowed = set(sys.stdlib_module_names) | {
+        "aiogram",
+        "analytics",
+        "models",
+        "storage",
+    }
+    disallowed = sorted(imported - allowed)
+    assert not disallowed, (
+        f"telegram_views.py may only import stdlib, aiogram, analytics, models, and storage; found: {disallowed}"
+    )
+
+
 def test_cycle_detector_catches_synthetic_cycles():
     cyclic = {"a": {"b"}, "b": {"c"}, "c": {"a"}}
     assert _find_cycles(cyclic) == [["a", "b", "c", "a"]]
@@ -87,25 +103,47 @@ def test_cycle_detector_catches_synthetic_cycles():
     assert _find_cycles(acyclic) == []
 
 
-def test_colab_runtime_module_boundaries():
-    forbidden = {
-        "colab_transport": {"colab_lease", "colab_allocation", "colab_runtime"},
-        "colab_lease": {"colab_allocation", "colab_runtime"},
-        "colab_allocation": {"colab_runtime"},
+def test_colab_runtime_layering_boundaries():
+    domain_modules = {
+        "colab_deployments",
+        "colab_watchdog",
+        "colab_lease",
+        "colab_auto_schedule",
+        "colab_hardware",
+        "colab_allocation",
     }
-    for mod, disallowed in forbidden.items():
-        path = BACKEND_DIR / f"{mod}.py"
-        assert path.exists(), f"backend/{mod}.py must exist"
+    upper_modules = {"colab_runtime", "google_access", "main", "telegram_bot"}
+
+    transport_path = BACKEND_DIR / "colab_transport.py"
+    assert transport_path.exists(), "backend/colab_transport.py must exist"
+    transport_imports = _imported_top_level_modules(transport_path)
+    forbidden_for_transport = sorted(
+        transport_imports & (domain_modules | upper_modules)
+    )
+    assert not forbidden_for_transport, (
+        f"colab_transport.py must not import upper or domain modules; found: {forbidden_for_transport}"
+    )
+
+    for name in sorted(domain_modules):
+        path = BACKEND_DIR / f"{name}.py"
+        assert path.exists(), f"backend/{name}.py must exist"
         imported = _imported_top_level_modules(path)
-        violations = sorted(imported & disallowed)
-        assert not violations, (
-            f"{mod}.py must not import higher-level modules; found: {violations}"
+        forbidden = sorted(imported & upper_modules)
+        assert not forbidden, (
+            f"{name}.py must not import upper modules; found: {forbidden}"
         )
 
 
 def test_telegram_module_boundaries():
     forbidden = {
-        "telegram_format": {
+        "telegram_views": {
+            "telegram_daily",
+            "telegram_commands",
+            "telegram_bot",
+            "runtime",
+            "colab_runtime",
+        },
+        "telegram_daily": {
             "telegram_commands",
             "telegram_bot",
             "runtime",
@@ -120,4 +158,78 @@ def test_telegram_module_boundaries():
         violations = sorted(imported & disallowed)
         assert not violations, (
             f"{mod}.py must not import higher-level modules; found: {violations}"
+        )
+
+
+def _route_decorator_paths(path: Path) -> set[tuple[str, str]]:
+    """Return all ``(method, route_path)`` pairs registered via ``@api.<method>(path)``."""
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    routes: set[tuple[str, str]] = set()
+    http_methods = {"get", "post", "put", "delete", "patch"}
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            for dec in node.decorator_list:
+                if (
+                    isinstance(dec, ast.Call)
+                    and isinstance(dec.func, ast.Attribute)
+                    and dec.func.attr in http_methods
+                    and dec.args
+                    and isinstance(dec.args[0], ast.Constant)
+                    and isinstance(dec.args[0].value, str)
+                ):
+                    routes.add((dec.func.attr.upper(), dec.args[0].value))
+    return routes
+
+
+def test_api_common_module_boundaries():
+    forbidden = {
+        "api_common": {
+            "mock_api",
+            "google_access",
+            "colab_runtime",
+            "colab_allocation",
+            "colab_lease",
+            "colab_transport",
+            "main",
+            "telegram_bot",
+        },
+        "google_access": {"mock_api"},
+        "mock_api": {"google_access", "colab_runtime"},
+    }
+    for mod, disallowed in forbidden.items():
+        path = BACKEND_DIR / f"{mod}.py"
+        assert path.exists(), f"backend/{mod}.py must exist"
+        imported = _imported_top_level_modules(path)
+        violations = sorted(imported & disallowed)
+        assert not violations, (
+            f"{mod}.py violates API module boundaries; disallowed imports: {violations}"
+        )
+
+
+def test_shared_routes_defined_canonically_in_api_common():
+    canonical_routes = {
+        ("GET", "/accounts"),
+        ("GET", "/accounts/{id}"),
+        ("GET", "/gpus"),
+        ("POST", "/scheduler/preflight"),
+        ("GET", "/sessions"),
+        ("GET", "/sessions/{id}"),
+        ("GET", "/sessions/{id}/metrics"),
+        ("POST", "/scheduler/tasks"),
+        ("POST", "/scheduler/tasks/{id}/pause"),
+        ("POST", "/scheduler/tasks/{id}/resume"),
+        ("POST", "/scheduler/tasks/{id}/cancel"),
+        ("POST", "/sessions/{id}/claim"),
+        ("POST", "/sessions/{id}/stop"),
+        ("POST", "/sessions/{id}/extend"),
+    }
+    api_common_routes = _route_decorator_paths(BACKEND_DIR / "api_common.py")
+    missing = sorted(canonical_routes - api_common_routes)
+    assert not missing, f"api_common.py is missing canonical routes: {missing}"
+
+    for mod in ("mock_api", "google_access"):
+        mod_routes = _route_decorator_paths(BACKEND_DIR / f"{mod}.py")
+        duplicated = sorted(mod_routes & canonical_routes)
+        assert not duplicated, (
+            f"{mod}.py must delegate shared routes to api_common.py; found duplicates: {duplicated}"
         )

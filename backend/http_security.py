@@ -1,0 +1,93 @@
+"""HTTP security middleware, error envelope formatting, and exception handlers."""
+
+from secrets import compare_digest
+from uuid import uuid4
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException
+
+from auth_schemas import COOKIE_NAME, PUBLIC_AUTH_PATHS
+from models import Error
+from storage import Problem
+
+
+def failure(request: Request, status: int, code: str, delay: int | None = None) -> JSONResponse:
+    error = Error(
+        request_id=request.state.request_id,
+        code=code,
+        message=code,
+        retry_after_seconds=delay,
+    )
+    return JSONResponse(error.model_dump(), status_code=status)
+
+
+async def unsupported(request: Request) -> JSONResponse:
+    return failure(request, 501, "unsupported")
+
+
+def register(app: FastAPI, *, secret: str, auth_svc) -> None:
+    @app.exception_handler(Problem)
+    async def problem(request: Request, exc: Problem):
+        delay = None
+        if exc.status == 429:
+            from colab_attempt import retry_seconds
+
+            delay = retry_seconds(exc.retry_after)
+            if delay is None:
+                delay = 60
+        response = failure(request, exc.status, exc.code, delay)
+        if delay is not None:
+            response.headers["Retry-After"] = str(delay)
+        return response
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid(request: Request, exc: RequestValidationError):
+        return failure(request, 422, "invalid_request")
+
+    @app.exception_handler(HTTPException)
+    async def http_error(request: Request, exc: HTTPException):
+        return failure(
+            request,
+            exc.status_code,
+            "not_found" if exc.status_code == 404 else "invalid_request",
+        )
+
+    @app.middleware("http")
+    async def secure(request: Request, call_next):
+        request.state.request_id = uuid4().hex
+        is_public = request.url.path in PUBLIC_AUTH_PATHS
+        bearer_ok = compare_digest(
+            request.headers.get("authorization", "").encode(),
+            f"Bearer {secret}".encode(),
+        )
+        cookie_ok = auth_svc.verify_cookie(request.cookies.get(COOKIE_NAME))
+        origin = request.headers.get("origin")
+        if (
+            request.method not in {"GET", "HEAD"}
+            and not bearer_ok
+            and (
+                (origin is not None and origin != auth_svc.origin)
+                or request.headers.get("sec-fetch-site") == "cross-site"
+            )
+        ):
+            response = failure(request, 403, "forbidden")
+        elif not is_public and not (bearer_ok or cookie_ok):
+            response = failure(request, 401, "unauthorized")
+            response.headers["WWW-Authenticate"] = "Bearer"
+        elif (
+            request.method not in {"GET", "HEAD"}
+            and not is_public
+            and not request.url.path.startswith("/api/v1/auth/passkey")
+            and not 16 <= len(request.headers.get("idempotency-key", "")) <= 128
+        ):
+            response = failure(request, 400, "invalid_request")
+        else:
+            try:
+                response = await call_next(request)
+            except Exception:  # noqa: BLE001 - never expose provider errors to clients
+                response = failure(request, 500, "internal_error")
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["X-Request-ID"] = request.state.request_id
+        return response

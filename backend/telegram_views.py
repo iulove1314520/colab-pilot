@@ -1,4 +1,4 @@
-"""Telegram bot labels, command templates, keyboards, timezone, and card formatting."""
+"""Pure Telegram presentation, message formatting, keyboard builders, and update parsing."""
 
 import html
 import os
@@ -13,6 +13,7 @@ from aiogram.types import (
     ReplyKeyboardMarkup,
 )
 
+import storage
 from analytics import resolve_timezone
 from models import Candidate, Gpu, Task
 
@@ -144,20 +145,6 @@ ERROR_LABELS = {
 }
 
 DEFAULT_TIMEZONE = "Asia/Taipei"
-WEEKDAY_NAMES = ("周一", "周二", "周三", "周四", "周五", "周六", "周日")
-OUTCOME_LABELS = {
-    "triggered": "已触发自动抢卡",
-    "skipped_busy": "已有任务或实例，本时段跳过",
-    "skipped_readonly": "只读模式跳过",
-    "skipped_no_account": "未绑定 Google 账号",
-    "skipped_blocked": "安全检查未通过",
-    "skipped_error": "临时错误，稍后重试",
-}
-DAILY_USAGE = (
-    "用法：/daily · /daily 02:00-08:00 [auto|t4|l4|g4|h100|a100] · "
-    "/daily tz Asia/Taipei · /daily on · /daily off"
-)
-
 WAIT_ACTIONS = {"wait", "wait1", "wait3", "wait_custom"}
 QUEUE_STATES = {"queued", "waiting", "paused"}
 
@@ -185,6 +172,43 @@ LIVE_KEYBOARD_ROWS = (
 )
 
 READONLY_KEYBOARD_ROWS = (("📊 状态", "💰 余额", "📖 帮助"),)
+
+_CALLBACK_ACTIONS = (
+    "claim",
+    "stop",
+    "extend",
+    "deploy",
+    "cancel_task",
+    "wait1",
+    "wait3",
+    "wait_custom",
+    "daily_toggle",
+)
+_QUEUE_CALLBACK_ACTIONS = {"wait1", "wait3", "wait_custom", "cancel_task"}
+
+
+def zh_state(value):
+    return STATE_LABELS.get(value, value or "无")
+
+
+def zh_error(code):
+    return ERROR_LABELS.get(code, code)
+
+
+def configured_timezone_name() -> str:
+    name = (os.getenv("PILOT_TIMEZONE") or DEFAULT_TIMEZONE).strip() or DEFAULT_TIMEZONE
+    try:
+        resolve_timezone(name)
+    except ValueError:
+        return DEFAULT_TIMEZONE
+    return name
+
+
+def configured_timezone():
+    name = configured_timezone_name()
+    tz = resolve_timezone(name)
+    label = "台北时间" if name == "Asia/Taipei" else name
+    return tz, label
 
 
 def split_schedule_arg(action, arg):
@@ -216,130 +240,6 @@ def select_gpu(policy, action, *, min_vram_mib=None):
     policy.priority = [candidate]
 
 
-def zh_state(value):
-    return STATE_LABELS.get(value, value or "无")
-
-
-def zh_error(code):
-    return ERROR_LABELS.get(code, code)
-
-
-def configured_timezone_name() -> str:
-    name = (os.getenv("PILOT_TIMEZONE") or DEFAULT_TIMEZONE).strip() or DEFAULT_TIMEZONE
-    try:
-        resolve_timezone(name)
-    except ValueError:
-        return DEFAULT_TIMEZONE
-    return name
-
-
-def configured_timezone():
-    name = configured_timezone_name()
-    tz = resolve_timezone(name)
-    label = "台北时间" if name == "Asia/Taipei" else name
-    return tz, label
-
-
-def _daily_tz(name):
-    try:
-        tz = resolve_timezone(name)
-    except ValueError:
-        name = DEFAULT_TIMEZONE
-        tz = resolve_timezone(DEFAULT_TIMEZONE)
-    label = "台北时间" if name == "Asia/Taipei" else name
-    return tz, label
-
-
-def format_weekdays(weekdays):
-    days = sorted(set(weekdays))
-    if days == [1, 2, 3, 4, 5, 6, 7]:
-        return "每天"
-    if days == [1, 2, 3, 4, 5]:
-        return "工作日"
-    if days == [6, 7]:
-        return "周末"
-    return "、".join(WEEKDAY_NAMES[d - 1] for d in days)
-
-
-def daily_buttons(enabled, *, allow_enable=True):
-    if enabled:
-        return InlineKeyboardMarkup(
-            inline_keyboard=[
-                [
-                    InlineKeyboardButton(
-                        text="⏸ 关闭每日自动开抢", callback_data="daily_toggle:off"
-                    )
-                ]
-            ]
-        )
-    if not allow_enable:
-        return None
-    return InlineKeyboardMarkup(
-        inline_keyboard=[
-            [
-                InlineKeyboardButton(
-                    text="▶️ 开启每日自动开抢", callback_data="daily_toggle:on"
-                )
-            ]
-        ]
-    )
-
-
-def _daily_targets(view):
-    if view.policy and view.policy.priority:
-        return " → ".join(format_candidate(c) for c in view.policy.priority)
-    return "默认顺位"
-
-
-def format_daily_card(view, *, allow_enable=True):
-    tz, tz_label = _daily_tz(view.timezone)
-    status = "✅ 已开启" if view.enabled else "⏸ 已关闭"
-    if view.enabled and view.active_now:
-        status += "（当前在时段内）"
-    lines = [
-        "🗓 <b>Colab Pilot · 每日自动开抢</b>",
-        "",
-        f"🔘 <b>开关状态</b>：{status}",
-        f"🕒 <b>时段规则</b>：<code>{html.escape(view.start_time)}–{html.escape(view.end_time)}</code>（{html.escape(tz_label)} · {html.escape(format_weekdays(view.weekdays))}）",
-        f"🎯 <b>目标策略</b>：<code>{html.escape(_daily_targets(view))}</code>",
-    ]
-    if view.enabled and view.current_window_start and view.current_window_end:
-        cur_s = view.current_window_start.astimezone(tz).strftime("%m-%d %H:%M")
-        cur_e = view.current_window_end.astimezone(tz).strftime("%m-%d %H:%M")
-        lines.append(f"⏳ <b>当前时段</b>：<code>{cur_s} – {cur_e}</code>")
-    elif view.enabled and view.next_window_start and view.next_window_end:
-        nxt_s = view.next_window_start.astimezone(tz).strftime("%m-%d %H:%M")
-        nxt_e = view.next_window_end.astimezone(tz).strftime("%m-%d %H:%M")
-        lines.append(f"⏭ <b>下次时段</b>：<code>{nxt_s} – {nxt_e}</code>")
-    if view.last_outcome:
-        outcome = OUTCOME_LABELS.get(view.last_outcome, view.last_outcome)
-        extra = f"（{zh_error(view.last_error)}）" if view.last_error else ""
-        lines.append(f"📝 <b>上次结果</b>：{html.escape(outcome + extra)}")
-    if allow_enable:
-        lines.extend(
-            [
-                "",
-                "用法：<code>/daily 02:00-08:00</code> · <code>/daily 23:00-07:00 g4</code> · <code>/daily tz Asia/Taipei</code> · <code>/daily off</code> · <code>/daily on</code>",
-            ]
-        )
-    else:
-        lines.extend(["", "当前为只读模式，仅支持查看或关闭。"])
-    return "\n".join(lines), daily_buttons(view.enabled, allow_enable=allow_enable)
-
-
-def format_daily_summary(view):
-    if not view.enabled:
-        return "未开启"
-    tz, tz_label = _daily_tz(view.timezone)
-    base = f"{view.start_time}–{view.end_time}（{tz_label}）"
-    if view.active_now:
-        return base + " · 时段内"
-    if view.next_window_start:
-        nxt = view.next_window_start.astimezone(tz).strftime("%m-%d %H:%M")
-        return f"{base} · 下次 {nxt}"
-    return base
-
-
 def wait_hint():
     _, label = configured_timezone()
     return f"请输入时长或时刻，例如 3h、30m、08:00（{label}）。时刻已过则按次日计算。"
@@ -365,6 +265,92 @@ def wait_value(value, at):
         raise ValueError()
     seconds = int(match[1]) * (3600 if match[2] == "h" else 60)
     return seconds, None
+
+
+def buttons(session, *, allow_deploy=True):
+    if not session:
+        return None
+    actions = (
+        ["claim", "stop"]
+        if session.status == "unclaimed"
+        else (["extend", "deploy", "stop"] if allow_deploy else ["extend", "stop"])
+    )
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text=BUTTON_LABELS[name], callback_data=f"{name}:{session.id}"
+                )
+                for name in actions
+            ]
+        ]
+    )
+
+
+def quick_keyboard(*, allow_allocate=True):
+    rows = LIVE_KEYBOARD_ROWS if allow_allocate else READONLY_KEYBOARD_ROWS
+    return ReplyKeyboardMarkup(
+        keyboard=[[KeyboardButton(text=label) for label in row] for row in rows],
+        resize_keyboard=True,
+        is_persistent=True,
+        input_field_placeholder="点击快捷按钮或输入指令（如 /auto 23:00）",
+    )
+
+
+def parse_text_action(text: str) -> tuple[str, str] | None:
+    cleaned = (text or "").strip()
+    if cleaned in QUICK_KEYBOARD_ACTIONS:
+        return QUICK_KEYBOARD_ACTIONS[cleaned]
+    if not cleaned.startswith("/"):
+        return None
+    action, _, arg = cleaned[1:].partition(" ")
+    return action.split("@")[0].lower(), arg.strip()
+
+
+def parse(update, user, *, at=None):
+    if not user:
+        return None
+    cb = update.callback_query
+    msg = cb.message if cb else update.message
+    sender = cb.from_user if cb else getattr(msg, "from_user", None)
+    if (
+        not msg
+        or not sender
+        or sender.id != user
+        or sender.is_bot
+        or msg.chat.type != "private"
+        or msg.chat.id != user
+    ):
+        return None
+    current_time = at if at is not None else storage.now()
+    # Telegram retains the original date when a long-lived progress card is edited.
+    queue_button = cb and (cb.data or "").partition(":")[0] in _QUEUE_CALLBACK_ACTIONS
+    if not queue_button and abs((current_time - msg.date).total_seconds()) > (
+        900 if cb else 120
+    ):
+        return None
+    if cb:
+        action, sep, target = (cb.data or "").partition(":")
+        if not sep or not target or action not in _CALLBACK_ACTIONS:
+            return None
+        if action == "daily_toggle" and target not in ("on", "off"):
+            return None
+        return action, "", target
+    text = (msg.text or "").strip()
+    parsed_action = parse_text_action(text)
+    if parsed_action is not None:
+        return parsed_action[0], parsed_action[1], None
+    parent = msg.reply_to_message
+    if (
+        parent
+        and parent.from_user
+        and parent.from_user.is_bot
+        and abs((current_time - parent.date).total_seconds()) <= 300
+    ):
+        ref = re.search(r"任务 #([0-9a-f]{12})$", parent.text or "")
+        if ref:
+            return "wait", text, ref[1]
+    return None
 
 
 def format_task_progress(
@@ -428,7 +414,16 @@ def format_task_progress(
     return "\n".join(lines), kb
 
 
-def format_live_status_card(account, task, session, daily_view):
+def format_readonly_status(account, daily_summary: str) -> str:
+    return (
+        f"[Colab] 余额：{account.balance_cu} CU | "
+        f"消耗速率：{account.rate.cu_per_hour} CU/h | "
+        f"运行中实例：{account.assignment_count} | "
+        f"每日开抢：{html.escape(daily_summary)}"
+    )
+
+
+def format_live_status_card(account, task, session, daily_summary: str) -> str:
     rate_val = (
         f"{account.rate.cu_per_hour:.2f} CU/h"
         if account.rate.cu_per_hour is not None
@@ -453,35 +448,25 @@ def format_live_status_card(account, task, session, daily_view):
         f"🔥 <b>消耗速率</b>：<code>{rate_val}</code>\n"
         f"📋 <b>调度任务</b>：{task_line}\n"
         f"🖥 <b>运行实例</b>：{sess_line}\n"
-        f"🗓 <b>每日开抢</b>：{html.escape(format_daily_summary(daily_view))}"
+        f"🗓 <b>每日开抢</b>：{html.escape(daily_summary)}"
     )
 
 
-def buttons(session, *, allow_deploy=True):
-    if not session:
-        return None
-    actions = (
-        ["claim", "stop"]
-        if session.status == "unclaimed"
-        else (["extend", "deploy", "stop"] if allow_deploy else ["extend", "stop"])
-    )
-    return InlineKeyboardMarkup(
-        inline_keyboard=[
-            [
-                InlineKeyboardButton(
-                    text=BUTTON_LABELS[name], callback_data=f"{name}:{session.id}"
-                )
-                for name in actions
-            ]
-        ]
+def format_task_submitted(task: Task) -> str:
+    targets = " → ".join(format_candidate(c) for c in task.policy.priority)
+    return (
+        f"🚀 <b>已提交抢卡任务</b>\n"
+        f"🎯 目标：<code>{html.escape(targets)}</code> · 状态：{zh_state(task.status)}\n"
+        f"🏁 截止：{deadline_text(task)}（{configured_timezone()[1]}）"
     )
 
 
-def quick_keyboard(*, allow_allocate=True):
-    rows = LIVE_KEYBOARD_ROWS if allow_allocate else READONLY_KEYBOARD_ROWS
-    return ReplyKeyboardMarkup(
-        keyboard=[[KeyboardButton(text=label) for label in row] for row in rows],
-        resize_keyboard=True,
-        is_persistent=True,
-        input_field_placeholder="点击快捷按钮或输入指令（如 /auto 23:00）",
-    )
+def format_session_action(session, action: str) -> str:
+    extra = ""
+    if session.stop_at and action != "stop":
+        stop_t = session.stop_at.astimezone(configured_timezone()[0]).strftime("%H:%M")
+        extra = f"\n⏰ 自动停止时间：<code>{stop_t}</code>"
+        if session.watchdog == "failed":
+            extra += "\n⚠️ 实例内看门狗未确认更新，可能仍按原时间释放。"
+    icon = "🛑" if action == "stop" else "✅"
+    return f"{icon} <b>实例状态</b>：{zh_state(session.status)}{extra}"
