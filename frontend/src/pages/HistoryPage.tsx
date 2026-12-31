@@ -15,7 +15,8 @@ import { Dialog, DialogContent } from '@/components/ui/Dialog'
 import { Input, SelectField } from '@/components/ui/Input'
 import { EMPTY_LOGS } from '@/components/ui/logConstants'
 import { LogViewer } from '@/components/ui/LogViewer'
-import { EmptyState, ErrorState, PageLoadingSkeleton } from '@/components/ui/StateViews'
+import { Skeleton } from '@/components/ui/Skeleton'
+import { EmptyState, InlineErrorBanner } from '@/components/ui/StateViews'
 import { useHistory, useSessionLogs, useTaskLogs } from '@/hooks'
 import { getHistoryStatusBadge, HISTORY_FILTER_STATUSES } from '@/lib/domainLabels'
 import {
@@ -23,9 +24,332 @@ import {
   formatCu,
   formatDateTime,
   formatDurationSeconds,
+  getErrorMessage,
 } from '@/lib/utils'
 import { useDraftStore } from '@/stores/draftStore'
-import type { Gpu, HistoryItem } from '@/types/api'
+import type { Gpu, HistoryItem, Log } from '@/types/api'
+
+function HistoryTableSkeleton() {
+  return (
+    <div className="space-y-2.5" role="status" aria-label="正在加载运行历史">
+      <Skeleton className="h-8 w-full" />
+      <Skeleton className="h-11 w-full" />
+      <Skeleton className="h-11 w-full" />
+      <Skeleton className="h-11 w-full" />
+      <Skeleton className="h-11 w-full" />
+    </div>
+  )
+}
+
+function HistoryLogLoadingSkeleton() {
+  return (
+    <div
+      className="space-y-2 rounded-lg border border-border-subtle bg-bg-inset p-4"
+      role="status"
+      aria-label="正在加载历史日志"
+    >
+      <Skeleton className="h-4 w-40" />
+      <Skeleton className="h-3.5 w-full" />
+      <Skeleton className="h-3.5 w-11/12" />
+      <Skeleton className="h-3.5 w-4/5" />
+      <Skeleton className="h-3.5 w-5/6" />
+    </div>
+  )
+}
+
+function HistoryLogDialogBody({
+  isLoading,
+  isError,
+  error,
+  isFetching,
+  logs,
+  onRetry,
+}: {
+  isLoading: boolean
+  isError: boolean
+  error: unknown
+  isFetching: boolean
+  logs: Log[]
+  onRetry: () => void
+}) {
+  if (isLoading) {
+    return <HistoryLogLoadingSkeleton />
+  }
+  if (isError) {
+    return (
+      <InlineErrorBanner
+        title="历史日志加载失败"
+        message={getErrorMessage(error)}
+        onRetry={onRetry}
+        isRetrying={isFetching}
+      />
+    )
+  }
+  return <LogViewer logs={logs} maxHeightClass="max-h-80" />
+}
+
+function HistoryTableRow({
+  item,
+  idx,
+  onInspect,
+  onReapply,
+}: {
+  item: HistoryItem
+  idx: number
+  onInspect: (item: HistoryItem) => void
+  onReapply: (item: HistoryItem) => void
+}) {
+  const gpuVal = item.session?.gpu ?? item.task.current_gpu ?? '--'
+  const statusBadge = getHistoryStatusBadge(item.task.status)
+  const at = item.task.created_at
+
+  return (
+    <tr key={item.session?.id ?? item.task.id ?? `h-${idx}`} className="hover:bg-bg-subtle/40 transition-colors">
+      <td className="mono-num px-4 py-2.5">
+        <div className="font-medium text-text-primary">{item.session?.id ?? item.task.id}</div>
+        {item.session?.region ? (
+          <div className="text-[11px] text-text-tertiary">{item.session.region}</div>
+        ) : null}
+      </td>
+      <td className="px-4 py-2.5 text-text-secondary">{gpuVal}</td>
+      <td className="px-4 py-2.5">
+        <Badge tone={statusBadge.tone}>{statusBadge.label}</Badge>
+      </td>
+      <td className="mono-num px-4 py-2.5 text-right text-text-secondary">
+        {formatDurationSeconds(item.wait_seconds)}
+      </td>
+      <td className="mono-num px-4 py-2.5 text-right text-text-secondary">
+        {item.session?.uptime_seconds != null
+          ? formatDurationSeconds(item.session.uptime_seconds)
+          : '--'}
+      </td>
+      <td className="mono-num px-4 py-2.5 text-right text-text-primary">
+        {item.measured_cu !== null ? formatCu(item.measured_cu) : '不可用'}
+      </td>
+      <td className="mono-num px-4 py-2.5 text-right text-text-tertiary">
+        {at ? formatDateTime(at) : '--'}
+      </td>
+      <td className="px-4 py-2.5 text-right">
+        <div className="inline-flex items-center gap-1">
+          <Button variant="ghost" size="sm" onClick={() => onInspect(item)}>
+            <FileText className="h-3.5 w-3.5" />
+            日志
+          </Button>
+          {item.task ? (
+            <Button variant="ghost" size="sm" onClick={() => onReapply(item)}>
+              <RotateCcw className="h-3.5 w-3.5" />
+              重新申请
+            </Button>
+          ) : null}
+        </div>
+      </td>
+    </tr>
+  )
+}
+
+function HistoryPanelBody({
+  isLoading,
+  isError,
+  error,
+  isFetching,
+  isRefreshing,
+  items,
+  total,
+  page,
+  totalPages,
+  onRetry,
+  onInspect,
+  onReapply,
+  onPrevPage,
+  onNextPage,
+}: {
+  isLoading: boolean
+  isError: boolean
+  error: unknown
+  isFetching: boolean
+  isRefreshing: boolean
+  items: HistoryItem[]
+  total: number
+  page: number
+  totalPages: number
+  onRetry: () => void
+  onInspect: (item: HistoryItem) => void
+  onReapply: (item: HistoryItem) => void
+  onPrevPage: () => void
+  onNextPage: () => void
+}) {
+  if (isLoading) {
+    return (
+      <PanelBody>
+        <HistoryTableSkeleton />
+      </PanelBody>
+    )
+  }
+
+  if (isError) {
+    return (
+      <PanelBody>
+        <InlineErrorBanner
+          title="运行历史加载失败"
+          message={getErrorMessage(error)}
+          onRetry={onRetry}
+          isRetrying={isFetching}
+        />
+      </PanelBody>
+    )
+  }
+
+  if (items.length === 0) {
+    return (
+      <PanelBody>
+        <EmptyState
+          title="没有匹配的历史记录"
+          description="尝试调整 GPU、状态或日期区间筛选条件。"
+        />
+      </PanelBody>
+    )
+  }
+
+  return (
+    <>
+      <div className={`overflow-x-auto transition-opacity ${isRefreshing ? 'opacity-65' : ''}`}>
+        <table className="w-full text-left text-xs">
+          <thead className="border-b border-border-subtle bg-bg-subtle/50 text-[11px] text-text-tertiary">
+            <tr>
+              <th className="px-4 py-2.5 font-medium">任务 / 实例</th>
+              <th className="px-4 py-2.5 font-medium">GPU</th>
+              <th className="px-4 py-2.5 font-medium">状态</th>
+              <th className="px-4 py-2.5 font-medium text-right">等待时长</th>
+              <th className="px-4 py-2.5 font-medium text-right">运行时长</th>
+              <th className="px-4 py-2.5 font-medium text-right">实测消费</th>
+              <th className="px-4 py-2.5 font-medium text-right">时间</th>
+              <th className="px-4 py-2.5 font-medium text-right">操作</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-border-subtle">
+            {items.map((item, idx) => (
+              <HistoryTableRow
+                key={item.session?.id ?? item.task.id ?? `h-${idx}`}
+                item={item}
+                idx={idx}
+                onInspect={onInspect}
+                onReapply={onReapply}
+              />
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="flex items-center justify-between border-t border-border-subtle px-4 py-2.5 text-xs text-text-secondary">
+        <span className="mono-num">
+          第 {page} / {totalPages} 页 · 共 {total} 条
+        </span>
+        <div className="flex items-center gap-1.5">
+          <Button variant="secondary" size="sm" disabled={page <= 1} onClick={onPrevPage}>
+            <ChevronLeft className="h-3.5 w-3.5" />
+            上一页
+          </Button>
+          <Button variant="secondary" size="sm" disabled={page >= totalPages} onClick={onNextPage}>
+            下一页
+            <ChevronRight className="h-3.5 w-3.5" />
+          </Button>
+        </div>
+      </div>
+    </>
+  )
+}
+
+function exportHistoryCsv(items: HistoryItem[]) {
+  const headers = ['Task ID', 'Session ID', 'GPU', 'Status', 'Wait(s)', 'Uptime(s)', 'Measured CU']
+  const rows = items.map((item) => [
+    item.task?.id ?? '',
+    item.session?.id ?? '',
+    item.session?.gpu ?? item.task?.current_gpu ?? '',
+    item.task?.status ?? item.session?.status ?? '',
+    item.wait_seconds !== null ? String(item.wait_seconds) : '',
+    item.session?.uptime_seconds != null ? String(item.session.uptime_seconds) : '',
+    item.measured_cu !== null ? String(item.measured_cu) : '',
+  ])
+  const csv = [headers, ...rows]
+    .map((line) => line.map((cell) => `"${cell.replace(/"/g, '""')}"`).join(','))
+    .join('\n')
+  downloadFile(
+    `colab-pilot-history-${new Date().toISOString().slice(0, 10)}.csv`,
+    `\uFEFF${csv}`,
+    'text/csv;charset=utf-8',
+  )
+  toast.success('已导出当前页历史记录 CSV')
+}
+
+function buildHistoryQueryParams({
+  page,
+  pageSize,
+  gpu,
+  status,
+  dateFrom,
+  dateTo,
+}: {
+  page: number
+  pageSize: number
+  gpu: Gpu | 'ALL'
+  status: string
+  dateFrom: string
+  dateTo: string
+}) {
+  return {
+    limit: pageSize,
+    offset: (page - 1) * pageSize,
+    gpu: gpu === 'ALL' ? undefined : gpu,
+    status: status === 'ALL' ? undefined : status,
+    from: dateFrom ? new Date(`${dateFrom}T00:00:00Z`).toISOString() : undefined,
+    to: dateTo ? new Date(`${dateTo}T23:59:59Z`).toISOString() : undefined,
+  }
+}
+
+function HistoryLogDialog({
+  inspectItem,
+  onClose,
+}: {
+  inspectItem: HistoryItem | null
+  onClose: () => void
+}) {
+  const inspectTaskId = inspectItem?.task?.id
+  const inspectSessionId = inspectItem?.session?.id
+
+  const sessionLogsQuery = useSessionLogs(inspectSessionId, {
+    enabled: Boolean(inspectSessionId),
+    refetchInterval: false,
+  })
+  const taskLogsQuery = useTaskLogs(inspectTaskId, {
+    enabled: !inspectSessionId && Boolean(inspectTaskId),
+    refetchInterval: false,
+  })
+  const activeLogsQuery = inspectSessionId ? sessionLogsQuery : taskLogsQuery
+  const logsPage = activeLogsQuery.data
+
+  return (
+    <Dialog
+      open={Boolean(inspectItem)}
+      onOpenChange={(open) => {
+        if (!open) onClose()
+      }}
+    >
+      <DialogContent
+        className="max-w-2xl"
+        title={`历史日志 · ${inspectSessionId ?? inspectTaskId ?? ''}`}
+      >
+        <HistoryLogDialogBody
+          isLoading={activeLogsQuery.isLoading}
+          isError={activeLogsQuery.isError}
+          error={activeLogsQuery.error}
+          isFetching={activeLogsQuery.isFetching}
+          logs={logsPage?.items ?? EMPTY_LOGS}
+          onRetry={() => void activeLogsQuery.refetch()}
+        />
+      </DialogContent>
+    </Dialog>
+  )
+}
 
 export function HistoryPage() {
   const navigate = useNavigate()
@@ -40,53 +364,21 @@ export function HistoryPage() {
 
   const [inspectItem, setInspectItem] = React.useState<HistoryItem | null>(null)
 
-  const queryParams = {
-    limit: pageSize,
-    offset: (page - 1) * pageSize,
-    gpu: gpu === 'ALL' ? undefined : gpu,
-    status: status === 'ALL' ? undefined : status,
-    from: dateFrom ? new Date(`${dateFrom}T00:00:00Z`).toISOString() : undefined,
-    to: dateTo ? new Date(`${dateTo}T23:59:59Z`).toISOString() : undefined,
-  }
-
-  const { data, isLoading, isError, refetch } = useHistory(queryParams)
-
-  const inspectTaskId = inspectItem?.task?.id
-  const inspectSessionId = inspectItem?.session?.id
-
-  const { data: sessionLogsPage } = useSessionLogs(inspectSessionId, {
-    enabled: Boolean(inspectSessionId),
-    refetchInterval: false,
+  const queryParams = buildHistoryQueryParams({
+    page,
+    pageSize,
+    gpu,
+    status,
+    dateFrom,
+    dateTo,
   })
-  const { data: taskLogsPage } = useTaskLogs(inspectTaskId, {
-    enabled: !inspectSessionId && Boolean(inspectTaskId),
-    refetchInterval: false,
-  })
-  const logsPage = inspectSessionId ? sessionLogsPage : taskLogsPage
+
+  const { data, isLoading, isError, error, isFetching, isPlaceholderData, refetch } =
+    useHistory(queryParams)
 
   const handleExportCsv = () => {
     if (!data || data.items.length === 0) return
-    const headers = ['Task ID', 'Session ID', 'GPU', 'Status', 'Wait(s)', 'Uptime(s)', 'Measured CU']
-    const rows = data.items.map((item) => [
-      item.task?.id ?? '',
-      item.session?.id ?? '',
-      item.session?.gpu ?? item.task?.current_gpu ?? '',
-      item.task?.status ?? item.session?.status ?? '',
-      item.wait_seconds !== null ? String(item.wait_seconds) : '',
-      item.session?.uptime_seconds !== null && item.session?.uptime_seconds !== undefined
-        ? String(item.session.uptime_seconds)
-        : '',
-      item.measured_cu !== null ? String(item.measured_cu) : '',
-    ])
-    const csv = [headers, ...rows]
-      .map((line) => line.map((cell) => `"${cell.replace(/"/g, '""')}"`).join(','))
-      .join('\n')
-    downloadFile(
-      `colab-pilot-history-${new Date().toISOString().slice(0, 10)}.csv`,
-      `\uFEFF${csv}`,
-      'text/csv;charset=utf-8',
-    )
-    toast.success('已导出当前页历史记录 CSV')
+    exportHistoryCsv(data.items)
   }
 
   const handleReapply = (item: HistoryItem) => {
@@ -104,10 +396,9 @@ export function HistoryPage() {
     navigate('/scheduler')
   }
 
-  if (isLoading) return <PageLoadingSkeleton cards={3} />
-  if (isError || !data) return <ErrorState onRetry={() => void refetch()} />
-
-  const totalPages = Math.max(1, Math.ceil(data.total / pageSize))
+  const isRefreshing = isFetching && !isLoading
+  const totalPages = Math.max(1, Math.ceil((data?.total ?? 0) / pageSize))
+  const canExportCsv = Boolean(data && data.items.length > 0 && !isPlaceholderData)
 
   return (
     <div className="space-y-4">
@@ -166,151 +457,51 @@ export function HistoryPage() {
 
       <Panel>
         <PanelHeader
-          title={`运行历史 (${data.total})`}
+          title={data ? `运行历史 (${data.total})` : '运行历史'}
           description="按最新时间倒序分页展示"
           action={
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={data.items.length === 0}
-              onClick={handleExportCsv}
-            >
-              <Download className="h-3.5 w-3.5" />
-              导出 CSV
-            </Button>
+            <div className="flex items-center gap-2">
+              {isRefreshing ? (
+                <span
+                  role="status"
+                  aria-live="polite"
+                  className="text-[11px] text-text-tertiary"
+                >
+                  更新中…
+                </span>
+              ) : null}
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={!canExportCsv}
+                onClick={handleExportCsv}
+              >
+                <Download className="h-3.5 w-3.5" />
+                导出 CSV
+              </Button>
+            </div>
           }
         />
 
-        {data.items.length === 0 ? (
-          <PanelBody>
-            <EmptyState
-              title="没有匹配的历史记录"
-              description="尝试调整 GPU、状态或日期区间筛选条件。"
-            />
-          </PanelBody>
-        ) : (
-          <>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="border-b border-border-subtle bg-bg-subtle/50 text-[11px] text-text-tertiary">
-                  <tr>
-                    <th className="px-4 py-2.5 font-medium">任务 / 实例</th>
-                    <th className="px-4 py-2.5 font-medium">GPU</th>
-                    <th className="px-4 py-2.5 font-medium">状态</th>
-                    <th className="px-4 py-2.5 font-medium text-right">等待时长</th>
-                    <th className="px-4 py-2.5 font-medium text-right">运行时长</th>
-                    <th className="px-4 py-2.5 font-medium text-right">实测消费</th>
-                    <th className="px-4 py-2.5 font-medium text-right">时间</th>
-                    <th className="px-4 py-2.5 font-medium text-right">操作</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border-subtle">
-                  {data.items.map((item, idx) => {
-                    const key = item.session?.id ?? item.task.id ?? `h-${idx}`
-                    const gpuVal = item.session?.gpu ?? item.task.current_gpu ?? '--'
-                    const statusBadge = getHistoryStatusBadge(item.task.status)
-                    const at = item.task.created_at
-                    return (
-                      <tr key={key} className="hover:bg-bg-subtle/40 transition-colors">
-                        <td className="mono-num px-4 py-2.5">
-                          <div className="font-medium text-text-primary">
-                            {item.session?.id ?? item.task.id}
-                          </div>
-                          {item.session?.region ? (
-                            <div className="text-[11px] text-text-tertiary">
-                              {item.session.region}
-                            </div>
-                          ) : null}
-                        </td>
-                        <td className="px-4 py-2.5 text-text-secondary">{gpuVal}</td>
-                        <td className="px-4 py-2.5">
-                          <Badge tone={statusBadge.tone}>{statusBadge.label}</Badge>
-                        </td>
-                        <td className="mono-num px-4 py-2.5 text-right text-text-secondary">
-                          {formatDurationSeconds(item.wait_seconds)}
-                        </td>
-                        <td className="mono-num px-4 py-2.5 text-right text-text-secondary">
-                          {item.session?.uptime_seconds != null
-                            ? formatDurationSeconds(item.session.uptime_seconds)
-                            : '--'}
-                        </td>
-                        <td className="mono-num px-4 py-2.5 text-right text-text-primary">
-                          {item.measured_cu !== null ? formatCu(item.measured_cu) : '不可用'}
-                        </td>
-                        <td className="mono-num px-4 py-2.5 text-right text-text-tertiary">
-                          {at ? formatDateTime(at) : '--'}
-                        </td>
-                        <td className="px-4 py-2.5 text-right">
-                          <div className="inline-flex items-center gap-1">
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => setInspectItem(item)}
-                            >
-                              <FileText className="h-3.5 w-3.5" />
-                              日志
-                            </Button>
-                            {item.task ? (
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => handleReapply(item)}
-                              >
-                                <RotateCcw className="h-3.5 w-3.5" />
-                                重新申请
-                              </Button>
-                            ) : null}
-                          </div>
-                        </td>
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
-            </div>
-
-            <div className="flex items-center justify-between border-t border-border-subtle px-4 py-2.5 text-xs text-text-secondary">
-              <span className="mono-num">
-                第 {page} / {totalPages} 页 · 共 {data.total} 条
-              </span>
-              <div className="flex items-center gap-1.5">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={page <= 1}
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
-                >
-                  <ChevronLeft className="h-3.5 w-3.5" />
-                  上一页
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={page >= totalPages}
-                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                >
-                  下一页
-                  <ChevronRight className="h-3.5 w-3.5" />
-                </Button>
-              </div>
-            </div>
-          </>
-        )}
+        <HistoryPanelBody
+          isLoading={isLoading}
+          isError={isError}
+          error={error}
+          isFetching={isFetching}
+          isRefreshing={isRefreshing}
+          items={data?.items ?? []}
+          total={data?.total ?? 0}
+          page={page}
+          totalPages={totalPages}
+          onRetry={() => void refetch()}
+          onInspect={setInspectItem}
+          onReapply={handleReapply}
+          onPrevPage={() => setPage((p) => Math.max(1, p - 1))}
+          onNextPage={() => setPage((p) => Math.min(totalPages, p + 1))}
+        />
       </Panel>
 
-      <Dialog
-        open={Boolean(inspectItem)}
-        onOpenChange={(open) => {
-          if (!open) setInspectItem(null)
-        }}
-      >
-        <DialogContent
-          className="max-w-2xl"
-          title={`历史日志 · ${inspectSessionId ?? inspectTaskId ?? ''}`}
-        >
-          <LogViewer logs={logsPage?.items ?? EMPTY_LOGS} maxHeightClass="max-h-80" />
-        </DialogContent>
-      </Dialog>
+      <HistoryLogDialog inspectItem={inspectItem} onClose={() => setInspectItem(null)} />
     </div>
   )
 }

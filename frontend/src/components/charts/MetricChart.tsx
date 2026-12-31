@@ -10,6 +10,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
+import { Skeleton } from '@/components/ui/Skeleton'
 import { EmptyState, InlineErrorBanner } from '@/components/ui/StateViews'
 import { cn, getErrorMessage } from '@/lib/utils'
 
@@ -37,6 +38,9 @@ export interface MetricChartProps {
   margin?: { top?: number; right?: number; left?: number; bottom?: number }
   yAxisUnit?: string
   yAxisWidth?: number
+  isLoading?: boolean
+  loadingLabel?: string
+  isRefreshing?: boolean
   isError?: boolean
   error?: unknown
   errorTitle?: string
@@ -46,43 +50,37 @@ export interface MetricChartProps {
   emptyDescription?: string
 }
 
-export const MetricChart = React.memo(function MetricChart({
+function hasRenderablePoints(data: MetricChartDatum[], yDataKey: string): boolean {
+  return data.some((item) => item[yDataKey] != null)
+}
+
+function MetricChartCanvas({
   variant,
   data,
   xDataKey,
   yDataKey,
   tooltipFormatter,
-  heightClass = 'h-56',
-  margin = DEFAULT_CHART_MARGIN,
+  heightClass,
+  margin,
   yAxisUnit,
   yAxisWidth,
-  isError = false,
-  error,
-  errorTitle = '图表加载失败',
-  isFetching = false,
-  onRetry,
-  emptyTitle,
-  emptyDescription,
-}: MetricChartProps) {
-  if (isError) {
-    return (
-      <InlineErrorBanner
-        title={errorTitle}
-        message={getErrorMessage(error)}
-        onRetry={onRetry}
-        isRetrying={isFetching}
-      />
-    )
-  }
-
-  if (emptyTitle && data.length === 0) {
-    return <EmptyState title={emptyTitle} description={emptyDescription ?? ''} />
-  }
-
+  isRefreshing,
+}: {
+  variant: 'line' | 'bar'
+  data: MetricChartDatum[]
+  xDataKey: string
+  yDataKey: string
+  tooltipFormatter: (value: unknown) => [string, string]
+  heightClass: string
+  margin: { top?: number; right?: number; left?: number; bottom?: number }
+  yAxisUnit?: string
+  yAxisWidth?: number
+  isRefreshing?: boolean
+}) {
   const ChartComponent = variant === 'line' ? LineChart : BarChart
 
   return (
-    <div className={cn(heightClass, 'w-full')}>
+    <div className={cn(heightClass, 'w-full transition-opacity', isRefreshing && 'opacity-65')}>
       <ResponsiveContainer width="100%" height="100%">
         <ChartComponent data={data} margin={margin}>
           <CartesianGrid
@@ -128,5 +126,47 @@ export const MetricChart = React.memo(function MetricChart({
         </ChartComponent>
       </ResponsiveContainer>
     </div>
+  )
+}
+
+export const MetricChart = React.memo(function MetricChart(props: MetricChartProps) {
+  const heightClass = props.heightClass ?? 'h-56'
+
+  if (props.isError) {
+    return (
+      <InlineErrorBanner
+        title={props.errorTitle ?? '图表加载失败'}
+        message={getErrorMessage(props.error)}
+        onRetry={props.onRetry}
+        isRetrying={Boolean(props.isFetching)}
+      />
+    )
+  }
+
+  if (props.isLoading) {
+    return (
+      <div role="status" aria-label={props.loadingLabel ?? '正在加载图表'}>
+        <Skeleton className={cn(heightClass, 'w-full')} />
+      </div>
+    )
+  }
+
+  if (props.emptyTitle && !hasRenderablePoints(props.data, props.yDataKey)) {
+    return <EmptyState title={props.emptyTitle} description={props.emptyDescription ?? ''} />
+  }
+
+  return (
+    <MetricChartCanvas
+      variant={props.variant}
+      data={props.data}
+      xDataKey={props.xDataKey}
+      yDataKey={props.yDataKey}
+      tooltipFormatter={props.tooltipFormatter}
+      heightClass={heightClass}
+      margin={props.margin ?? DEFAULT_CHART_MARGIN}
+      yAxisUnit={props.yAxisUnit}
+      yAxisWidth={props.yAxisWidth}
+      isRefreshing={props.isRefreshing}
+    />
   )
 })

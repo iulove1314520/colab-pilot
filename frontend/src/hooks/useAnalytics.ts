@@ -28,6 +28,7 @@ export function analyticsQueryOptions(params: AnalyticsQueryParams) {
       gpu: params.gpu,
     }),
     queryFn: () => api.getAnalytics(params),
+    placeholderData: keepPreviousData,
   })
 }
 
@@ -35,7 +36,7 @@ export function useAnalytics(params: AnalyticsQueryParams, options?: AnalyticsQu
   const { keepPreviousData: shouldKeepPreviousData, ...queryOverrides } = options ?? {}
   return useQuery({
     ...analyticsQueryOptions(params),
-    ...(shouldKeepPreviousData ? { placeholderData: keepPreviousData } : {}),
+    ...(shouldKeepPreviousData === false ? { placeholderData: undefined } : {}),
     ...queryOverrides,
   })
 }
