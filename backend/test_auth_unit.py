@@ -252,7 +252,10 @@ def test_web_auth_challenge_cache_evicts_oldest_globally_without_starving_other_
     auth._remember(cache, b"operator-challenge", "operator")
     assert len(cache) == web_auth.MAX_CHALLENGES
     assert b"c-0-0" not in cache
-    assert auth._consume(cache, _make_credential(b"operator-challenge")) == b"operator-challenge"
+    assert (
+        auth._consume(cache, _make_credential(b"operator-challenge"))
+        == b"operator-challenge"
+    )
 
 
 def test_client_key_trusted_proxy_and_none_client(monkeypatch):
@@ -265,13 +268,23 @@ def test_client_key_trusted_proxy_and_none_client(monkeypatch):
 
     monkeypatch.delenv("PILOT_TRUSTED_PROXIES", raising=False)
     assert auth_routes._client_key(make_req(None)) == "unknown"
-    assert auth_routes._client_key(make_req("198.51.100.5", "203.0.113.9")) == "198.51.100.5"
-    assert auth_routes._client_key(make_req("127.0.0.1", "203.0.113.9")) == "203.0.113.9"
-    assert auth_routes._client_key(make_req("::1", "1.2.3.4, 203.0.113.9")) == "203.0.113.9"
+    assert (
+        auth_routes._client_key(make_req("198.51.100.5", "203.0.113.9"))
+        == "198.51.100.5"
+    )
+    assert (
+        auth_routes._client_key(make_req("127.0.0.1", "203.0.113.9")) == "203.0.113.9"
+    )
+    assert (
+        auth_routes._client_key(make_req("::1", "1.2.3.4, 203.0.113.9"))
+        == "203.0.113.9"
+    )
     assert auth_routes._client_key(make_req("127.0.0.1")) == "127.0.0.1"
 
     monkeypatch.setenv("PILOT_TRUSTED_PROXIES", "10.0.0.0/24")
-    assert auth_routes._client_key(make_req("10.0.0.5", "203.0.113.20")) == "203.0.113.20"
+    assert (
+        auth_routes._client_key(make_req("10.0.0.5", "203.0.113.20")) == "203.0.113.20"
+    )
     assert auth_routes._client_key(make_req("127.0.0.1", "203.0.113.20")) == "127.0.0.1"
 
 

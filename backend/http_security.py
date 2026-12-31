@@ -23,7 +23,9 @@ def command_context(request: Request) -> CommandContext:
     )
 
 
-def failure(request: Request, status: int, code: str, delay: int | None = None) -> JSONResponse:
+def failure(
+    request: Request, status: int, code: str, delay: int | None = None
+) -> JSONResponse:
     error = Error(
         request_id=request.state.request_id,
         code=code,
@@ -71,7 +73,9 @@ def _missing_idempotency_key(request: Request, *, is_public: bool) -> bool:
     )
 
 
-async def _reject_request(request: Request, *, secret: str, auth_svc) -> JSONResponse | None:
+async def _reject_request(
+    request: Request, *, secret: str, auth_svc
+) -> JSONResponse | None:
     is_public = request.url.path in PUBLIC_AUTH_PATHS
     bearer_ok = compare_digest(
         request.headers.get("authorization", "").encode(),

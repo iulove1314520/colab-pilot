@@ -30,7 +30,9 @@ TaskState = choices(
 SessionState = choices(
     "SessionState", "verifying unclaimed active releasing released disconnected unknown"
 )
-DeploymentState = choices("DeploymentState", "pending running succeeded failed cancelled")
+DeploymentState = choices(
+    "DeploymentState", "pending running succeeded failed cancelled"
+)
 Kind = choices("Kind", "clean comfyui minimax_h3 llama_cpp jupyter plugin")
 ErrorCode = choices(
     "ErrorCode",

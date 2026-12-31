@@ -282,7 +282,9 @@ def test_passkey_login_options_exhaustion_isolated_per_client(tmp_path, monkeypa
         TestClient(app, base_url=origin, client=("198.51.100.10", 50011)) as attacker,
     ):
         assert (
-            operator.post("/api/v1/auth/session/login", json={"token": TOKEN}).status_code
+            operator.post(
+                "/api/v1/auth/session/login", json={"token": TOKEN}
+            ).status_code
             == 200
         )
         reg_opts = operator.post("/api/v1/auth/passkey/register/options")
@@ -297,7 +299,9 @@ def test_passkey_login_options_exhaustion_isolated_per_client(tmp_path, monkeypa
 
         # Attacker exhausts per-client passkey challenge limit.
         for _ in range(web_auth.MAX_CLIENT_CHALLENGES):
-            assert attacker.post("/api/v1/auth/passkey/login/options").status_code == 200
+            assert (
+                attacker.post("/api/v1/auth/passkey/login/options").status_code == 200
+            )
         blocked = attacker.post("/api/v1/auth/passkey/login/options")
         assert blocked.status_code == 429
         assert blocked.headers["Retry-After"] == "60"

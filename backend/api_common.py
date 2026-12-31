@@ -159,7 +159,9 @@ def _resolve_log_model(path: str):
     return Deployment
 
 
-def _query_resource_logs(store, model, id: str, page: Page, period: Period, session_exists):
+def _query_resource_logs(
+    store, model, id: str, page: Page, period: Period, session_exists
+):
     if model is Session:
         if not store.get(Session, id, False):
             if session_exists and session_exists(id):

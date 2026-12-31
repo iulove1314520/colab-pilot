@@ -213,7 +213,12 @@ def test_arm_watchdog_generated_script_and_lock_behavior(tmp_path, monkeypatch):
     stdout = _exec_remote(code)
     assert "WATCHDOG_ARMED" in stdout
     assert len(started_cmds) == 1
-    assert started_cmds[0][1:] == [str(script_path), str(lease_path), "sess-1", str(hard_stop)]
+    assert started_cmds[0][1:] == [
+        str(script_path),
+        str(lease_path),
+        "sess-1",
+        str(hard_stop),
+    ]
     assert stat.S_IMODE(script_path.stat().st_mode) == 0o600
     assert stat.S_IMODE(lease_path.stat().st_mode) == 0o600
     assert json.loads(lease_path.read_text(encoding="utf8")) == {
@@ -245,4 +250,3 @@ def test_arm_watchdog_generated_script_and_lock_behavior(tmp_path, monkeypatch):
                 _exec_remote(other_stub.calls[0][0])
         finally:
             fcntl.flock(held_lock, fcntl.LOCK_UN)
-

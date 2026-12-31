@@ -1,0 +1,56 @@
+# Repository Guidelines for Agents & Contributors
+
+Run these exact local CI parity checks (matching `.github/workflows/ci.yml`) before opening or updating a pull request.
+
+## Python (Backend & Deploy)
+
+Ruff configuration lives at the repository root in `ruff.toml` and covers both `backend/` and `deploy/`.
+
+From the repository root:
+
+```bash
+# 1. Check Python formatting (strict, no modifications)
+ruff format --check backend deploy
+
+# 2. Check Python lint rules (includes McCabe complexity <= 12)
+ruff check backend deploy
+```
+
+To auto-format Python files locally:
+
+```bash
+ruff format backend deploy
+```
+
+Run backend tests and contract validation from `backend/`:
+
+```bash
+cd backend
+pytest -q
+```
+
+## Pre-commit Hooks
+
+Pre-commit hooks are configured in `.pre-commit-config.yaml` and pinned to the same Ruff version as `backend/requirements-dev.txt`:
+
+```bash
+# Install git pre-commit hooks
+pre-commit install
+
+# Run hooks manually across all files
+pre-commit run --all-files
+```
+
+## Frontend
+
+From `frontend/` (after `npm ci`):
+
+```bash
+cd frontend
+npm run openapi:check
+npm run typecheck
+npm run lint
+npm test
+npm run build
+node scripts/check-bundle-hygiene.mjs
+```

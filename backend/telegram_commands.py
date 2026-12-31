@@ -216,7 +216,9 @@ def _dispatch_live_action(db, access, action, arg, task, session, daily_view, at
             return _live_schedule_reply(db, access, action, arg, at)
         if action == "cancel" and task:
             done = access.runtime.control(
-                CommandContext.for_internal(f"/api/v1/scheduler/tasks/{task.id}/cancel"),
+                CommandContext.for_internal(
+                    f"/api/v1/scheduler/tasks/{task.id}/cancel"
+                ),
                 task.id,
                 "cancel",
             )

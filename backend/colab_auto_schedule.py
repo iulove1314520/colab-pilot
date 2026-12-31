@@ -219,7 +219,9 @@ class ColabAutoScheduler:
             await asyncio.to_thread(self._record_read_error, window, vault_id, exc)
             return
         low_balance_alert = await self.db.run_transaction(
-            lambda store: self._commit_trigger(store, window, vault_id, account, inventory),
+            lambda store: self._commit_trigger(
+                store, window, vault_id, account, inventory
+            ),
             write=True,
         )
         if low_balance_alert:

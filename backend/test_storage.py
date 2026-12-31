@@ -196,7 +196,9 @@ def test_store_get_many_handles_empty_duplicates_missing_and_multiple(tmp_path):
 
     def before_cursor_execute(_conn, _cursor, statement, _params, _context, _many):
         upper = statement.lstrip().upper()
-        if not upper.startswith(("BEGIN", "COMMIT", "ROLLBACK", "SAVEPOINT", "RELEASE")):
+        if not upper.startswith(
+            ("BEGIN", "COMMIT", "ROLLBACK", "SAVEPOINT", "RELEASE")
+        ):
             queries.append(statement)
 
     event.listen(db.engine, "before_cursor_execute", before_cursor_execute)
@@ -227,7 +229,9 @@ def _capture_sql(engine):
 
     def before_cursor_execute(_conn, _cursor, statement, params, _context, _many):
         upper = statement.lstrip().upper()
-        if not upper.startswith(("BEGIN", "COMMIT", "ROLLBACK", "SAVEPOINT", "RELEASE")):
+        if not upper.startswith(
+            ("BEGIN", "COMMIT", "ROLLBACK", "SAVEPOINT", "RELEASE")
+        ):
             captured.append((statement, params))
 
     event.listen(engine, "before_cursor_execute", before_cursor_execute)
@@ -301,7 +305,9 @@ def test_store_query_plans_use_records_indexes(tmp_path):
             )
         assert total == 1 and [item.id for item in items] == ["log-1"]
         assert len(bounded_log_queries) == 2
-        _assert_index_plan(store.conn, bounded_log_queries, "ix_records_log_resource_id")
+        _assert_index_plan(
+            store.conn, bounded_log_queries, "ix_records_log_resource_id"
+        )
 
         with _capture_sql(db.engine) as attempt_queries:
             total, items = store.attempts_for_task("task-1", limit=10, offset=0)
@@ -400,7 +406,9 @@ def test_migration_002_upgrades_legacy_001_db_with_non_json_warning(tmp_path):
             assert expected_indexes <= existing_indexes
 
             assert store.record_warning("sess-legacy", t0) is False
-            total_logs, logs = store.logs_for_resource("sess-legacy", limit=10, offset=0)
+            total_logs, logs = store.logs_for_resource(
+                "sess-legacy", limit=10, offset=0
+            )
             assert total_logs == 1 and logs == [legacy_log]
             total_attempts, attempts = store.attempts_for_task(
                 "task-legacy", limit=10, offset=0

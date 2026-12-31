@@ -214,10 +214,16 @@ class Store:
         return {row_id: model.model_validate_json(raw) for row_id, raw in rows}
 
     def delete(self, kind_or_model, id: str) -> None:
-        self._sql("DELETE FROM records WHERE kind=:kind AND id=:id", kind=_kind_name(kind_or_model), id=id)
+        self._sql(
+            "DELETE FROM records WHERE kind=:kind AND id=:id",
+            kind=_kind_name(kind_or_model),
+            id=id,
+        )
 
     def delete_by_kind(self, kind_or_model) -> None:
-        self._sql("DELETE FROM records WHERE kind=:kind", kind=_kind_name(kind_or_model))
+        self._sql(
+            "DELETE FROM records WHERE kind=:kind", kind=_kind_name(kind_or_model)
+        )
 
     def delete_expired_web_sessions(self) -> None:
         self._sql(
@@ -299,7 +305,10 @@ class Store:
         if raw is not None:
             try:
                 existing = Warning.model_validate_json(raw)
-                if existing.deadline == deadline or existing.deadline.isoformat() == limit:
+                if (
+                    existing.deadline == deadline
+                    or existing.deadline.isoformat() == limit
+                ):
                     return False
             except ValueError:
                 if raw == limit:
@@ -376,16 +385,14 @@ class Store:
             params["start"] = _sql_time_bound(start, margin=-_SQL_TIME_MARGIN)
         if end:
             where += (
-                f" AND julianday(json_extract(payload,'{time_path}'))"
-                "<=julianday(:end)"
+                f" AND julianday(json_extract(payload,'{time_path}'))<=julianday(:end)"
             )
             params["end"] = _sql_time_bound(end, margin=_SQL_TIME_MARGIN)
         rows = self._sql(
             f"SELECT json_extract(payload,'{time_path}'),"
             " json_extract(payload,'$.finished_at'),"
             " json_extract(payload,'$.status'),"
-            f" json_extract(payload,'{gpu_path}')"
-            + where,
+            f" json_extract(payload,'{gpu_path}')" + where,
             **params,
         )
         return [
@@ -399,7 +406,11 @@ class Store:
         ]
 
     def analytics_tasks(
-        self, *, start: datetime | None = None, end: datetime | None = None, gpu: str | None = None
+        self,
+        *,
+        start: datetime | None = None,
+        end: datetime | None = None,
+        gpu: str | None = None,
     ) -> list[AnalyticsRequest]:
         return self._analytics_request_rows(
             kind="Task",
@@ -412,7 +423,11 @@ class Store:
         )
 
     def analytics_attempts(
-        self, *, start: datetime | None = None, end: datetime | None = None, gpu: str | None = None
+        self,
+        *,
+        start: datetime | None = None,
+        end: datetime | None = None,
+        gpu: str | None = None,
     ) -> list[AnalyticsRequest]:
         predicate = (
             "(json_extract(payload,'$.status')='succeeded'"
@@ -454,8 +469,7 @@ class Store:
             )
         if end:
             where += (
-                " AND julianday(json_extract(payload,'$.started_at'))"
-                "<=julianday(:end)"
+                " AND julianday(json_extract(payload,'$.started_at'))<=julianday(:end)"
             )
             params["end"] = _sql_time_bound(end, margin=_SQL_TIME_MARGIN)
         if start:
@@ -470,8 +484,7 @@ class Store:
             " json_extract(payload,'$.ended_at'),"
             " json_extract(payload,'$.gpu'),"
             " json_extract(payload,'$.rate.cu_per_hour'),"
-            " json_extract(payload,'$.rate.source')"
-            + where,
+            " json_extract(payload,'$.rate.source')" + where,
             **params,
         )
         return [

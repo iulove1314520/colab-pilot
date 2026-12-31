@@ -32,14 +32,23 @@ _FORMAT_SAMPLES = {
 }
 _PRIMITIVE_SAMPLES = {"integer": 1, "number": 1, "boolean": False, "string": "demo"}
 _ERROR_STATUSES = [
-    (400, "invalid_request"), (401, "unauthorized"), (403, "forbidden"),
-    (404, "not_found"), (409, "conflict"), (422, "invalid_request"),
-    (429, "rate_limited"), (500, "internal_error"), (501, "unsupported"),
+    (400, "invalid_request"),
+    (401, "unauthorized"),
+    (403, "forbidden"),
+    (404, "not_found"),
+    (409, "conflict"),
+    (422, "invalid_request"),
+    (429, "rate_limited"),
+    (500, "internal_error"),
+    (501, "unsupported"),
     (503, "provider_unavailable"),
 ]
 _AUTOSCHEDULE_BASE = {
-    "start_time": "02:00", "end_time": "08:00", "weekdays": [1, 2, 3, 4, 5, 6, 7],
-    "policy": None, "template_id": None,
+    "start_time": "02:00",
+    "end_time": "08:00",
+    "weekdays": [1, 2, 3, 4, 5, 6, 7],
+    "policy": None,
+    "template_id": None,
 }
 
 
@@ -95,12 +104,28 @@ def _route_params(method, path, page, filters):
     if "{id}" in path:
         params.append(param("id", {"type": "string", "minLength": 1}, "path"))
     if method != "get" and not path.startswith(("auth/session", "auth/passkey")):
-        params.append(param("Idempotency-Key", {"type": "string", "minLength": 16, "maxLength": 128}, "header"))
+        params.append(
+            param(
+                "Idempotency-Key",
+                {"type": "string", "minLength": 16, "maxLength": 128},
+                "header",
+            )
+        )
     if page:
-        params.extend([
-            param("limit", {"type": "integer", "minimum": 1, "maximum": 168 if path == "analytics" else 100, "default": 20}),
-            param("offset", {"type": "integer", "minimum": 0, "default": 0}),
-        ])
+        params.extend(
+            [
+                param(
+                    "limit",
+                    {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 168 if path == "analytics" else 100,
+                        "default": 20,
+                    },
+                ),
+                param("offset", {"type": "integer", "minimum": 0, "default": 0}),
+            ]
+        )
     for key, value in (filters or {}).items():
         params.append(param(key, value if isinstance(value, dict) else ref(value)))
     return params
@@ -108,13 +133,27 @@ def _route_params(method, path, page, filters):
 
 def _preflight_example(example, _method, _path):
     example.update(
-        provider="mock", account_id="mock", allowed=True, balance_cu=1000,
-        reserve_cu=50, budget_cu=30, run_minutes=120, claim_minutes=15, blockers=[],
+        provider="mock",
+        account_id="mock",
+        allowed=True,
+        balance_cu=1000,
+        reserve_cu=50,
+        budget_cu=30,
+        run_minutes=120,
+        claim_minutes=15,
+        blockers=[],
         candidates=[
             {
-                "gpu": c.gpu.value, "min_vram_mib": c.min_vram_mib,
-                "rate": {"source": "estimated", "cu_per_hour": 10, "observed_at": example["checked_at"]},
-                "affordable_seconds": 10800, "projected_cu": 20, "blockers": [],
+                "gpu": c.gpu.value,
+                "min_vram_mib": c.min_vram_mib,
+                "rate": {
+                    "source": "estimated",
+                    "cu_per_hour": 10,
+                    "observed_at": example["checked_at"],
+                },
+                "affordable_seconds": 10800,
+                "projected_cu": 20,
+                "blockers": [],
             }
             for c in m.Policy().priority
         ],
@@ -125,18 +164,28 @@ def _preflight_example(example, _method, _path):
 def _autoschedule_example(example, method, _path):
     example.update(
         **_AUTOSCHEDULE_BASE,
-        enabled=method == "put", timezone="Asia/Taipei" if method == "put" else "UTC",
-        active_now=False, current_window_start=None, current_window_end=None,
-        next_window_start=None, next_window_end=None, last_window_key=None,
-        last_triggered_at=None, last_task_id=None, last_checked_at=None,
-        last_outcome=None, last_error=None,
+        enabled=method == "put",
+        timezone="Asia/Taipei" if method == "put" else "UTC",
+        active_now=False,
+        current_window_start=None,
+        current_window_end=None,
+        next_window_start=None,
+        next_window_end=None,
+        last_window_key=None,
+        last_triggered_at=None,
+        last_task_id=None,
+        last_checked_at=None,
+        last_outcome=None,
+        last_error=None,
         updated_at="2026-01-01T00:00:00Z" if method == "put" else None,
     )
     return example
 
 
 def _deployment_example(example, _method, path):
-    example["stages"] = [{"name": name.value, "status": "pending"} for name in m.StageName]
+    example["stages"] = [
+        {"name": name.value, "status": "pending"} for name in m.StageName
+    ]
     if path == "deployments/{id}/cancel":
         example["status"] = "cancelled"
         example["finished_at"] = example["created_at"]
@@ -147,23 +196,32 @@ def _deployment_example(example, _method, path):
 
 def _task_example(example, _method, path):
     example.update(
-        attempts=0, deadline="2026-01-01T02:00:00Z",
-        status={"pause": "paused", "cancel": "cancelled"}.get(path.split("/")[-1], "queued"),
+        attempts=0,
+        deadline="2026-01-01T02:00:00Z",
+        status={"pause": "paused", "cancel": "cancelled"}.get(
+            path.split("/")[-1], "queued"
+        ),
     )
     return example
 
 
 def _session_example(example, _method, path):
     example.update(
-        status={"claim": "active", "stop": "releasing", "extend": "active"}.get(path.split("/")[-1], "verifying")
+        status={"claim": "active", "stop": "releasing", "extend": "active"}.get(
+            path.split("/")[-1], "verifying"
+        )
     )
     return example
 
 
 def _deployment_plan_example(_example, _method, _path):
     return m.DeploymentPlan(
-        kind="llama_cpp", deployable=True, required_files=["/content/models/demo.gguf"],
-        services=["127.0.0.1:8080"], skipped_stages=["download_model"], blockers=[],
+        kind="llama_cpp",
+        deployable=True,
+        required_files=["/content/models/demo.gguf"],
+        services=["127.0.0.1:8080"],
+        skipped_stages=["download_model"],
+        blockers=[],
     ).model_dump(mode="json")
 
 
@@ -172,7 +230,10 @@ _ITEM_EXAMPLES = {
     m.Preflight: _preflight_example,
     m.Health: lambda ex, _m, _p: {**ex, "version": VERSION},
     m.Session: _session_example,
-    m.Dashboard: lambda ex, _m, _p: {**ex, "health": {**ex["health"], "version": VERSION}},
+    m.Dashboard: lambda ex, _m, _p: {
+        **ex,
+        "health": {**ex["health"], "version": VERSION},
+    },
     m.DeploymentPlan: _deployment_plan_example,
     m.Telegram: lambda ex, _m, _p: {**ex, "events": m.notifications()},
     m.AutoSchedule: _autoschedule_example,
@@ -185,10 +246,18 @@ def _response_example(out, method, path, page, response):
         if out == m.Bucket:
             return {
                 "total": 168,
-                "items": [{
-                    "key": "1-14", "requests": 4, "successes": 3, "success_ratio": 0.75,
-                    "average_wait_seconds": 75, "runtime_seconds": 360, "estimated_cu": 1, "measured_cu": None,
-                }],
+                "items": [
+                    {
+                        "key": "1-14",
+                        "requests": 4,
+                        "successes": 3,
+                        "success_ratio": 0.75,
+                        "average_wait_seconds": 75,
+                        "runtime_seconds": 360,
+                        "estimated_cu": 1,
+                        "measured_cu": None,
+                    }
+                ],
             }
         if out == m.PluginSchema:
             items = [item.model_dump(mode="json") for item in catalog("mock")]
@@ -208,9 +277,15 @@ def _error_responses(headers):
             "description": code,
             "headers": {
                 **headers,
-                **({"Retry-After": {"schema": {"type": "string"}}} if status == 429 else {}),
+                **(
+                    {"Retry-After": {"schema": {"type": "string"}}}
+                    if status == 429
+                    else {}
+                ),
             },
-            "content": media(ref(m.Error), {"code": code, "request_id": "req_demo", "message": code}),
+            "content": media(
+                ref(m.Error), {"code": code, "request_id": "req_demo", "message": code}
+            ),
         }
     return responses
 
@@ -232,16 +307,29 @@ def _request_body(body):
 
 def route(method, path, out, body=None, page=False, filters=None):
     method = method.lower()
-    op = method + "_" + path.replace("/{id}", "_by_id").replace("/", "_").replace("-", "_")
+    op = (
+        method
+        + "_"
+        + path.replace("/{id}", "_by_id").replace("/", "_").replace("-", "_")
+    )
     params = _route_params(method, path, page, filters)
     response = _page_schema(out, ref(out)) if page else ref(out)
     example = _response_example(out, method, path, page, response)
     headers = {"X-Request-ID": {"schema": {"type": "string"}}}
     responses = {
-        "200": {"description": "Snapshot after acceptance", "headers": headers, "content": media(response, example)},
+        "200": {
+            "description": "Snapshot after acceptance",
+            "headers": headers,
+            "content": media(response, example),
+        },
         **_error_responses(headers),
     }
-    entry = {"operationId": op, "tags": [path.split("/")[0]], "parameters": params, "responses": responses}
+    entry = {
+        "operationId": op,
+        "tags": [path.split("/")[0]],
+        "parameters": params,
+        "responses": responses,
+    }
     if "/api/v1/" + path in w.PUBLIC_AUTH_PATHS:
         entry["security"] = []
     examples[op] = {"response": example}

@@ -42,19 +42,16 @@ def write_private(path, data):
         os.chmod(path, 0o600)
 
 
-def bootstrap(
-    root,
+def _validate_bootstrap_args(
     *,
-    provider="colab",
-    port=18765,
-    web_port=18766,
-    origin="",
-    telegram_user_id=None,
-    telemetry=False,
-    with_web=False,
-    allow_allocate=False,
+    provider,
+    port,
+    web_port,
+    origin,
+    telegram_user_id,
+    with_web,
+    allow_allocate,
 ):
-    root = Path(root)
     if provider not in {"disabled", "mock", "colab"}:
         raise ValueError("invalid provider")
     if not 1024 <= port <= 65535:
@@ -73,13 +70,10 @@ def bootstrap(
     if allow_allocate and provider != "colab":
         raise ValueError("allow_allocate requires provider=colab")
 
-    env_path = root / ".env"
-    if env_path.exists():
-        raise FileExistsError(".env already exists; refusing to overwrite")
 
+def _prepare_directories_and_keys(root, *, provider, need_secrets, telemetry):
     created = []
     secrets_dir = root / "secrets"
-    need_secrets = provider == "colab" or telegram_user_id is not None
     if need_secrets:
         secrets_dir.mkdir(exist_ok=True, mode=0o700)
         if os.name == "posix":
@@ -99,6 +93,21 @@ def bootstrap(
             os.chmod(probes_dir, 0o750)
         created.append("probes/")
 
+    return created
+
+
+def _build_env_lines(
+    *,
+    provider,
+    port,
+    web_port,
+    origin,
+    telegram_user_id,
+    telemetry,
+    with_web,
+    allow_allocate,
+    need_secrets,
+):
     compose_files = ["docker-compose.yml"]
     if need_secrets:
         compose_files.append("deploy/integrations.yml")
@@ -126,6 +135,54 @@ def bootstrap(
     if telegram_user_id is not None:
         lines.append("PILOT_BOT_TOKEN_FILE=/run/pilot/telegram.key")
         lines.append(f"PILOT_TELEGRAM_USER_ID={telegram_user_id}")
+    return lines
+
+
+def bootstrap(
+    root,
+    *,
+    provider="colab",
+    port=18765,
+    web_port=18766,
+    origin="",
+    telegram_user_id=None,
+    telemetry=False,
+    with_web=False,
+    allow_allocate=False,
+):
+    root = Path(root)
+    _validate_bootstrap_args(
+        provider=provider,
+        port=port,
+        web_port=web_port,
+        origin=origin,
+        telegram_user_id=telegram_user_id,
+        with_web=with_web,
+        allow_allocate=allow_allocate,
+    )
+
+    env_path = root / ".env"
+    if env_path.exists():
+        raise FileExistsError(".env already exists; refusing to overwrite")
+
+    need_secrets = provider == "colab" or telegram_user_id is not None
+    created = _prepare_directories_and_keys(
+        root,
+        provider=provider,
+        need_secrets=need_secrets,
+        telemetry=telemetry,
+    )
+    lines = _build_env_lines(
+        provider=provider,
+        port=port,
+        web_port=web_port,
+        origin=origin,
+        telegram_user_id=telegram_user_id,
+        telemetry=telemetry,
+        with_web=with_web,
+        allow_allocate=allow_allocate,
+        need_secrets=need_secrets,
+    )
 
     write_private(env_path, ("\n".join(lines) + "\n").encode("ascii"))
     created.append(".env")

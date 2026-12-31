@@ -171,6 +171,7 @@ def _mount_deployment_mutations(api, db, deploy_handlers):
         @api.post("/deployments/{id}/redeploy")
         def redeploy(request: Request, id: str):
             return redeploy_fn(command_context(request), id)
+
         return
 
     @api.post("/deployments")

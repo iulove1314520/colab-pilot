@@ -118,7 +118,9 @@ def _capture_non_tx_queries(engine):
 
     def before_cursor_execute(_conn, _cursor, statement, _params, _context, _many):
         upper = statement.lstrip().upper()
-        if not upper.startswith(("BEGIN", "COMMIT", "ROLLBACK", "SAVEPOINT", "RELEASE")):
+        if not upper.startswith(
+            ("BEGIN", "COMMIT", "ROLLBACK", "SAVEPOINT", "RELEASE")
+        ):
             statements.append(statement)
 
     event.listen(engine, "before_cursor_execute", before_cursor_execute)
@@ -226,12 +228,12 @@ def test_history_paginates_before_batch_loading_sessions_query_count(tmp_path):
         assert first["wait_seconds"] == 30
 
         expected_g4 = [
-            f"t-{i:03d}"
-            for i in range(59, -1, -1)
-            if i % 2 == 0 and not (50 <= i < 55)
+            f"t-{i:03d}" for i in range(59, -1, -1) if i % 2 == 0 and not (50 <= i < 55)
         ]
         with _capture_non_tx_queries(app.state.db.engine) as queries:
-            res = client.get("/api/v1/history?gpu=G4&status=succeeded&limit=10&offset=5")
+            res = client.get(
+                "/api/v1/history?gpu=G4&status=succeeded&limit=10&offset=5"
+            )
         assert res.status_code == 200
         assert len(queries) <= 2
         filtered = res.json()
@@ -294,7 +296,10 @@ def test_history_missing_session_returns_404_only_when_on_requested_page(tmp_pat
         assert res.status_code == 200
         assert len(queries) <= 2
         assert res.json()["total"] == 5
-        assert [item["task"]["id"] for item in res.json()["items"]] == ["t-004", "t-003"]
+        assert [item["task"]["id"] for item in res.json()["items"]] == [
+            "t-004",
+            "t-003",
+        ]
 
         missing_res = client.get("/api/v1/history?limit=2&offset=4")
         assert missing_res.status_code == 404

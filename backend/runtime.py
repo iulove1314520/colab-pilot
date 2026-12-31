@@ -118,7 +118,9 @@ def control(store, id, action):
 
 
 def adjust_wait(store, id, data):
-    return adjust_task_wait(store, store.get(Task, id), data.value, timezone=data.timezone)
+    return adjust_task_wait(
+        store, store.get(Task, id), data.value, timezone=data.timezone
+    )
 
 
 def budget_stop(store, session):
@@ -191,7 +193,9 @@ def _trigger_auto_schedule(store, at):
             policy = sched.policy.model_copy(deep=True) if sched.policy else None
             created = schedule(
                 store,
-                Schedule(account_id="mock", policy=policy, template_id=sched.template_id),
+                Schedule(
+                    account_id="mock", policy=policy, template_id=sched.template_id
+                ),
                 deadline=window.end,
             )
     except Problem as exc:

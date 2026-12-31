@@ -75,11 +75,20 @@ def remaining_seconds(session, owned, account, config):
     )
 
 
-_UNASSIGN_ERRORS = (client.ColabRequestError, OSError, RefreshError, TransportError, ValueError)
+_UNASSIGN_ERRORS = (
+    client.ColabRequestError,
+    OSError,
+    RefreshError,
+    TransportError,
+    ValueError,
+)
 
 
 def _is_expired(session, at):
-    return bool((session.stop_at and session.stop_at <= at) or (session.claim_by and session.claim_by <= at))
+    return bool(
+        (session.stop_at and session.stop_at <= at)
+        or (session.claim_by and session.claim_by <= at)
+    )
 
 
 def _require_pilot_session(store, session_id):
@@ -106,7 +115,9 @@ def _mark_released(store, session, at):
 
 
 def _needs_watchdog_sync(session, owned, at):
-    return session.watchdog != "armed" and (not owned.watchdog_retry_at or owned.watchdog_retry_at <= at)
+    return session.watchdog != "armed" and (
+        not owned.watchdog_retry_at or owned.watchdog_retry_at <= at
+    )
 
 
 def _apply_budget_check(store, current, owned, account, config, at):
@@ -165,9 +176,15 @@ class ColabLeaseManager:
         try:
             self._transport.unassign_remote(endpoint, account_id)
         except _UNASSIGN_ERRORS as exc:
-            if isinstance(exc, client.ColabRequestError) and exc.response is not None and exc.response.status_code == 404:
+            if (
+                isinstance(exc, client.ColabRequestError)
+                and exc.response is not None
+                and exc.response.status_code == 404
+            ):
                 return
-            handle_colab_error(exc, account_id=account_id, alert=self.access.alert, db=self.db)
+            handle_colab_error(
+                exc, account_id=account_id, alert=self.access.alert, db=self.db
+            )
             raise Problem("provider_unavailable", 503) from None
 
     def _release_once(self, session_id, only_if_expired):
@@ -180,7 +197,9 @@ class ColabLeaseManager:
             session = store.get(Session, session_id)
             at = storage.now()
             if session.started_at:
-                session.uptime_seconds = max(0, int((at - session.started_at).total_seconds()))
+                session.uptime_seconds = max(
+                    0, int((at - session.started_at).total_seconds())
+                )
             return _mark_released(store, session, at)
 
     def _replay_extend(self, ctx, id, body):
@@ -207,7 +226,9 @@ class ColabLeaseManager:
         seconds = remaining_seconds(session, owned, account, store.settings())
         if seconds is None:
             raise Problem("rate_unknown")
-        if (session.stop_at - at).total_seconds() + body.minutes * 60 > seconds or body.minutes > 525600:
+        if (
+            session.stop_at - at
+        ).total_seconds() + body.minutes * 60 > seconds or body.minutes > 525600:
             raise Problem("low_balance")
         session.stop_at = add_seconds(session.stop_at, body.minutes * 60)
         owned.watchdog_extend = True
@@ -243,7 +264,11 @@ class ColabLeaseManager:
             self.access.invalidate_cache()
             account, inventory = self.access.read()
         result = self.db.mutate(
-            ctx, body, lambda store: self._update_session(store, id, action, body, account, inventory)
+            ctx,
+            body,
+            lambda store: self._update_session(
+                store, id, action, body, account, inventory
+            ),
         )
         if isinstance(result, dict):
             with self.db.transaction() as store:
@@ -267,7 +292,9 @@ class ColabLeaseManager:
                 owned.missing_since = at
                 store.save(owned)
                 return
-            if at < add_seconds(owned.missing_since, 20) or account.assignment_count != len(inventory):
+            if at < add_seconds(
+                owned.missing_since, 20
+            ) or account.assignment_count != len(inventory):
                 return
             if dep := deployments.running(store, current.id):
                 deployments.cancel(store, dep)
@@ -284,15 +311,27 @@ class ColabLeaseManager:
                 owned.missing_since = None
                 store.save(owned)
             if current.started_at:
-                current.uptime_seconds = max(0, int((at - current.started_at).total_seconds()))
+                current.uptime_seconds = max(
+                    0, int((at - current.started_at).total_seconds())
+                )
             if remote_item and remote_item.region and not current.region:
                 current.region = remote_item.region
-            current.rate = account.rate if account.assignment_count == 1 else unavailable_rate()
-            should_release = _apply_budget_check(store, current, owned, account, store.settings(), at)
+            current.rate = (
+                account.rate if account.assignment_count == 1 else unavailable_rate()
+            )
+            should_release = _apply_budget_check(
+                store, current, owned, account, store.settings(), at
+            )
             store.save(owned)
-            need_watchdog = not should_release and _needs_watchdog_sync(current, owned, at)
+            need_watchdog = not should_release and _needs_watchdog_sync(
+                current, owned, at
+            )
             running_dep = deployments.running(store, current.id)
-            pending_dep_id = running_dep.id if running_dep and not self._deployments.has_task(running_dep.id) else None
+            pending_dep_id = (
+                running_dep.id
+                if running_dep and not self._deployments.has_task(running_dep.id)
+                else None
+            )
             probe_task_id = (
                 owned.task_id
                 if (
@@ -314,7 +353,9 @@ class ColabLeaseManager:
                 warn_if_stopping(store, current, at)
             return should_release, need_watchdog, pending_dep_id, probe_task_id
 
-    async def _dispatch_poll_actions(self, session_id, should_release, need_watchdog, pending_dep_id, probe_task_id):
+    async def _dispatch_poll_actions(
+        self, session_id, should_release, need_watchdog, pending_dep_id, probe_task_id
+    ):
         if should_release:
             await asyncio.to_thread(self.release_owned, session_id)
             return
@@ -332,7 +373,9 @@ class ColabLeaseManager:
             return
         at = storage.now()
         if _is_expired(session, at):
-            await asyncio.to_thread(self.release_owned, session.id, only_if_expired=True)
+            await asyncio.to_thread(
+                self.release_owned, session.id, only_if_expired=True
+            )
             return
         try:
             account, inventory = await asyncio.to_thread(self.access.read)
@@ -344,8 +387,12 @@ class ColabLeaseManager:
             return
         remote_item = next((i for i in inventory if i.id == session.id), None)
         if remote_item is None:
-            await asyncio.to_thread(self._handle_missing_session, session.id, account, inventory, at)
+            await asyncio.to_thread(
+                self._handle_missing_session, session.id, account, inventory, at
+            )
             return
-        actions = await asyncio.to_thread(self._reconcile_live_session, session.id, account, remote_item, at)
+        actions = await asyncio.to_thread(
+            self._reconcile_live_session, session.id, account, remote_item, at
+        )
         if actions is not None:
             await self._dispatch_poll_actions(session.id, *actions)
