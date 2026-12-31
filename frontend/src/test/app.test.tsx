@@ -2,13 +2,14 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from '@/api/endpoints'
 import { AppRoutes } from '@/App'
 import { AuthGate } from '@/components/auth/LoginGate'
 import { useAuthStore } from '@/stores/authStore'
 import { sanitizeNonSensitiveParams } from '@/stores/draftStore'
 import { useUiStore } from '@/stores/uiStore'
+import { installApiFetchMock, type ApiFetchMockHandle } from './fixtures/apiFetchMock'
 
 function renderAt(route: string) {
   const queryClient = new QueryClient({
@@ -26,6 +27,16 @@ function renderAt(route: string) {
 }
 
 describe('Colab Pilot Frontend (Contract v0.2.0)', () => {
+  let fetchHandle: ApiFetchMockHandle
+
+  beforeEach(() => {
+    fetchHandle = installApiFetchMock()
+  })
+
+  afterEach(() => {
+    fetchHandle.restore()
+  })
+
   it('strips sensitive keys from non-sensitive draft sanitizer', () => {
     const cleaned = sanitizeNonSensitiveParams({
       model: 'flux-1-dev-fp8',
@@ -333,5 +344,36 @@ describe('Colab Pilot Frontend (Contract v0.2.0)', () => {
 
   it('starts with an empty notification list (no hardcoded fake notifications)', () => {
     expect(useUiStore.getInitialState().notifications).toEqual([])
+  })
+
+  it('displays mock provider indicators from runtime /system/health instead of build-time flags', async () => {
+    renderAt('/settings')
+    expect(await screen.findByText('Provider: Mock')).toBeInTheDocument()
+    expect(await screen.findByText('后端 Mock Provider')).toBeInTheDocument()
+
+    fetchHandle.restore()
+    fetchHandle = installApiFetchMock({ provider: 'colab' })
+
+    renderAt('/settings')
+    expect(await screen.findByText('Provider: Colab')).toBeInTheDocument()
+    expect(await screen.findByText('真实后端 API')).toBeInTheDocument()
+  })
+
+  it('forwards query parameters and Idempotency-Key headers through apiRequest', async () => {
+    await api.getAccounts(5, 10)
+    await api.getGpus('acc_primary')
+    await api.createTask({ account_id: 'acc_primary' }, 'idem-key-123')
+
+    const accountsReq = fetchHandle.requests.find((r) => r.path === '/accounts')
+    expect(accountsReq?.searchParams.get('limit')).toBe('5')
+    expect(accountsReq?.searchParams.get('offset')).toBe('10')
+
+    const gpusReq = fetchHandle.requests.find((r) => r.path === '/gpus')
+    expect(gpusReq?.searchParams.get('account_id')).toBe('acc_primary')
+
+    const taskReq = fetchHandle.requests.find(
+      (r) => r.path === '/scheduler/tasks' && r.method === 'POST',
+    )
+    expect(taskReq?.headers.get('Idempotency-Key')).toBe('idem-key-123')
   })
 })

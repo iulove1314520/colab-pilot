@@ -4,7 +4,6 @@ import { toast } from 'sonner'
 import { api } from '@/api/endpoints'
 import { Button } from '@/components/ui/Button'
 import { Input, Label } from '@/components/ui/Input'
-import { IS_MOCK_MODE } from '@/lib/env'
 import {
   isWebAuthnSupported,
   parseRequestOptionsFromJSON,
@@ -173,7 +172,7 @@ export function LoginScreen() {
 
 export function AuthGate({
   children,
-  enforceGate = !IS_MOCK_MODE,
+  enforceGate = true,
 }: {
   children: React.ReactNode
   enforceGate?: boolean

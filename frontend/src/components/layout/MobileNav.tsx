@@ -1,7 +1,7 @@
 import { NavLink } from 'react-router-dom'
 import { MoreHorizontal, X } from 'lucide-react'
 import { Badge } from '@/components/ui/Badge'
-import { IS_MOCK_MODE } from '@/lib/env'
+import { useHealth } from '@/hooks'
 import { cn } from '@/lib/utils'
 import { useUiStore } from '@/stores/uiStore'
 import { BOTTOM_NAV, MOBILE_BAR_PATHS, PRIMARY_NAV } from './navigation'
@@ -51,6 +51,7 @@ export function MobileBottomNav() {
 export function MobileDrawer() {
   const open = useUiStore((s) => s.mobileDrawerOpen)
   const setOpen = useUiStore((s) => s.setMobileDrawerOpen)
+  const { data: health } = useHealth()
 
   if (!open) return null
 
@@ -65,7 +66,7 @@ export function MobileDrawer() {
         <div className="flex h-13 items-center justify-between border-b border-border-subtle px-4">
           <div className="flex items-center gap-2">
             <span className="text-sm font-semibold text-text-primary">Colab Pilot</span>
-            {IS_MOCK_MODE ? <Badge tone="warn">Mock</Badge> : null}
+            {health?.provider === 'mock' ? <Badge tone="warn">Mock</Badge> : null}
           </div>
           <button
             type="button"

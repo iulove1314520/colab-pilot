@@ -8,12 +8,11 @@ import {
   invalidateTaskState,
   invalidateTemplateState,
 } from '@/hooks/invalidation'
-import { getWsUrl, IS_MOCK_MODE } from '@/lib/env'
+import { getWsUrl } from '@/lib/env'
 import { useAuthStore } from '@/stores/authStore'
 import { useUiStore } from '@/stores/uiStore'
 import type { Log, Page, WsEventFrame, WsReadyFrame } from '@/types/api'
 import { queryKeys } from './endpoints'
-import { loadMockEngine } from './mock/loadMockEngine'
 
 /**
  * Conforms strictly to contracts/websocket.md (Event stream v0.1.0):
@@ -26,38 +25,19 @@ class RealtimeClient {
   private ws: WebSocket | null = null
   private reconnectAttempt = 0
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null
-  private mockUnsub: (() => void) | null = null
   private queryClient: QueryClient | null = null
   private active = false
-  private connectEpoch = 0
   private lastSequence: number | null = null
 
   connect(queryClient: QueryClient) {
     this.queryClient = queryClient
     if (this.active) return
     this.active = true
-    const epoch = ++this.connectEpoch
-
-    if (IS_MOCK_MODE) {
-      useUiStore.getState().setWsState('connected')
-      useUiStore.getState().markSynced()
-      void loadMockEngine()
-        .then((mockEngine) => {
-          if (!this.active || this.connectEpoch !== epoch) return
-          this.mockUnsub = mockEngine.subscribeWs((event) => this.handleEvent(event))
-        })
-        .catch(() => {
-          if (!this.active || this.connectEpoch !== epoch) return
-          useUiStore.getState().setWsState('disconnected')
-        })
-      return
-    }
-
     this.openSocket()
   }
 
   reconnectNow() {
-    if (!this.active || IS_MOCK_MODE) return
+    if (!this.active) return
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer)
       this.reconnectTimer = null
@@ -72,11 +52,6 @@ class RealtimeClient {
 
   disconnect() {
     this.active = false
-    this.connectEpoch += 1
-    if (this.mockUnsub) {
-      this.mockUnsub()
-      this.mockUnsub = null
-    }
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer)
       this.reconnectTimer = null

@@ -110,11 +110,18 @@ echo "Operator Token: $PILOT_TOKEN"
 cd frontend
 npm ci
 # 联调本地后端（Vite 已内置 /api/v1 与 /api/v1/ws 代理到 localhost:8000）
-VITE_USE_MOCK=false npm run dev
+npm run dev
 ```
 
-打开 `http://localhost:5173`，输入终端打印的 `Operator Token` 即可登录。  
-若只想纯前端离线预览（无需启动后端），直接运行 `npm run dev`（默认使用 `frontend/.env.development` 中的 `VITE_USE_MOCK=true`）。
+打开 `http://localhost:5173`，输入终端打印的 `Operator Token` 即可登录。
+
+> **一键同时启动后端 Mock Provider 与 Vite**：在完成 Python 依赖安装（`.venv` 或通过 `PILOT_PYTHON` 指定解释器）后，也可以直接在 `frontend/` 下运行：
+>
+> ```bash
+> npm run dev:mock
+> ```
+>
+> 该命令会自动以 `PILOT_PROVIDER=mock` 启动 `backend/main.py` 并同步启动 Vite 开发服务器，同时在终端打印本次会话的 `Operator Token`。
 
 ---
 

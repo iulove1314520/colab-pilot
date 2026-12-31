@@ -17,7 +17,7 @@ import {
   useUpdateSettings,
   useVerifyPasskeyRegister,
 } from '@/hooks'
-import { API_BASE_URL, IS_MOCK_MODE } from '@/lib/env'
+import { API_BASE_URL } from '@/lib/env'
 import { formatDateTime } from '@/lib/utils'
 import {
   isWebAuthnSupported,
@@ -368,9 +368,9 @@ export function SettingsPage() {
             <span className="mono-num text-text-primary">{API_BASE_URL}</span>
           </div>
           <div className="flex items-center justify-between rounded-md border border-border-subtle px-3 py-2.5">
-            <span className="text-text-secondary">前端数据源</span>
-            <Badge tone={IS_MOCK_MODE ? 'warn' : 'active'}>
-              {IS_MOCK_MODE ? '独立 Mock API' : '真实后端 API'}
+            <span className="text-text-secondary">后端数据源</span>
+            <Badge tone={health?.provider === 'mock' ? 'warn' : 'active'}>
+              {health?.provider === 'mock' ? '后端 Mock Provider' : '真实后端 API'}
             </Badge>
           </div>
         </PanelBody>
