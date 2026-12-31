@@ -1,5 +1,6 @@
 import * as React from 'react'
 import { Check, Copy, Terminal } from 'lucide-react'
+import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import type { Log } from '@/types/api'
 import { Button } from './Button'
@@ -57,7 +58,7 @@ export function LogViewer({
       setCopied(true)
       setTimeout(() => setCopied(false), 1800)
     } catch {
-      // clipboard unavailable
+      toast.error('复制失败，请检查浏览器剪贴板权限或手动复制')
     }
   }
 
