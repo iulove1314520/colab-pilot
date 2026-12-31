@@ -1,10 +1,40 @@
 """Persistence models and storage operations for web sessions and passkeys."""
 
 import threading
+from contextlib import suppress
+from typing import Any
 
 from pydantic import AwareDatetime, BaseModel
 
 from storage import Problem, now
+
+
+class SessionRevocationRegistry:
+    """Thread-safe registry of active cookie-authenticated WebSocket waiters."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._watchers: dict[str, set[tuple[Any, Any]]] = {}
+
+    def register(self, sid: str, loop: Any, event: Any) -> None:
+        with self._lock:
+            self._watchers.setdefault(sid, set()).add((loop, event))
+
+    def unregister(self, sid: str, loop: Any, event: Any) -> None:
+        with self._lock:
+            watchers = self._watchers.get(sid)
+            if not watchers:
+                return
+            watchers.discard((loop, event))
+            if not watchers:
+                self._watchers.pop(sid, None)
+
+    def notify(self, sid: str) -> None:
+        with self._lock:
+            watchers = list(self._watchers.pop(sid, ()))
+        for loop, event in watchers:
+            with suppress(RuntimeError):
+                loop.call_soon_threadsafe(event.set)
 
 
 class WebSession(BaseModel):
