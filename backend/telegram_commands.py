@@ -1,0 +1,245 @@
+"""Telegram command and callback execution flows (wait, mock, readonly, and live Colab)."""
+
+import html
+from datetime import timedelta
+from math import ceil
+from types import SimpleNamespace
+from typing import NamedTuple
+from uuid import uuid4
+
+from aiogram.types import ForceReply
+from pydantic import ValidationError
+
+import auto_schedule
+import deployments
+import runtime as rt
+import storage
+from models import Extend, Log, Schedule, Session, Task, Template
+from storage import Problem
+from telegram_daily import format_daily_summary, handle_daily, handle_readonly_daily
+from telegram_views import (
+    COLAB_LIVE_COMMANDS,
+    COLAB_READONLY_COMMANDS,
+    COMMANDS,
+    QUEUE_STATES,
+    SCHEDULE_COMMANDS,
+    buttons,
+    configured_timezone,
+    deadline_text,
+    format_live_status_card,
+    format_readonly_status,
+    format_session_action,
+    format_task_submitted,
+    select_gpu,
+    split_schedule_arg,
+    wait_hint,
+    wait_value,
+    zh_error,
+    zh_state,
+)
+
+
+def tg_request(path):
+    return SimpleNamespace(
+        method="POST",
+        url=SimpleNamespace(path=path),
+        headers={"idempotency-key": uuid4().hex},
+        state=SimpleNamespace(request_id=uuid4().hex),
+    )
+
+
+class WaitUpdated(NamedTuple):
+    text: str
+    markup: None = None
+
+
+def adjust_wait(store, action, arg, target, *, at=None):
+    task = store.active(Task)
+    current_time = at if at is not None else storage.now()
+    if (
+        not task
+        or (target and target != (task.id[:12] if action == "wait" else task.id))
+        or task.deadline <= current_time
+    ):
+        return "当前没有可调整的排队任务，或这张卡片已失效。", None
+    if task.status not in QUEUE_STATES:
+        return "任务正在申请或核对中，请稍后再试。", None
+    _, tz_label = configured_timezone()
+    if action == "wait_custom" or (action == "wait" and not arg):
+        return (
+            f"请回复本条消息，输入 08:00 设置截止时刻，或 3h、30m 延长排队（{tz_label}）。\n任务 #{task.id[:12]}",
+            ForceReply(force_reply=True, input_field_placeholder="08:00 / 3h / 30m"),
+        )
+    try:
+        seconds, end = wait_value(
+            {"wait1": "1h", "wait3": "3h"}.get(action, arg), current_time
+        )
+        deadline = end or task.deadline + timedelta(seconds=seconds)
+    except (ValueError, OverflowError):
+        return wait_hint(), None
+    task.deadline = deadline
+    task.policy.max_wait_seconds = ceil((deadline - task.created_at).total_seconds())
+    store.transition(task, "task.updated", True)
+    return WaitUpdated(f"✅ 排队截止时间已改为 {deadline_text(task)}（{tz_label}）")
+
+
+def mock_command(store, action, arg, target, *, at=None):
+    current_time = at if at is not None else storage.now()
+    if action in ("daily", "daily_toggle"):
+        return handle_daily(
+            store, action, arg, target, allow_enable=True, at=current_time
+        )
+    task = store.active(Task)
+    if action == "cancel_task":
+        if not task or task.id != target:
+            raise Problem()
+        return rt.control(store, task.id, "cancel").status, None
+    session = store.active(Session)
+    if target and (not session or session.id != target):
+        raise Problem()
+    if action in ("start", "help"):
+        _, tz_label = configured_timezone()
+        return COMMANDS.format(tz=tz_label), buttons(session)
+    if action == "status":
+        daily_view = auto_schedule.view(auto_schedule.load(store), current_time)
+        return (
+            f"Task: {task.status if task else '-'} | Session: {session.status if session else '-'} | Daily: {html.escape(format_daily_summary(daily_view))}",
+            buttons(session),
+        )
+    if action == "balance":
+        return f"{rt.account(store).balance_cu:.3f} CU", None
+    if action in SCHEDULE_COMMANDS:
+        policy = store.settings().policy.model_copy(deep=True)
+        vram_floor, wait_arg = split_schedule_arg(action, arg)
+        if action != "auto":
+            select_gpu(policy, action, min_vram_mib=vram_floor)
+        end = None
+        if wait_arg:
+            seconds, end = wait_value(wait_arg, current_time)
+            if seconds:
+                policy.max_wait_seconds = seconds
+        task = rt.schedule(
+            store, Schedule(account_id="mock", policy=policy), deadline=end
+        )
+        return task.status, None
+    if action == "cancel" and task:
+        return rt.control(store, task.id, "cancel").status, None
+    if action == "logs":
+        return "\n".join(
+            f"{log.at.isoformat()} {log.message}" for log in store.all(Log)[:8]
+        ) or "-", None
+    if session and action in ("claim", "extend", "stop"):
+        body = Extend(minutes=arg or 10) if action == "extend" else None
+        result = rt.manage(store, session.id, action, body)
+        return result.status, buttons(result) if action != "stop" else None
+    if session and action == "deploy":
+        item = next((t for t in store.all(Template) if t.is_default), None)
+        if not item:
+            raise Problem("not_found", 404)
+        return deployments.deploy(store, session.id, item.id).status, None
+    raise Problem("invalid_request", 422)
+
+
+def process_readonly_colab(db, access, action, arg, target, *, at=None):
+    current_time = at if at is not None else storage.now()
+    if action in ("daily", "daily_toggle"):
+        return handle_readonly_daily(db, action, arg, target, at=current_time)
+    if action in ("help", "start"):
+        return "[Colab] " + COLAB_READONLY_COMMANDS, None
+    if action not in ("balance", "status"):
+        return "[Colab] 当前为只读模式，禁止执行申请或释放操作", None
+    try:
+        account, _ = access.read()
+        if not account:
+            return "[Colab] 尚未绑定 Google 账号", None
+        with db.transaction() as store:
+            daily_view = auto_schedule.view(auto_schedule.load(store), current_time)
+        return format_readonly_status(account, format_daily_summary(daily_view)), None
+    except Problem as e:
+        return "[Colab] " + zh_error(e.code), None
+
+
+def process_live_colab(db, access, action, arg, target, *, at=None):
+    current_time = at if at is not None else storage.now()
+    if action in ("daily", "daily_toggle"):
+        with db.transaction(True) as store:
+            return handle_daily(
+                store, action, arg, target, allow_enable=True, at=current_time
+            )
+    with db.transaction() as store:
+        task = store.active(Task)
+        session = store.active(Session)
+        daily_view = auto_schedule.view(auto_schedule.load(store), current_time)
+    if action == "cancel_task":
+        if not task or (target and task.id != target):
+            return "[Colab] " + zh_error("conflict"), None
+        done = access.runtime.control(
+            tg_request(f"/api/v1/scheduler/tasks/{task.id}/cancel"),
+            task.id,
+            "cancel",
+        )
+        return "[Colab] 任务状态：" + zh_state(done.status), None
+    if target and (not session or session.id != target):
+        return "[Colab] " + zh_error("conflict"), None
+    if action in ("help", "start"):
+        return (
+            COLAB_LIVE_COMMANDS.format(tz=configured_timezone()[1]),
+            buttons(session, allow_deploy=False),
+        )
+    try:
+        if action in ("balance", "status"):
+            account, _ = access.read()
+            if not account:
+                return (
+                    "🔑 <b>尚未绑定 Google 账号</b>\n请先在 Web 后台完成 OAuth 登录。",
+                    None,
+                )
+            card = format_live_status_card(
+                account, task, session, format_daily_summary(daily_view)
+            )
+            return card, buttons(session, allow_deploy=False)
+        if action in SCHEDULE_COMMANDS:
+            vram_floor, wait_arg = split_schedule_arg(action, arg)
+            seconds, end = (
+                wait_value(wait_arg, current_time) if wait_arg else (None, None)
+            )
+            account, _ = access.read()
+            if not account:
+                return "🔑 <b>尚未绑定 Google 账号</b>", None
+            with db.transaction() as store:
+                policy = store.settings().policy.model_copy(deep=True)
+            if action != "auto":
+                select_gpu(policy, action, min_vram_mib=vram_floor)
+            if seconds:
+                policy.max_wait_seconds = seconds
+            created = access.runtime.schedule(
+                tg_request("/api/v1/scheduler/tasks"),
+                Schedule(account_id=account.id, policy=policy),
+                deadline=end,
+            )
+            return format_task_submitted(created), None
+        if action == "cancel" and task:
+            done = access.runtime.control(
+                tg_request(f"/api/v1/scheduler/tasks/{task.id}/cancel"),
+                task.id,
+                "cancel",
+            )
+            return f"🛑 <b>任务状态</b>：{zh_state(done.status)}", None
+        if session and action in ("claim", "extend", "stop"):
+            body = Extend(minutes=arg or 10) if action == "extend" else None
+            res = access.runtime.manage(
+                tg_request(f"/api/v1/sessions/{session.id}/{action}"),
+                session.id,
+                action,
+                body,
+            )
+            return (
+                format_session_action(res, action),
+                buttons(res, allow_deploy=False) if action != "stop" else None,
+            )
+        return f"⚠️ {html.escape(zh_error('invalid_request'))}", None
+    except (Problem, ValidationError) as e:
+        return (
+            f"⚠️ {html.escape(zh_error(getattr(e, 'code', 'invalid_request')))}",
+            None,
+        )
