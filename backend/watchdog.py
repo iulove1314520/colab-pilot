@@ -7,6 +7,7 @@ The owner writes a private lease file atomically before starting the monitor.
 import json
 import math
 import time
+from contextlib import suppress
 from pathlib import Path
 
 
@@ -43,11 +44,9 @@ def monitor(
     base = wall()
     while True:
         current = max(wall(), base + clock() - start)
-        try:
+        # A corrupted or missing renewal never extends the previous lease.
+        with suppress(OSError, ValueError, TypeError, KeyError, OverflowError):
             expires, hard_stop = read_lease(path, owner, hard_stop)
-        except (OSError, ValueError, TypeError, KeyError, OverflowError):
-            # A corrupted or missing renewal never extends the previous lease.
-            pass
         if current >= expires:
             break
         sleep(max(0, min(2, expires - current)))

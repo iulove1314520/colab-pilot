@@ -25,9 +25,12 @@ def number(raw, limit=math.inf):
 
 
 def gpu_snapshot():
-    empty = dict(
-        gpu_name=None, vram_total_mib=None, vram_used_mib=None, gpu_percent=None
-    )
+    empty = {
+        "gpu_name": None,
+        "vram_total_mib": None,
+        "vram_used_mib": None,
+        "gpu_percent": None,
+    }
     binary = next(
         (
             p
@@ -60,14 +63,18 @@ def gpu_snapshot():
         name, total, used, busy = rows[0]
         capacity = number(total)
         usage = number(used)
-        return dict(
-            gpu_name=name.strip() if name.strip() not in ("", "[N/A]", "N/A") else None,
-            vram_total_mib=int(capacity) if capacity else None,
-            vram_used_mib=int(usage)
-            if usage is not None and (capacity is None or usage <= capacity)
-            else None,
-            gpu_percent=number(busy, 100),
-        )
+        return {
+            "gpu_name": (
+                name.strip() if name.strip() not in ("", "[N/A]", "N/A") else None
+            ),
+            "vram_total_mib": int(capacity) if capacity else None,
+            "vram_used_mib": (
+                int(usage)
+                if usage is not None and (capacity is None or usage <= capacity)
+                else None
+            ),
+            "gpu_percent": number(busy, 100),
+        }
     except (OSError, subprocess.SubprocessError, UnicodeError, csv.Error):
         return empty
 

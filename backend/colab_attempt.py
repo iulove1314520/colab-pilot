@@ -141,11 +141,11 @@ class SingleAttempt:
             raise OSError()
         self.used = True
         self.reconcile_error = ErrorCode.NETWORK_ERROR
-        args = dict(
-            notebook_hash=self.identifier,
-            variant=client.Variant.GPU,
-            accelerator=client.Accelerator(gpu.value),
-        )
+        args = {
+            "notebook_hash": self.identifier,
+            "variant": client.Variant.GPU,
+            "accelerator": client.Accelerator(gpu.value),
+        }
         submitted = False
         try:
             challenge = await asyncio.to_thread(self.api._get_assignment, **args)
@@ -246,7 +246,7 @@ class OfflineTransport:
     def __init__(self):
         self.entries = []
 
-    def request(self, method, url, **kwargs):
+    def request(self, method, url, **_kwargs):
         parsed = urlsplit(url)
         if parsed.path == "/tun/m/assignments" and method == "GET":
             data = {"assignments": self.entries}

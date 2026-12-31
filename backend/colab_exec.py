@@ -4,6 +4,7 @@ import json
 import logging
 import re
 import textwrap
+from contextlib import suppress
 from datetime import UTC
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -71,10 +72,9 @@ class RuntimeExecutor:
         try:
             outputs = rt.execute_code(code, allow_stdin=False, timeout=timeout)
         finally:
-            try:
+            # Transport may already be closed.
+            with suppress(Exception):
                 rt.stop(shutdown_kernel=True)
-            except Exception:  # noqa: BLE001 - transport may already be closed
-                pass
         lines = []
         ok = True
         for item in outputs or []:

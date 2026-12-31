@@ -52,7 +52,7 @@ def register(app: FastAPI, *, secret: str, auth_svc) -> None:
         return response
 
     @app.exception_handler(RequestValidationError)
-    async def invalid(request: Request, exc: RequestValidationError):
+    async def invalid(request: Request, _exc: RequestValidationError):
         return failure(request, 422, "invalid_request")
 
     @app.exception_handler(HTTPException)
