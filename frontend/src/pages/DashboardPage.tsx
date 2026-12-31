@@ -38,6 +38,14 @@ import {
 
 import type { HistoryItem } from '@/types/api'
 
+const DASHBOARD_CHART_MARGIN = { top: 14, right: 12, left: 4, bottom: 0 }
+const DASHBOARD_CHART_Y_AXIS_WIDTH = 72
+
+const DASHBOARD_TOOLTIP_FORMATTER = (value: unknown): [string, string] => [
+  value != null ? `${Number(value).toFixed(2)} CU` : '不可用',
+  '日消费',
+]
+
 function RecentHistoryContent({
   items,
   isError,
@@ -139,6 +147,7 @@ export function DashboardPage() {
 
   const {
     data: dayAnalytics,
+    isLoading: dayAnalyticsLoading,
     isError: dayAnalyticsError,
     error: dayAnalyticsErr,
     refetch: refetchDayAnalytics,
@@ -312,13 +321,12 @@ export function DashboardPage() {
               xDataKey="label"
               yDataKey="cu"
               heightClass="h-60"
-              margin={{ top: 8, right: 12, left: -12, bottom: 0 }}
+              margin={DASHBOARD_CHART_MARGIN}
               yAxisUnit=" CU"
-              yAxisWidth={56}
-              tooltipFormatter={(value) => [
-                value != null ? `${Number(value).toFixed(2)} CU` : '不可用',
-                '日消费',
-              ]}
+              yAxisWidth={DASHBOARD_CHART_Y_AXIS_WIDTH}
+              tooltipFormatter={DASHBOARD_TOOLTIP_FORMATTER}
+              isLoading={dayAnalyticsLoading}
+              loadingLabel="正在加载近期算力消费曲线"
               isError={dayAnalyticsError}
               error={dayAnalyticsErr}
               errorTitle="近期算力消费曲线加载失败"

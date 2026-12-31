@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { keepPreviousData, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api, queryKeys } from '@/api/endpoints'
@@ -11,6 +11,7 @@ import {
   deploymentsQueryOptions,
   HEALTH_POLL_INTERVAL_MS,
   healthQueryOptions,
+  historyQueryOptions,
   invalidateAccountState,
   invalidateAutoScheduleState,
   invalidateDeploymentState,
@@ -164,6 +165,19 @@ describe('queryKeys and domain queryOptions', () => {
     expect(tasksQueryOptions().refetchInterval).toBe(4_000)
     expect(deploymentsQueryOptions().refetchInterval).toBe(4_000)
     expect(lastDeploymentQueryOptions().refetchInterval).toBe(4_000)
+  })
+
+  it('configures placeholderData: keepPreviousData in analyticsQueryOptions and historyQueryOptions', () => {
+    expect(analyticsQueryOptions({ group_by: 'day', limit: 30 }).placeholderData).toBe(
+      keepPreviousData,
+    )
+    expect(
+      analyticsQueryOptions({ group_by: 'weekday_hour', limit: 168, gpu: 'A100' }).placeholderData,
+    ).toBe(keepPreviousData)
+    expect(historyQueryOptions({ limit: 10, offset: 0 }).placeholderData).toBe(keepPreviousData)
+    expect(historyQueryOptions({ limit: 10, offset: 10, gpu: 'L4' }).placeholderData).toBe(
+      keepPreviousData,
+    )
   })
 })
 

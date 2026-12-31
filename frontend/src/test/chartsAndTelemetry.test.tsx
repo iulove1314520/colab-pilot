@@ -54,6 +54,59 @@ describe('MetricChart', () => {
     ).toBeInTheDocument()
   })
 
+  it('renders empty state when all yDataKey values are null or undefined', () => {
+    render(
+      <MetricChart
+        variant="bar"
+        data={[
+          { month: '2026-04', cu: null },
+          { month: '2026-05', cu: undefined },
+        ]}
+        xDataKey="month"
+        yDataKey="cu"
+        tooltipFormatter={(v) => [v != null ? `${Number(v).toFixed(1)} CU` : '不可用', '月消费']}
+        emptyTitle="暂无每月消费数据"
+        emptyDescription="产生已完成计费采样的运行记录后，此处将展示每月 CU 消费统计。"
+      />,
+    )
+
+    expect(screen.getByText('暂无每月消费数据')).toBeInTheDocument()
+    expect(
+      screen.getByText('产生已完成计费采样的运行记录后，此处将展示每月 CU 消费统计。'),
+    ).toBeInTheDocument()
+  })
+
+  it('renders local skeleton when isLoading is true and refreshing opacity when isRefreshing is true', () => {
+    const { container, rerender } = render(
+      <MetricChart
+        variant="line"
+        data={[]}
+        xDataKey="label"
+        yDataKey="cu"
+        tooltipFormatter={(v) => [`${String(v)} CU`, '日消费']}
+        isLoading
+        loadingLabel="正在加载每日消费趋势"
+        emptyTitle="暂无每日消费数据"
+      />,
+    )
+
+    expect(screen.getByRole('status', { name: '正在加载每日消费趋势' })).toBeInTheDocument()
+    expect(screen.queryByText('暂无每日消费数据')).not.toBeInTheDocument()
+
+    rerender(
+      <MetricChart
+        variant="line"
+        data={[{ label: '05-01', cu: 0.06 }]}
+        xDataKey="label"
+        yDataKey="cu"
+        tooltipFormatter={(v) => [`${Number(v).toFixed(2)} CU`, '日消费']}
+        isRefreshing
+      />,
+    )
+
+    expect(container.querySelector('.opacity-65')).toBeInTheDocument()
+  })
+
   it('renders line and bar chart containers with data', () => {
     const { container, rerender } = render(
       <MetricChart

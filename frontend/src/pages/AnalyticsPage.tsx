@@ -13,7 +13,7 @@ import { SelectField } from '@/components/ui/Input'
 import { MetricCard } from '@/components/ui/MetricCard'
 import { ProgressBar } from '@/components/ui/Progress'
 import { Skeleton } from '@/components/ui/Skeleton'
-import { ErrorState, InlineErrorBanner, PageLoadingSkeleton } from '@/components/ui/StateViews'
+import { EmptyState, InlineErrorBanner } from '@/components/ui/StateViews'
 import { analyticsQueryOptions, useAnalytics } from '@/hooks'
 import { formatCu, formatDurationSeconds, formatNumber, getErrorMessage } from '@/lib/utils'
 import type { Bucket, Gpu } from '@/types/api'
@@ -43,13 +43,13 @@ const HEAT_CELL_STYLE_100: React.CSSProperties = {
   color: 'var(--heat-100-fg)',
 }
 
-const DAILY_TOOLTIP_FORMATTER = (v: unknown): [string, string] => [
+export const DAILY_TOOLTIP_FORMATTER = (v: unknown): [string, string] => [
   v != null ? `${Number(v).toFixed(2)} CU` : '不可用',
   '实测消费',
 ]
 
-const MONTHLY_TOOLTIP_FORMATTER = (v: unknown): [string, string] => [
-  `${Number(v).toFixed(1)} CU`,
+export const MONTHLY_TOOLTIP_FORMATTER = (v: unknown): [string, string] => [
+  v != null ? `${Number(v).toFixed(1)} CU` : '不可用',
   '月消费',
 ]
 
@@ -474,6 +474,35 @@ export function WeekdayHourHeatmap({ heatmapTimezone }: { heatmapTimezone: strin
   )
 }
 
+function KpiGridSkeleton() {
+  return (
+    <div
+      className="grid grid-cols-2 gap-3 lg:grid-cols-4"
+      role="status"
+      aria-label="正在加载算力汇总指标"
+    >
+      {Array.from({ length: 4 }).map((_, i) => (
+        <div key={i} className="rounded-lg border border-border-subtle bg-bg-surface p-4">
+          <Skeleton className="h-3 w-20" />
+          <Skeleton className="mt-3 h-7 w-28" />
+          <Skeleton className="mt-2 h-3 w-24" />
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function GpuBreakdownTableSkeleton() {
+  return (
+    <div className="space-y-2.5" role="status" aria-label="正在加载 GPU 型号统计">
+      <Skeleton className="h-8 w-full" />
+      <Skeleton className="h-10 w-full" />
+      <Skeleton className="h-10 w-full" />
+      <Skeleton className="h-10 w-full" />
+    </div>
+  )
+}
+
 export function AnalyticsPage() {
   const queryClient = useQueryClient()
   const heatmapTimezone = React.useMemo(() => getBrowserTimezone(), [])
@@ -557,7 +586,7 @@ export function AnalyticsPage() {
     () =>
       monthBuckets.map((b) => ({
         month: b.key,
-        cu: b.measured_cu ?? 0,
+        cu: b.measured_cu,
       })),
     [monthBuckets],
   )
@@ -572,47 +601,54 @@ export function AnalyticsPage() {
     void refetchMonth()
   }, [refetchMonth])
 
-  if (gpuQuery.isLoading || dayQuery.isLoading || monthQuery.isLoading) {
-    return <PageLoadingSkeleton cards={4} />
-  }
-  if (gpuQuery.isError || !gpuQuery.data) {
-    return (
-      <ErrorState
-        message={getErrorMessage(gpuQuery.error)}
-        onRetry={() => void gpuQuery.refetch()}
-      />
-    )
-  }
+  const isGpuRefreshing = gpuQuery.isPlaceholderData && gpuQuery.isFetching
+  const isDayRefreshing = dayQuery.isPlaceholderData && dayQuery.isFetching
+  const isMonthRefreshing = monthQuery.isPlaceholderData && monthQuery.isFetching
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <MetricCard
-          accent
-          label="已知实测消费"
-          value={totalMeasuredCu !== null ? formatCu(totalMeasuredCu) : '不可用'}
-          icon={<TrendingUp className="h-4 w-4 text-accent" />}
-          subtext={hasUnknownCosts ? '部分型号缺少实测费率，未按 0 计入' : '全部 GPU 实测汇总'}
+      {gpuQuery.isLoading ? (
+        <KpiGridSkeleton />
+      ) : gpuQuery.isError ? (
+        <InlineErrorBanner
+          title="算力汇总指标加载失败"
+          message={getErrorMessage(gpuQuery.error)}
+          onRetry={() => void gpuQuery.refetch()}
+          isRetrying={gpuQuery.isFetching}
         />
-        <MetricCard
-          label="累计运行时长"
-          value={`${formatNumber(totalRuntimeHours, 1)} h`}
-          icon={<Clock className="h-4 w-4" />}
-          subtext="按实际分配硬件统计"
-        />
-        <MetricCard
-          label="综合申请成功率"
-          value={overallSuccessRate !== null ? `${formatNumber(overallSuccessRate, 1)}%` : '--'}
-          icon={<Cpu className="h-4 w-4" />}
-          subtext={`成功 ${totalSuccesses} / 有效请求 ${totalRequests}`}
-        />
-        <MetricCard
-          label="平均等待时间"
-          value={weightedAvgWait !== null ? formatDurationSeconds(weightedAvgWait) : '--'}
-          icon={<BarChart3 className="h-4 w-4" />}
-          subtext="仅统计成功分配任务"
-        />
-      </div>
+      ) : (
+        <div
+          className={`grid grid-cols-2 gap-3 lg:grid-cols-4 transition-opacity ${
+            isGpuRefreshing ? 'opacity-65' : ''
+          }`}
+        >
+          <MetricCard
+            accent
+            label="已知实测消费"
+            value={totalMeasuredCu !== null ? formatCu(totalMeasuredCu) : '不可用'}
+            icon={<TrendingUp className="h-4 w-4 text-accent" />}
+            subtext={hasUnknownCosts ? '部分型号缺少实测费率，未按 0 计入' : '全部 GPU 实测汇总'}
+          />
+          <MetricCard
+            label="累计运行时长"
+            value={`${formatNumber(totalRuntimeHours, 1)} h`}
+            icon={<Clock className="h-4 w-4" />}
+            subtext="按实际分配硬件统计"
+          />
+          <MetricCard
+            label="综合申请成功率"
+            value={overallSuccessRate !== null ? `${formatNumber(overallSuccessRate, 1)}%` : '--'}
+            icon={<Cpu className="h-4 w-4" />}
+            subtext={`成功 ${totalSuccesses} / 有效请求 ${totalRequests}`}
+          />
+          <MetricCard
+            label="平均等待时间"
+            value={weightedAvgWait !== null ? formatDurationSeconds(weightedAvgWait) : '--'}
+            icon={<BarChart3 className="h-4 w-4" />}
+            subtext="仅统计成功分配任务"
+          />
+        </div>
+      )}
 
       {/* Daily & Monthly Charts */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -625,11 +661,16 @@ export function AnalyticsPage() {
               xDataKey="label"
               yDataKey="cu"
               tooltipFormatter={DAILY_TOOLTIP_FORMATTER}
+              isLoading={dayQuery.isLoading}
+              loadingLabel="正在加载每日消费趋势"
+              isRefreshing={isDayRefreshing}
               isError={dayQuery.isError}
               error={dayQuery.error}
               errorTitle="每日消费趋势加载失败"
               isFetching={dayQuery.isFetching}
               onRetry={handleRetryDay}
+              emptyTitle="暂无每日消费数据"
+              emptyDescription="产生已完成计费采样的运行记录后，此处将展示每日 CU 消费趋势。"
             />
           </PanelBody>
         </Panel>
@@ -643,11 +684,16 @@ export function AnalyticsPage() {
               xDataKey="month"
               yDataKey="cu"
               tooltipFormatter={MONTHLY_TOOLTIP_FORMATTER}
+              isLoading={monthQuery.isLoading}
+              loadingLabel="正在加载每月消费统计"
+              isRefreshing={isMonthRefreshing}
               isError={monthQuery.isError}
               error={monthQuery.error}
               errorTitle="每月消费统计加载失败"
               isFetching={monthQuery.isFetching}
               onRetry={handleRetryMonth}
+              emptyTitle="暂无每月消费数据"
+              emptyDescription="产生已完成计费采样的运行记录后，此处将展示每月 CU 消费统计。"
             />
           </PanelBody>
         </Panel>
@@ -659,69 +705,95 @@ export function AnalyticsPage() {
           title="各 GPU 型号消费占比与调度表现"
           description="按 GPU 型号汇总 · 未知消费标注为「不可用」"
         />
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="border-b border-border-subtle bg-bg-subtle/50 text-[11px] text-text-tertiary">
-              <tr>
-                <th className="px-4 py-2.5 font-medium">GPU</th>
-                <th className="px-4 py-2.5 font-medium">消费占比</th>
-                <th className="px-4 py-2.5 font-medium text-right">实测消费</th>
-                <th className="px-4 py-2.5 font-medium text-right">申请成功率</th>
-                <th className="px-4 py-2.5 font-medium text-right">平均等待</th>
-                <th className="px-4 py-2.5 font-medium text-right">运行时长</th>
-                <th className="px-4 py-2.5 font-medium text-right">样本数</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border-subtle">
-              {gpuBuckets.map((row) => {
-                const share =
-                  totalMeasuredCu && row.measured_cu !== null
-                    ? (row.measured_cu / totalMeasuredCu) * 100
-                    : null
-                return (
-                  <tr key={row.key} className="hover:bg-bg-subtle/40">
-                    <td className="px-4 py-2.5 font-medium text-text-primary">
-                      NVIDIA {row.key}
-                    </td>
-                    <td className="px-4 py-2.5 w-44">
-                      {share !== null ? (
-                        <div className="flex items-center gap-2">
-                          <ProgressBar value={share} className="w-24" />
-                          <span className="mono-num text-text-secondary">
-                            {formatNumber(share, 1)}%
-                          </span>
-                        </div>
-                      ) : (
-                        <span className="text-text-tertiary">不可用</span>
-                      )}
-                    </td>
-                    <td className="mono-num px-4 py-2.5 text-right text-text-primary">
-                      {row.measured_cu !== null ? formatCu(row.measured_cu) : '不可用'}
-                    </td>
-                    <td className="mono-num px-4 py-2.5 text-right text-accent">
-                      {row.success_ratio !== null
-                        ? `${formatNumber(row.success_ratio * 100, 1)}%`
-                        : '--'}
-                    </td>
-                    <td className="mono-num px-4 py-2.5 text-right text-text-secondary">
-                      {row.average_wait_seconds !== null
-                        ? formatDurationSeconds(row.average_wait_seconds)
-                        : '--'}
-                    </td>
-                    <td className="mono-num px-4 py-2.5 text-right text-text-secondary">
-                      {row.runtime_seconds !== null
-                        ? `${formatNumber(row.runtime_seconds / 3600, 1)} h`
-                        : '不可用'}
-                    </td>
-                    <td className="mono-num px-4 py-2.5 text-right text-text-tertiary">
-                      {row.requests}
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        </div>
+        {gpuQuery.isLoading ? (
+          <PanelBody>
+            <GpuBreakdownTableSkeleton />
+          </PanelBody>
+        ) : gpuQuery.isError ? (
+          <PanelBody>
+            <InlineErrorBanner
+              title="GPU 型号统计加载失败"
+              message={getErrorMessage(gpuQuery.error)}
+              onRetry={() => void gpuQuery.refetch()}
+              isRetrying={gpuQuery.isFetching}
+            />
+          </PanelBody>
+        ) : gpuBuckets.length === 0 ? (
+          <PanelBody>
+            <EmptyState
+              title="暂无 GPU 型号统计"
+              description="产生 GPU 调度或实例运行记录后，此处将展示各型号消费占比与调度表现。"
+            />
+          </PanelBody>
+        ) : (
+          <div
+            className={`overflow-x-auto transition-opacity ${
+              isGpuRefreshing ? 'opacity-65' : ''
+            }`}
+          >
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-border-subtle bg-bg-subtle/50 text-[11px] text-text-tertiary">
+                <tr>
+                  <th className="px-4 py-2.5 font-medium">GPU</th>
+                  <th className="px-4 py-2.5 font-medium">消费占比</th>
+                  <th className="px-4 py-2.5 font-medium text-right">实测消费</th>
+                  <th className="px-4 py-2.5 font-medium text-right">申请成功率</th>
+                  <th className="px-4 py-2.5 font-medium text-right">平均等待</th>
+                  <th className="px-4 py-2.5 font-medium text-right">运行时长</th>
+                  <th className="px-4 py-2.5 font-medium text-right">样本数</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border-subtle">
+                {gpuBuckets.map((row) => {
+                  const share =
+                    totalMeasuredCu && row.measured_cu !== null
+                      ? (row.measured_cu / totalMeasuredCu) * 100
+                      : null
+                  return (
+                    <tr key={row.key} className="hover:bg-bg-subtle/40">
+                      <td className="px-4 py-2.5 font-medium text-text-primary">
+                        NVIDIA {row.key}
+                      </td>
+                      <td className="px-4 py-2.5 w-44">
+                        {share !== null ? (
+                          <div className="flex items-center gap-2">
+                            <ProgressBar value={share} className="w-24" />
+                            <span className="mono-num text-text-secondary">
+                              {formatNumber(share, 1)}%
+                            </span>
+                          </div>
+                        ) : (
+                          <span className="text-text-tertiary">不可用</span>
+                        )}
+                      </td>
+                      <td className="mono-num px-4 py-2.5 text-right text-text-primary">
+                        {row.measured_cu !== null ? formatCu(row.measured_cu) : '不可用'}
+                      </td>
+                      <td className="mono-num px-4 py-2.5 text-right text-accent">
+                        {row.success_ratio !== null
+                          ? `${formatNumber(row.success_ratio * 100, 1)}%`
+                          : '--'}
+                      </td>
+                      <td className="mono-num px-4 py-2.5 text-right text-text-secondary">
+                        {row.average_wait_seconds !== null
+                          ? formatDurationSeconds(row.average_wait_seconds)
+                          : '--'}
+                      </td>
+                      <td className="mono-num px-4 py-2.5 text-right text-text-secondary">
+                        {row.runtime_seconds !== null
+                          ? `${formatNumber(row.runtime_seconds / 3600, 1)} h`
+                          : '不可用'}
+                      </td>
+                      <td className="mono-num px-4 py-2.5 text-right text-text-tertiary">
+                        {row.requests}
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
       </Panel>
 
       {/* 7x24 Local Timezone Attempts Success Rate Heatmap */}

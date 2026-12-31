@@ -1,4 +1,4 @@
-import { queryOptions, useQuery } from '@tanstack/react-query'
+import { keepPreviousData, queryOptions, useQuery } from '@tanstack/react-query'
 import { api, queryKeys } from '@/api/endpoints'
 import type { Gpu } from '@/types/api'
 import type { QueryOverrides } from './types'
@@ -16,6 +16,7 @@ export function historyQueryOptions(params: HistoryQueryParams) {
   return queryOptions({
     queryKey: queryKeys.history({ ...params }),
     queryFn: () => api.getHistory(params),
+    placeholderData: keepPreviousData,
   })
 }
 
