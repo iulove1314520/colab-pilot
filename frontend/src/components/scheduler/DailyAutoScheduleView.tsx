@@ -1,4 +1,5 @@
 import { InlineErrorBanner, PageLoadingSkeleton } from '@/components/ui/StateViews'
+import { useSettings } from '@/hooks'
 import { getErrorMessage } from '@/lib/utils'
 import type { Policy, Template } from '@/types/api'
 import { DailySchedulePolicyPanel } from './DailySchedulePolicyPanel'
@@ -18,6 +19,7 @@ export function DailyAutoScheduleView({
   templates,
   initialPrefill,
 }: DailyAutoScheduleViewProps) {
+  const settingsQuery = useSettings()
   const {
     schedule,
     isLoading,
@@ -85,6 +87,9 @@ export function DailyAutoScheduleView({
           useCustomPolicy={form.useCustomPolicy}
           customPolicy={form.customPolicy}
           draftPolicy={draftPolicy}
+          defaultPolicy={settingsQuery.data?.policy ?? null}
+          defaultPolicyLoading={settingsQuery.isLoading}
+          defaultPolicyError={settingsQuery.isError}
           templateId={form.template_id}
           templates={templates}
           isDirty={isDirty}

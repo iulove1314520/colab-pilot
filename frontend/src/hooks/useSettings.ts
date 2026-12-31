@@ -1,7 +1,7 @@
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, queryKeys } from '@/api/endpoints'
 import type { Ack, PasskeySummary, Settings, WebAuthnOptionsJson } from '@/types/api'
-import { invalidatePasskeys } from './invalidation'
+import { invalidatePasskeys, invalidateSettingsState } from './invalidation'
 import type { MutationOverrides, QueryOverrides } from './types'
 
 export function settingsQueryOptions() {
@@ -40,6 +40,7 @@ export function useUpdateSettings(options?: MutationOverrides<Settings, Settings
     mutationFn: (payload: Settings) => api.updateSettings(payload),
     onSuccess: (updated, ...restArgs) => {
       queryClient.setQueryData(queryKeys.settings, updated)
+      void invalidateSettingsState(queryClient)
       onSuccess?.(updated, ...restArgs)
     },
   })

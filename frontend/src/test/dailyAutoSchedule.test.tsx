@@ -13,6 +13,7 @@ import {
 } from '@/components/scheduler/dailyScheduleUtils'
 import { AnalyticsPage } from '@/pages/AnalyticsPage'
 import { SchedulerPage } from '@/pages/SchedulerPage'
+import { SettingsPage } from '@/pages/SettingsPage'
 import { useAuthStore } from '@/stores/authStore'
 import { DEFAULT_SCHEDULER_DRAFT, useDraftStore } from '@/stores/draftStore'
 import type { AutoSchedule } from '@/types/api'
@@ -55,6 +56,7 @@ function renderRoutes(initialEntries: string[] = ['/scheduler']) {
         <Routes>
           <Route path="/scheduler" element={<SchedulerPage />} />
           <Route path="/analytics" element={<AnalyticsPage />} />
+          <Route path="/settings" element={<SettingsPage />} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -487,5 +489,53 @@ describe('Daily Auto-Schedule UI & Analytics heatmap handoff', () => {
     // Dismiss banner
     await user.click(screen.getByRole('button', { name: '关闭预填提示' }))
     expect(screen.queryByRole('status', { name: '热力图预填提示' })).not.toBeInTheDocument()
+  })
+
+  it('previews inherited default GPU policy inline and navigates to /settings#default-policy with live cache sync', async () => {
+    fetchHandle.restore()
+    fetchHandle = installApiFetchMock({ dashboardSession: null })
+    const user = userEvent.setup()
+
+    renderRoutes(['/scheduler?tab=daily'])
+
+    const inheritedCard = await screen.findByTestId('inherited-default-policy-card')
+    expect(within(inheritedCard).getByText('当前继承的系统默认策略')).toBeInTheDocument()
+    expect(within(inheritedCard).getByText('G4 → H100 → A100 (≥78 GB)')).toBeInTheDocument()
+    expect(within(inheritedCard).getByText('120 分钟')).toBeInTheDocument()
+    expect(within(inheritedCard).getByText('60s → 180s · ×2')).toBeInTheDocument()
+    expect(within(inheritedCard).getByText('全局最低显存')).toBeInTheDocument()
+    expect(within(inheritedCard).getByText('最高费率')).toBeInTheDocument()
+
+    const settingsLink = within(inheritedCard).getByRole('link', { name: /前往系统设置编辑/ })
+    expect(settingsLink).toHaveAttribute('href', '/settings#default-policy')
+
+    await user.click(settingsLink)
+
+    // Lands on /settings#default-policy
+    expect(await screen.findByText('默认 GPU 顺位与退避策略')).toBeInTheDocument()
+    expect(document.getElementById('default-policy')).toBeInTheDocument()
+
+    // Update default GPU policy: remove G4 and H100, add L4, and update retry initial interval
+    const gpuGroup = screen.getByRole('group', { name: '默认候选 GPU 列表' })
+    await user.click(within(gpuGroup).getByRole('button', { name: 'G4' }))
+    await user.click(within(gpuGroup).getByRole('button', { name: 'H100' }))
+    await user.click(within(gpuGroup).getByRole('button', { name: 'L4' }))
+
+    const retryInitInput = screen.getByLabelText('初始重试间隔（秒）')
+    await user.clear(retryInitInput)
+    await user.type(retryInitInput, '45')
+
+    await user.click(screen.getByRole('button', { name: /保存设置/ }))
+
+    await waitFor(() => {
+      const putReqs = fetchHandle.requests.filter(
+        (r) => r.method === 'PUT' && r.path === '/settings',
+      )
+      expect(putReqs).toHaveLength(1)
+      expect((putReqs[0].body as { policy: { priority: Array<{ gpu: string }> } }).policy.priority).toEqual([
+        { gpu: 'A100', min_vram_mib: 80000 },
+        { gpu: 'L4', min_vram_mib: 0 },
+      ])
+    })
   })
 })
