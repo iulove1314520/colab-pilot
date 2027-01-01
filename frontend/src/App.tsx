@@ -88,6 +88,8 @@ export function App() {
       </BrowserRouter>
       <Toaster
         position="top-right"
+        offset={{ top: 'calc(env(safe-area-inset-top, 0px) + 64px)' }}
+        mobileOffset={{ top: 'calc(env(safe-area-inset-top, 0px) + 64px)' }}
         theme={theme === 'light' ? 'light' : 'dark'}
         toastOptions={{
           style: {

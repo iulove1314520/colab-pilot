@@ -1,10 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
+import { toast } from 'sonner'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from '@/api/endpoints'
-import { AppRoutes } from '@/App'
+import { App, AppRoutes } from '@/App'
 import { AuthGate } from '@/components/auth/LoginGate'
 import { useAuthStore } from '@/stores/authStore'
 import {
@@ -543,5 +544,32 @@ describe('Colab Pilot Frontend (Contract v0.2.0)', () => {
       (r) => r.path === '/scheduler/tasks' && r.method === 'POST',
     )
     expect(taskReq?.headers.get('Idempotency-Key')).toBe('idem-key-123')
+  })
+
+  it('offsets top-right Toaster below TopHeader on desktop and mobile viewports', async () => {
+    const { container } = render(<App />)
+
+    try {
+      act(() => {
+        toast.info('预检完成')
+      })
+
+      await waitFor(() => {
+        const toaster = container.querySelector('[data-sonner-toaster]') as HTMLElement | null
+        expect(toaster).not.toBeNull()
+        expect(toaster).toHaveAttribute('data-y-position', 'top')
+        expect(toaster).toHaveAttribute('data-x-position', 'right')
+        expect(toaster?.style.getPropertyValue('--offset-top')).toBe(
+          'calc(env(safe-area-inset-top, 0px) + 64px)',
+        )
+        expect(toaster?.style.getPropertyValue('--mobile-offset-top')).toBe(
+          'calc(env(safe-area-inset-top, 0px) + 64px)',
+        )
+      })
+    } finally {
+      act(() => {
+        toast.dismiss()
+      })
+    }
   })
 })
