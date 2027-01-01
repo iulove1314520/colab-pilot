@@ -15,7 +15,7 @@ import { ProgressBar } from '@/components/ui/Progress'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { EmptyState, InlineErrorBanner } from '@/components/ui/StateViews'
 import { analyticsQueryOptions, useAnalytics } from '@/hooks'
-import { formatCu, formatDurationSeconds, formatNumber, getErrorMessage } from '@/lib/utils'
+import { cn, formatCu, formatDurationSeconds, formatNumber, getErrorMessage } from '@/lib/utils'
 import type { Bucket, Gpu } from '@/types/api'
 
 const MIN_NORMAL_SAMPLES = 5
@@ -726,73 +726,165 @@ export function AnalyticsPage() {
             />
           </PanelBody>
         ) : (
-          <div
-            className={`overflow-x-auto transition-opacity ${
-              isGpuRefreshing ? 'opacity-65' : ''
-            }`}
-          >
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-border-subtle bg-bg-subtle/50 text-[11px] text-text-tertiary">
-                <tr>
-                  <th className="px-4 py-2.5 font-medium">GPU</th>
-                  <th className="px-4 py-2.5 font-medium">消费占比</th>
-                  <th className="px-4 py-2.5 font-medium text-right">实测消费</th>
-                  <th className="px-4 py-2.5 font-medium text-right">申请成功率</th>
-                  <th className="px-4 py-2.5 font-medium text-right">平均等待</th>
-                  <th className="px-4 py-2.5 font-medium text-right">运行时长</th>
-                  <th className="px-4 py-2.5 font-medium text-right">样本数</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border-subtle">
-                {gpuBuckets.map((row) => {
-                  const share =
-                    totalMeasuredCu && row.measured_cu !== null
-                      ? (row.measured_cu / totalMeasuredCu) * 100
-                      : null
-                  return (
-                    <tr key={row.key} className="hover:bg-bg-subtle/40">
-                      <td className="px-4 py-2.5 font-medium text-text-primary">
+          <>
+            <div
+              className={cn(
+                'hidden overflow-x-auto transition-opacity md:block',
+                isGpuRefreshing && 'opacity-65',
+              )}
+            >
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-border-subtle bg-bg-subtle/50 text-[11px] text-text-tertiary">
+                  <tr>
+                    <th className="whitespace-nowrap px-4 py-2.5 font-medium">GPU</th>
+                    <th className="whitespace-nowrap px-4 py-2.5 font-medium">消费占比</th>
+                    <th className="whitespace-nowrap px-4 py-2.5 text-right font-medium">
+                      实测消费
+                    </th>
+                    <th className="whitespace-nowrap px-4 py-2.5 text-right font-medium">
+                      申请成功率
+                    </th>
+                    <th className="whitespace-nowrap px-4 py-2.5 text-right font-medium">
+                      平均等待
+                    </th>
+                    <th className="whitespace-nowrap px-4 py-2.5 text-right font-medium">
+                      运行时长
+                    </th>
+                    <th className="whitespace-nowrap px-4 py-2.5 text-right font-medium">
+                      样本数
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border-subtle">
+                  {gpuBuckets.map((row) => {
+                    const share =
+                      totalMeasuredCu && row.measured_cu !== null
+                        ? (row.measured_cu / totalMeasuredCu) * 100
+                        : null
+                    return (
+                      <tr key={row.key} className="hover:bg-bg-subtle/40">
+                        <td className="whitespace-nowrap px-4 py-2.5 font-medium text-text-primary">
+                          NVIDIA {row.key}
+                        </td>
+                        <td className="w-44 whitespace-nowrap px-4 py-2.5">
+                          {share !== null ? (
+                            <div className="flex items-center gap-2">
+                              <ProgressBar value={share} className="w-24" />
+                              <span className="mono-num text-text-secondary">
+                                {formatNumber(share, 1)}%
+                              </span>
+                            </div>
+                          ) : (
+                            <span className="text-text-tertiary">不可用</span>
+                          )}
+                        </td>
+                        <td className="mono-num whitespace-nowrap px-4 py-2.5 text-right text-text-primary">
+                          {row.measured_cu !== null ? formatCu(row.measured_cu) : '不可用'}
+                        </td>
+                        <td className="mono-num whitespace-nowrap px-4 py-2.5 text-right text-accent">
+                          {row.success_ratio !== null
+                            ? `${formatNumber(row.success_ratio * 100, 1)}%`
+                            : '--'}
+                        </td>
+                        <td className="mono-num whitespace-nowrap px-4 py-2.5 text-right text-text-secondary">
+                          {row.average_wait_seconds !== null
+                            ? formatDurationSeconds(row.average_wait_seconds)
+                            : '--'}
+                        </td>
+                        <td className="mono-num whitespace-nowrap px-4 py-2.5 text-right text-text-secondary">
+                          {row.runtime_seconds !== null
+                            ? `${formatNumber(row.runtime_seconds / 3600, 1)} h`
+                            : '不可用'}
+                        </td>
+                        <td className="mono-num whitespace-nowrap px-4 py-2.5 text-right text-text-tertiary">
+                          {row.requests}
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Mobile GPU Cards */}
+            <div
+              data-testid="analytics-gpu-mobile-cards"
+              className={cn(
+                'space-y-3 p-3.5 transition-opacity md:hidden',
+                isGpuRefreshing && 'opacity-65',
+              )}
+            >
+              {gpuBuckets.map((row) => {
+                const share =
+                  totalMeasuredCu && row.measured_cu !== null
+                    ? (row.measured_cu / totalMeasuredCu) * 100
+                    : null
+                return (
+                  <article
+                    key={row.key}
+                    className="space-y-3 rounded-lg border border-border-subtle bg-bg-inset/70 p-3.5 text-xs"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="min-w-0 truncate font-medium text-text-primary">
                         NVIDIA {row.key}
-                      </td>
-                      <td className="px-4 py-2.5 w-44">
+                      </span>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <span className="text-[11px] text-text-tertiary">申请成功率</span>
+                        <span className="mono-num font-medium text-accent">
+                          {row.success_ratio !== null
+                            ? `${formatNumber(row.success_ratio * 100, 1)}%`
+                            : '--'}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] text-text-tertiary">消费占比</span>
                         {share !== null ? (
-                          <div className="flex items-center gap-2">
-                            <ProgressBar value={share} className="w-24" />
-                            <span className="mono-num text-text-secondary">
-                              {formatNumber(share, 1)}%
-                            </span>
-                          </div>
+                          <span className="mono-num text-text-secondary">
+                            {formatNumber(share, 1)}%
+                          </span>
                         ) : (
                           <span className="text-text-tertiary">不可用</span>
                         )}
-                      </td>
-                      <td className="mono-num px-4 py-2.5 text-right text-text-primary">
-                        {row.measured_cu !== null ? formatCu(row.measured_cu) : '不可用'}
-                      </td>
-                      <td className="mono-num px-4 py-2.5 text-right text-accent">
-                        {row.success_ratio !== null
-                          ? `${formatNumber(row.success_ratio * 100, 1)}%`
-                          : '--'}
-                      </td>
-                      <td className="mono-num px-4 py-2.5 text-right text-text-secondary">
-                        {row.average_wait_seconds !== null
-                          ? formatDurationSeconds(row.average_wait_seconds)
-                          : '--'}
-                      </td>
-                      <td className="mono-num px-4 py-2.5 text-right text-text-secondary">
-                        {row.runtime_seconds !== null
-                          ? `${formatNumber(row.runtime_seconds / 3600, 1)} h`
-                          : '不可用'}
-                      </td>
-                      <td className="mono-num px-4 py-2.5 text-right text-text-tertiary">
-                        {row.requests}
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
+                      </div>
+                      {share !== null ? <ProgressBar value={share} /> : null}
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-x-4 gap-y-2 border-t border-border-subtle pt-2.5 text-xs">
+                      <div className="flex min-w-0 items-center justify-between gap-2">
+                        <span className="shrink-0 text-[11px] text-text-tertiary">实测消费</span>
+                        <span className="mono-num truncate text-text-primary">
+                          {row.measured_cu !== null ? formatCu(row.measured_cu) : '不可用'}
+                        </span>
+                      </div>
+                      <div className="flex min-w-0 items-center justify-between gap-2">
+                        <span className="shrink-0 text-[11px] text-text-tertiary">平均等待</span>
+                        <span className="mono-num truncate text-text-secondary">
+                          {row.average_wait_seconds !== null
+                            ? formatDurationSeconds(row.average_wait_seconds)
+                            : '--'}
+                        </span>
+                      </div>
+                      <div className="flex min-w-0 items-center justify-between gap-2">
+                        <span className="shrink-0 text-[11px] text-text-tertiary">运行时长</span>
+                        <span className="mono-num truncate text-text-secondary">
+                          {row.runtime_seconds !== null
+                            ? `${formatNumber(row.runtime_seconds / 3600, 1)} h`
+                            : '不可用'}
+                        </span>
+                      </div>
+                      <div className="flex min-w-0 items-center justify-between gap-2">
+                        <span className="shrink-0 text-[11px] text-text-tertiary">样本数</span>
+                        <span className="mono-num truncate text-text-tertiary">{row.requests}</span>
+                      </div>
+                    </div>
+                  </article>
+                )
+              })}
+            </div>
+          </>
         )}
       </Panel>
 

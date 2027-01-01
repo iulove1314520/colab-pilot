@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -241,7 +241,8 @@ describe('HistoryPage labeled filters, inverted-range suppression, and one-click
 
     renderHistoryPage()
 
-    expect(await screen.findByText('task_1')).toBeInTheDocument()
+    const table = await screen.findByRole('table')
+    expect(within(table).getByText('task_1')).toBeInTheDocument()
     expect(screen.getByText('GPU', { selector: 'label' })).toBeInTheDocument()
     expect(screen.getByText('状态', { selector: 'label' })).toBeInTheDocument()
     expect(screen.getByText('起始日期', { selector: 'label' })).toBeInTheDocument()
@@ -276,7 +277,8 @@ describe('HistoryPage labeled filters, inverted-range suppression, and one-click
     })
 
     renderHistoryPage()
-    expect(await screen.findByText('task_valid')).toBeInTheDocument()
+    const table = await screen.findByRole('table')
+    expect(within(table).getByText('task_valid')).toBeInTheDocument()
 
     const startInput = screen.getByLabelText('起始日期')
     const endInput = screen.getByLabelText('结束日期')
@@ -328,7 +330,8 @@ describe('HistoryPage labeled filters, inverted-range suppression, and one-click
     })
 
     renderHistoryPage()
-    expect(await screen.findByText('task_p_1')).toBeInTheDocument()
+    const table = await screen.findByRole('table')
+    expect(within(table).getByText('task_p_1')).toBeInTheDocument()
 
     const gpuSelect = screen.getByLabelText('按 GPU 筛选')
     const statusSelect = screen.getByLabelText('按状态筛选')
@@ -383,7 +386,7 @@ describe('HistoryPage labeled filters, inverted-range suppression, and one-click
     })
 
     renderHistoryPage()
-    expect(await screen.findByText('task_full_1')).toBeInTheDocument()
+    expect(within(await screen.findByRole('table')).getByText('task_full_1')).toBeInTheDocument()
 
     await user.selectOptions(screen.getByLabelText('按 GPU 筛选'), 'H100')
     expect(await screen.findByText('没有匹配的历史记录')).toBeInTheDocument()
@@ -395,7 +398,7 @@ describe('HistoryPage labeled filters, inverted-range suppression, and one-click
     // Click the EmptyState reset button (second one in DOM)
     await user.click(resetButtons[1])
 
-    expect(await screen.findByText('task_full_1')).toBeInTheDocument()
+    expect(within(await screen.findByRole('table')).getByText('task_full_1')).toBeInTheDocument()
     expect(screen.getByLabelText('按 GPU 筛选')).toHaveValue('ALL')
     expect(screen.queryByRole('button', { name: /重置筛选/ })).not.toBeInTheDocument()
   })

@@ -118,39 +118,129 @@ function HistoryTableRow({
           <div className="text-[11px] text-text-tertiary">{item.session.region}</div>
         ) : null}
       </td>
-      <td className="px-4 py-2.5 text-text-secondary">{gpuVal}</td>
-      <td className="px-4 py-2.5">
+      <td className="whitespace-nowrap px-4 py-2.5 text-text-secondary">{gpuVal}</td>
+      <td className="whitespace-nowrap px-4 py-2.5">
         <Badge tone={statusBadge.tone}>{statusBadge.label}</Badge>
       </td>
-      <td className="mono-num px-4 py-2.5 text-right text-text-secondary">
+      <td className="mono-num whitespace-nowrap px-4 py-2.5 text-right text-text-secondary">
         {formatDurationSeconds(item.wait_seconds)}
       </td>
-      <td className="mono-num px-4 py-2.5 text-right text-text-secondary">
+      <td className="mono-num whitespace-nowrap px-4 py-2.5 text-right text-text-secondary">
         {item.session?.uptime_seconds != null
           ? formatDurationSeconds(item.session.uptime_seconds)
           : '--'}
       </td>
-      <td className="mono-num px-4 py-2.5 text-right text-text-primary">
+      <td className="mono-num whitespace-nowrap px-4 py-2.5 text-right text-text-primary">
         {item.measured_cu !== null ? formatCu(item.measured_cu) : '不可用'}
       </td>
-      <td className="mono-num px-4 py-2.5 text-right text-text-tertiary">
+      <td className="mono-num whitespace-nowrap px-4 py-2.5 text-right text-text-tertiary">
         {at ? formatDateTime(at) : '--'}
       </td>
-      <td className="px-4 py-2.5 text-right">
+      <td className="whitespace-nowrap px-4 py-2.5 text-right">
         <div className="inline-flex items-center gap-1">
           <Button variant="ghost" size="sm" onClick={() => onInspect(item)}>
-            <FileText className="h-3.5 w-3.5" />
+            <FileText className="h-3.5 w-3.5" aria-hidden="true" />
             日志
           </Button>
           {item.task ? (
             <Button variant="ghost" size="sm" onClick={() => onReapply(item)}>
-              <RotateCcw className="h-3.5 w-3.5" />
+              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
               重新申请
             </Button>
           ) : null}
         </div>
       </td>
     </tr>
+  )
+}
+
+function HistoryMobileCard({
+  item,
+  onInspect,
+  onReapply,
+}: {
+  item: HistoryItem
+  onInspect: (item: HistoryItem) => void
+  onReapply: (item: HistoryItem) => void
+}) {
+  const displayId = item.session?.id ?? item.task.id
+  const gpuVal = item.session?.gpu ?? item.task.current_gpu ?? '--'
+  const statusBadge = getHistoryStatusBadge(item.task.status)
+  const at = item.task.created_at
+
+  return (
+    <article className="space-y-3 rounded-lg border border-border-subtle bg-bg-inset/70 p-3.5 text-xs">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <div className="mono-num truncate font-medium text-text-primary" title={displayId}>
+            {displayId}
+          </div>
+          {item.session?.region ? (
+            <div className="mono-num mt-0.5 truncate text-[11px] text-text-tertiary">
+              {item.session.region}
+            </div>
+          ) : null}
+        </div>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <Badge tone="neutral" className="mono-num">
+            {gpuVal}
+          </Badge>
+          <Badge tone={statusBadge.tone}>{statusBadge.label}</Badge>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
+        <div className="flex min-w-0 items-center justify-between gap-2">
+          <span className="shrink-0 text-[11px] text-text-tertiary">等待时长</span>
+          <span className="mono-num truncate text-text-secondary">
+            {formatDurationSeconds(item.wait_seconds)}
+          </span>
+        </div>
+        <div className="flex min-w-0 items-center justify-between gap-2">
+          <span className="shrink-0 text-[11px] text-text-tertiary">运行时长</span>
+          <span className="mono-num truncate text-text-secondary">
+            {item.session?.uptime_seconds != null
+              ? formatDurationSeconds(item.session.uptime_seconds)
+              : '--'}
+          </span>
+        </div>
+        <div className="flex min-w-0 items-center justify-between gap-2">
+          <span className="shrink-0 text-[11px] text-text-tertiary">实测消费</span>
+          <span className="mono-num truncate text-text-primary">
+            {item.measured_cu !== null ? formatCu(item.measured_cu) : '不可用'}
+          </span>
+        </div>
+        <div className="flex min-w-0 items-center justify-between gap-2">
+          <span className="shrink-0 text-[11px] text-text-tertiary">时间</span>
+          <span className="mono-num truncate text-text-tertiary">
+            {at ? formatDateTime(at) : '--'}
+          </span>
+        </div>
+      </div>
+
+      <div className="flex items-center justify-end gap-2 border-t border-border-subtle pt-2.5">
+        <Button
+          variant="ghost"
+          size="sm"
+          className="min-h-[36px]"
+          onClick={() => onInspect(item)}
+        >
+          <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+          日志
+        </Button>
+        {item.task ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="min-h-[36px]"
+            onClick={() => onReapply(item)}
+          >
+            <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+            重新申请
+          </Button>
+        ) : null}
+      </div>
+    </article>
   )
 }
 
@@ -231,18 +321,23 @@ function HistoryPanelBody({
 
   return (
     <>
-      <div className={`overflow-x-auto transition-opacity ${isRefreshing ? 'opacity-65' : ''}`}>
+      <div
+        className={cn(
+          'hidden overflow-x-auto transition-opacity md:block',
+          isRefreshing && 'opacity-65',
+        )}
+      >
         <table className="w-full text-left text-xs">
           <thead className="border-b border-border-subtle bg-bg-subtle/50 text-[11px] text-text-tertiary">
             <tr>
-              <th className="px-4 py-2.5 font-medium">任务 / 实例</th>
-              <th className="px-4 py-2.5 font-medium">GPU</th>
-              <th className="px-4 py-2.5 font-medium">状态</th>
-              <th className="px-4 py-2.5 font-medium text-right">等待时长</th>
-              <th className="px-4 py-2.5 font-medium text-right">运行时长</th>
-              <th className="px-4 py-2.5 font-medium text-right">实测消费</th>
-              <th className="px-4 py-2.5 font-medium text-right">时间</th>
-              <th className="px-4 py-2.5 font-medium text-right">操作</th>
+              <th className="whitespace-nowrap px-4 py-2.5 font-medium">任务 / 实例</th>
+              <th className="whitespace-nowrap px-4 py-2.5 font-medium">GPU</th>
+              <th className="whitespace-nowrap px-4 py-2.5 font-medium">状态</th>
+              <th className="whitespace-nowrap px-4 py-2.5 text-right font-medium">等待时长</th>
+              <th className="whitespace-nowrap px-4 py-2.5 text-right font-medium">运行时长</th>
+              <th className="whitespace-nowrap px-4 py-2.5 text-right font-medium">实测消费</th>
+              <th className="whitespace-nowrap px-4 py-2.5 text-right font-medium">时间</th>
+              <th className="whitespace-nowrap px-4 py-2.5 text-right font-medium">操作</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-border-subtle">
@@ -259,18 +354,36 @@ function HistoryPanelBody({
         </table>
       </div>
 
-      <div className="flex items-center justify-between border-t border-border-subtle px-4 py-2.5 text-xs text-text-secondary">
+      {/* Mobile Cards */}
+      <div
+        data-testid="history-mobile-cards"
+        className={cn(
+          'space-y-3 p-3.5 transition-opacity md:hidden',
+          isRefreshing && 'opacity-65',
+        )}
+      >
+        {items.map((item, idx) => (
+          <HistoryMobileCard
+            key={item.session?.id ?? item.task.id ?? `h-${idx}`}
+            item={item}
+            onInspect={onInspect}
+            onReapply={onReapply}
+          />
+        ))}
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle px-4 py-2.5 text-xs text-text-secondary">
         <span className="mono-num">
           第 {page} / {totalPages} 页 · 共 {total} 条
         </span>
         <div className="flex items-center gap-1.5">
           <Button variant="secondary" size="sm" disabled={page <= 1} onClick={onPrevPage}>
-            <ChevronLeft className="h-3.5 w-3.5" />
+            <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
             上一页
           </Button>
           <Button variant="secondary" size="sm" disabled={page >= totalPages} onClick={onNextPage}>
             下一页
-            <ChevronRight className="h-3.5 w-3.5" />
+            <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
           </Button>
         </div>
       </div>

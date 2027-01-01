@@ -252,7 +252,8 @@ describe('HistoryPage keepPreviousData transitions & log modal states', () => {
       total: 1,
     })
 
-    expect(await screen.findByText('sess_initial_1')).toBeInTheDocument()
+    const table = await screen.findByRole('table')
+    expect(within(table).getByText('sess_initial_1')).toBeInTheDocument()
     const exportBtn = screen.getByRole('button', { name: /导出 CSV/ })
     expect(exportBtn).toBeEnabled()
 
@@ -261,7 +262,7 @@ describe('HistoryPage keepPreviousData transitions & log modal states', () => {
 
     // Filter bar DOM node stays mounted, previous rows stay visible, refreshing indicator appears, CSV export guarded
     expect(screen.getByLabelText('按 GPU 筛选')).toBe(gpuSelect)
-    expect(screen.getByText('sess_initial_1')).toBeInTheDocument()
+    expect(within(table).getByText('sess_initial_1')).toBeInTheDocument()
     expect(screen.getByText('更新中…')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /导出 CSV/ })).toBeDisabled()
 
@@ -271,7 +272,7 @@ describe('HistoryPage keepPreviousData transitions & log modal states', () => {
       total: 1,
     })
 
-    expect(await screen.findByText('sess_a100_1')).toBeInTheDocument()
+    expect(await within(table).findByText('sess_a100_1')).toBeInTheDocument()
     await waitFor(() => {
       expect(screen.queryByText('更新中…')).not.toBeInTheDocument()
     })
@@ -296,9 +297,10 @@ describe('HistoryPage keepPreviousData transitions & log modal states', () => {
     })
 
     renderWithProviders(<HistoryPage />, '/history')
-    expect(await screen.findByText('sess_log_case')).toBeInTheDocument()
+    const table = await screen.findByRole('table')
+    expect(within(table).getByText('sess_log_case')).toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: /日志/ }))
+    await user.click(within(table).getByRole('button', { name: /日志/ }))
 
     // 1. Loading state: skeleton shown, empty log text NOT shown
     const dialog = await screen.findByRole('dialog')
