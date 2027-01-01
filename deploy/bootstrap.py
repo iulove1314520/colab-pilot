@@ -4,27 +4,18 @@ import argparse
 import base64
 import os
 import secrets
+import sys
 from pathlib import Path
-from urllib.parse import urlsplit
+
+try:
+    from validation import valid_origin, valid_trusted_proxies
+except ModuleNotFoundError:
+    _deploy_dir = str(Path(__file__).resolve().parent)
+    if _deploy_dir not in sys.path:
+        sys.path.insert(0, _deploy_dir)
+    from validation import valid_origin, valid_trusted_proxies
 
 ROOT = Path(__file__).resolve().parents[1]
-
-
-def valid_origin(value):
-    url = urlsplit(value)
-    if (
-        not url.hostname
-        or url.username
-        or url.password
-        or url.path
-        or url.query
-        or url.fragment
-        or url.port == 0
-    ):
-        return False
-    return url.scheme == "https" or (
-        url.scheme == "http" and url.hostname in {"localhost", "127.0.0.1"}
-    )
 
 
 def write_private(path, data):
@@ -48,6 +39,7 @@ def _validate_bootstrap_args(
     port,
     web_port,
     origin,
+    trusted_proxies,
     telegram_user_id,
     with_web,
     allow_allocate,
@@ -63,6 +55,8 @@ def _validate_bootstrap_args(
             raise ValueError("valid PILOT_ORIGIN is required")
     elif origin and not valid_origin(origin):
         raise ValueError("invalid PILOT_ORIGIN")
+    if trusted_proxies and not valid_trusted_proxies(trusted_proxies):
+        raise ValueError("invalid PILOT_TRUSTED_PROXIES")
     if telegram_user_id is not None and (
         not str(telegram_user_id).isdecimal() or int(telegram_user_id) <= 0
     ):
@@ -102,6 +96,7 @@ def _build_env_lines(
     port,
     web_port,
     origin,
+    trusted_proxies,
     telegram_user_id,
     telemetry,
     with_web,
@@ -130,6 +125,11 @@ def _build_env_lines(
             f"PILOT_ORIGIN={origin}",
         ]
     )
+    if trusted_proxies:
+        normalized_proxies = ",".join(
+            part.strip() for part in trusted_proxies.split(",")
+        )
+        lines.append(f"PILOT_TRUSTED_PROXIES={normalized_proxies}")
     if provider == "colab":
         lines.append("PILOT_KEY_FILE=/run/pilot/colab.key")
     if telegram_user_id is not None:
@@ -145,6 +145,7 @@ def bootstrap(
     port=18765,
     web_port=18766,
     origin="",
+    trusted_proxies="",
     telegram_user_id=None,
     telemetry=False,
     with_web=False,
@@ -156,6 +157,7 @@ def bootstrap(
         port=port,
         web_port=web_port,
         origin=origin,
+        trusted_proxies=trusted_proxies,
         telegram_user_id=telegram_user_id,
         with_web=with_web,
         allow_allocate=allow_allocate,
@@ -177,6 +179,7 @@ def bootstrap(
         port=port,
         web_port=web_port,
         origin=origin,
+        trusted_proxies=trusted_proxies,
         telegram_user_id=telegram_user_id,
         telemetry=telemetry,
         with_web=with_web,
@@ -203,6 +206,11 @@ def main():
         help="Enable live Colab GPU allocation (PILOT_COLAB_ALLOW_ALLOCATE=true)",
     )
     parser.add_argument("--origin", default="")
+    parser.add_argument(
+        "--trusted-proxies",
+        default="",
+        help="Comma-separated trusted proxy IPs/CIDRs (PILOT_TRUSTED_PROXIES)",
+    )
     parser.add_argument("--telegram-user-id", default=None)
     parser.add_argument("--telemetry", action="store_true")
     parser.add_argument("--root", type=Path, default=ROOT)
@@ -214,6 +222,7 @@ def main():
             port=args.port,
             web_port=args.web_port,
             origin=args.origin,
+            trusted_proxies=args.trusted_proxies,
             telegram_user_id=args.telegram_user_id,
             telemetry=args.telemetry,
             with_web=args.web,
