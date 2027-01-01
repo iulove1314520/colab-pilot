@@ -1,5 +1,6 @@
 import * as React from 'react'
 import {
+  AlertCircle,
   ChevronLeft,
   ChevronRight,
   Download,
@@ -12,7 +13,7 @@ import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
 import { Dialog, DialogContent } from '@/components/ui/Dialog'
-import { Input, SelectField } from '@/components/ui/Input'
+import { Input, Label, SelectField } from '@/components/ui/Input'
 import { EMPTY_LOGS } from '@/components/ui/logConstants'
 import { LogViewer } from '@/components/ui/LogViewer'
 import { Skeleton } from '@/components/ui/Skeleton'
@@ -20,6 +21,12 @@ import { EmptyState, InlineErrorBanner } from '@/components/ui/StateViews'
 import { useHistory, useSessionLogs, useTaskLogs } from '@/hooks'
 import { getHistoryStatusBadge, HISTORY_FILTER_STATUSES } from '@/lib/domainLabels'
 import {
+  formatLocalTimezoneLabel,
+  localDateExclusiveEndToIso,
+  localDateStartToIso,
+} from '@/lib/historyDateRange'
+import {
+  cn,
   downloadFile,
   formatCu,
   formatDateTime,
@@ -157,6 +164,8 @@ function HistoryPanelBody({
   total,
   page,
   totalPages,
+  hasActiveFilters,
+  onResetFilters,
   onRetry,
   onInspect,
   onReapply,
@@ -172,6 +181,8 @@ function HistoryPanelBody({
   total: number
   page: number
   totalPages: number
+  hasActiveFilters: boolean
+  onResetFilters: () => void
   onRetry: () => void
   onInspect: (item: HistoryItem) => void
   onReapply: (item: HistoryItem) => void
@@ -205,6 +216,14 @@ function HistoryPanelBody({
         <EmptyState
           title="没有匹配的历史记录"
           description="尝试调整 GPU、状态或日期区间筛选条件。"
+          action={
+            hasActiveFilters ? (
+              <Button variant="secondary" size="sm" onClick={onResetFilters}>
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                重置筛选
+              </Button>
+            ) : undefined
+          }
         />
       </PanelBody>
     )
@@ -301,9 +320,158 @@ function buildHistoryQueryParams({
     offset: (page - 1) * pageSize,
     gpu: gpu === 'ALL' ? undefined : gpu,
     status: status === 'ALL' ? undefined : status,
-    from: dateFrom ? new Date(`${dateFrom}T00:00:00Z`).toISOString() : undefined,
-    to: dateTo ? new Date(`${dateTo}T23:59:59Z`).toISOString() : undefined,
+    from: dateFrom ? localDateStartToIso(dateFrom) : undefined,
+    to: dateTo ? localDateExclusiveEndToIso(dateTo) : undefined,
   }
+}
+
+function HistoryFilterBar({
+  gpu,
+  status,
+  dateFrom,
+  dateTo,
+  isDateRangeInvalid,
+  hasActiveFilters,
+  onGpuChange,
+  onStatusChange,
+  onDateFromChange,
+  onDateToChange,
+  onReset,
+}: {
+  gpu: Gpu | 'ALL'
+  status: string
+  dateFrom: string
+  dateTo: string
+  isDateRangeInvalid: boolean
+  hasActiveFilters: boolean
+  onGpuChange: (value: Gpu | 'ALL') => void
+  onStatusChange: (value: string) => void
+  onDateFromChange: (value: string) => void
+  onDateToChange: (value: string) => void
+  onReset: () => void
+}) {
+  const gpuId = React.useId()
+  const statusId = React.useId()
+  const dateFromId = React.useId()
+  const dateToId = React.useId()
+  const dateErrorId = React.useId()
+  const timezoneLabel = React.useMemo(() => formatLocalTimezoneLabel(), [])
+  const dateInputErrorClass = isDateRangeInvalid
+    ? 'border-status-danger focus:border-status-danger'
+    : undefined
+
+  return (
+    <Panel>
+      <PanelBody className="space-y-2.5">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-end">
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:flex lg:items-end lg:gap-3">
+            <div className="lg:w-36">
+              <Label htmlFor={gpuId}>GPU</Label>
+              <SelectField
+                id={gpuId}
+                aria-label="按 GPU 筛选"
+                value={gpu}
+                onChange={(e) => onGpuChange(e.target.value as Gpu | 'ALL')}
+              >
+                <option value="ALL">全部 GPU</option>
+                <option value="T4">NVIDIA T4</option>
+                <option value="L4">NVIDIA L4</option>
+                <option value="G4">NVIDIA G4</option>
+                <option value="A100">NVIDIA A100</option>
+                <option value="H100">NVIDIA H100</option>
+              </SelectField>
+            </div>
+            <div className="lg:w-36">
+              <Label htmlFor={statusId}>状态</Label>
+              <SelectField
+                id={statusId}
+                aria-label="按状态筛选"
+                value={status}
+                onChange={(e) => onStatusChange(e.target.value)}
+              >
+                <option value="ALL">全部状态</option>
+                {HISTORY_FILTER_STATUSES.map((st) => (
+                  <option key={st} value={st}>
+                    {getHistoryStatusBadge(st).label}
+                  </option>
+                ))}
+              </SelectField>
+            </div>
+          </div>
+
+          <div className="min-w-0 flex-1">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sm:items-end">
+              <div className="min-w-0">
+                <Label htmlFor={dateFromId}>起始日期</Label>
+                <Input
+                  id={dateFromId}
+                  type="date"
+                  value={dateFrom}
+                  max={dateTo || undefined}
+                  aria-invalid={isDateRangeInvalid || undefined}
+                  aria-describedby={isDateRangeInvalid ? dateErrorId : undefined}
+                  className={cn(dateInputErrorClass)}
+                  onChange={(e) => onDateFromChange(e.target.value)}
+                />
+              </div>
+              <span
+                aria-hidden="true"
+                className="flex h-5 items-center justify-center px-0.5 text-xs text-text-tertiary sm:h-8"
+              >
+                至
+              </span>
+              <div className="min-w-0">
+                <div className="mb-1.5 flex items-center justify-between gap-2">
+                  <Label htmlFor={dateToId} className="mb-0">
+                    结束日期
+                  </Label>
+                  <span className="whitespace-nowrap text-[11px] text-text-tertiary">
+                    {timezoneLabel}
+                  </span>
+                </div>
+                <Input
+                  id={dateToId}
+                  type="date"
+                  value={dateTo}
+                  min={dateFrom || undefined}
+                  aria-invalid={isDateRangeInvalid || undefined}
+                  aria-describedby={isDateRangeInvalid ? dateErrorId : undefined}
+                  className={cn(dateInputErrorClass)}
+                  onChange={(e) => onDateToChange(e.target.value)}
+                />
+              </div>
+            </div>
+          </div>
+
+          {hasActiveFilters ? (
+            <div className="flex items-end">
+              <Button
+                type="button"
+                variant="secondary"
+                size="md"
+                onClick={onReset}
+                className="w-full sm:w-auto"
+              >
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                重置筛选
+              </Button>
+            </div>
+          ) : null}
+        </div>
+
+        {isDateRangeInvalid ? (
+          <p
+            id={dateErrorId}
+            role="alert"
+            className="flex items-center gap-1.5 text-xs text-status-danger"
+          >
+            <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>起始日期不能晚于结束日期</span>
+          </p>
+        ) : null}
+      </PanelBody>
+    </Panel>
+  )
 }
 
 function HistoryLogDialog({
@@ -364,6 +532,9 @@ export function HistoryPage() {
 
   const [inspectItem, setInspectItem] = React.useState<HistoryItem | null>(null)
 
+  const isDateRangeInvalid = Boolean(dateFrom && dateTo && dateFrom > dateTo)
+  const hasActiveFilters = gpu !== 'ALL' || status !== 'ALL' || dateFrom !== '' || dateTo !== ''
+
   const queryParams = buildHistoryQueryParams({
     page,
     pageSize,
@@ -373,8 +544,18 @@ export function HistoryPage() {
     dateTo,
   })
 
-  const { data, isLoading, isError, error, isFetching, isPlaceholderData, refetch } =
-    useHistory(queryParams)
+  const { data, isLoading, isError, error, isFetching, isPlaceholderData, refetch } = useHistory(
+    queryParams,
+    { enabled: !isDateRangeInvalid },
+  )
+
+  const handleResetFilters = () => {
+    setGpu('ALL')
+    setStatus('ALL')
+    setDateFrom('')
+    setDateTo('')
+    setPage(1)
+  }
 
   const handleExportCsv = () => {
     if (!data || data.items.length === 0) return
@@ -398,62 +579,37 @@ export function HistoryPage() {
 
   const isRefreshing = isFetching && !isLoading
   const totalPages = Math.max(1, Math.ceil((data?.total ?? 0) / pageSize))
-  const canExportCsv = Boolean(data && data.items.length > 0 && !isPlaceholderData)
+  const canExportCsv = Boolean(
+    data && data.items.length > 0 && !isPlaceholderData && !isDateRangeInvalid,
+  )
 
   return (
     <div className="space-y-4">
-      <Panel>
-        <PanelBody className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
-          <SelectField
-            aria-label="按 GPU 筛选"
-            value={gpu}
-            onChange={(e) => {
-              setGpu(e.target.value as Gpu | 'ALL')
-              setPage(1)
-            }}
-          >
-            <option value="ALL">全部 GPU</option>
-            <option value="T4">NVIDIA T4</option>
-            <option value="L4">NVIDIA L4</option>
-            <option value="G4">NVIDIA G4</option>
-            <option value="A100">NVIDIA A100</option>
-            <option value="H100">NVIDIA H100</option>
-          </SelectField>
-          <SelectField
-            aria-label="按状态筛选"
-            value={status}
-            onChange={(e) => {
-              setStatus(e.target.value)
-              setPage(1)
-            }}
-          >
-            <option value="ALL">全部状态</option>
-            {HISTORY_FILTER_STATUSES.map((st) => (
-              <option key={st} value={st}>
-                {getHistoryStatusBadge(st).label}
-              </option>
-            ))}
-          </SelectField>
-          <Input
-            type="date"
-            aria-label="起始日期 (UTC)"
-            value={dateFrom}
-            onChange={(e) => {
-              setDateFrom(e.target.value)
-              setPage(1)
-            }}
-          />
-          <Input
-            type="date"
-            aria-label="结束日期 (UTC)"
-            value={dateTo}
-            onChange={(e) => {
-              setDateTo(e.target.value)
-              setPage(1)
-            }}
-          />
-        </PanelBody>
-      </Panel>
+      <HistoryFilterBar
+        gpu={gpu}
+        status={status}
+        dateFrom={dateFrom}
+        dateTo={dateTo}
+        isDateRangeInvalid={isDateRangeInvalid}
+        hasActiveFilters={hasActiveFilters}
+        onGpuChange={(value) => {
+          setGpu(value)
+          setPage(1)
+        }}
+        onStatusChange={(value) => {
+          setStatus(value)
+          setPage(1)
+        }}
+        onDateFromChange={(value) => {
+          setDateFrom(value)
+          setPage(1)
+        }}
+        onDateToChange={(value) => {
+          setDateTo(value)
+          setPage(1)
+        }}
+        onReset={handleResetFilters}
+      />
 
       <Panel>
         <PanelHeader
@@ -493,6 +649,8 @@ export function HistoryPage() {
           total={data?.total ?? 0}
           page={page}
           totalPages={totalPages}
+          hasActiveFilters={hasActiveFilters}
+          onResetFilters={handleResetFilters}
           onRetry={() => void refetch()}
           onInspect={setInspectItem}
           onReapply={handleReapply}
