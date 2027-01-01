@@ -6,6 +6,8 @@ import { MetricChart } from '@/components/charts/MetricChart'
 import {
   computeDefaultEndTime,
   type DailySchedulePrefill,
+  getBrowserTimezone,
+  ISO_WEEKDAYS,
 } from '@/components/scheduler/dailyScheduleUtils'
 import { Button } from '@/components/ui/Button'
 import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
@@ -53,27 +55,7 @@ export const MONTHLY_TOOLTIP_FORMATTER = (v: unknown): [string, string] => [
   '月消费',
 ]
 
-function getBrowserTimezone(): string {
-  try {
-    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone
-    if (tz && tz.length <= 64 && !tz.startsWith('/') && !tz.includes('..')) {
-      return tz
-    }
-  } catch {
-    // Ignore Intl errors and fall back
-  }
-  return FALLBACK_HEATMAP_TIMEZONE
-}
 const HEATMAP_GPUS: Gpu[] = ['T4', 'L4', 'G4', 'A100', 'H100']
-const ISO_WEEKDAYS: Array<{ iso: number; label: string }> = [
-  { iso: 1, label: '周一' },
-  { iso: 2, label: '周二' },
-  { iso: 3, label: '周三' },
-  { iso: 4, label: '周四' },
-  { iso: 5, label: '周五' },
-  { iso: 6, label: '周六' },
-  { iso: 7, label: '周日' },
-]
 const HOURS = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, '0'))
 
 function formatHeatPercent(ratio: number): string {
@@ -505,7 +487,10 @@ function GpuBreakdownTableSkeleton() {
 
 export function AnalyticsPage() {
   const queryClient = useQueryClient()
-  const heatmapTimezone = React.useMemo(() => getBrowserTimezone(), [])
+  const heatmapTimezone = React.useMemo(
+    () => getBrowserTimezone(FALLBACK_HEATMAP_TIMEZONE),
+    [],
+  )
 
   // Prefetch the initial heatmap query in parallel with page-level queries
   // so WeekdayHourHeatmap mounts without an extra request waterfall.

@@ -8,6 +8,8 @@ import { api, queryKeys } from '@/api/endpoints'
 import { realtimeClient } from '@/api/wsClient'
 import {
   computeDefaultEndTime,
+  detectBrowserTimezone,
+  getBrowserTimezone,
   isOvernightWindow,
   validateDailyScheduleForm,
 } from '@/components/scheduler/dailyScheduleUtils'
@@ -65,6 +67,10 @@ function renderRoutes(initialEntries: string[] = ['/scheduler']) {
 }
 
 describe('Daily Auto-Schedule pure helpers', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
   it('validates equal start/end times, empty weekdays, and detects overnight windows', () => {
     expect(computeDefaultEndTime(2, 2)).toBe('04:00')
     expect(computeDefaultEndTime(23, 2)).toBe('01:00')
@@ -96,6 +102,61 @@ describe('Daily Auto-Schedule pure helpers', () => {
       weekdays: [1, 5],
     })
     expect(overnightRes.valid).toBe(true)
+  })
+
+  it('detectBrowserTimezone and getBrowserTimezone handle valid, invalid, and throwing Intl results', () => {
+    const mockResolvedTimeZone = (timeZone: string) => {
+      vi.spyOn(Intl, 'DateTimeFormat').mockImplementation(
+        () =>
+          ({
+            resolvedOptions: () => ({ timeZone }),
+          }) as unknown as Intl.DateTimeFormat,
+      )
+    }
+
+    // Valid IANA timezone
+    mockResolvedTimeZone('America/Los_Angeles')
+    expect(detectBrowserTimezone()).toBe('America/Los_Angeles')
+    expect(getBrowserTimezone()).toBe('America/Los_Angeles')
+    expect(getBrowserTimezone('Asia/Taipei')).toBe('America/Los_Angeles')
+
+    // Exactly 64 characters is accepted
+    const maxLenTz = 'A'.repeat(64)
+    mockResolvedTimeZone(maxLenTz)
+    expect(detectBrowserTimezone()).toBe(maxLenTz)
+    expect(getBrowserTimezone()).toBe(maxLenTz)
+
+    // Empty string falls back
+    mockResolvedTimeZone('')
+    expect(detectBrowserTimezone()).toBeUndefined()
+    expect(getBrowserTimezone()).toBe('Asia/Shanghai')
+    expect(getBrowserTimezone('Asia/Taipei')).toBe('Asia/Taipei')
+
+    // Over 64 characters is rejected
+    mockResolvedTimeZone('A'.repeat(65))
+    expect(detectBrowserTimezone()).toBeUndefined()
+    expect(getBrowserTimezone()).toBe('Asia/Shanghai')
+    expect(getBrowserTimezone('Asia/Taipei')).toBe('Asia/Taipei')
+
+    // Leading slash is rejected
+    mockResolvedTimeZone('/Etc/UTC')
+    expect(detectBrowserTimezone()).toBeUndefined()
+    expect(getBrowserTimezone()).toBe('Asia/Shanghai')
+    expect(getBrowserTimezone('Asia/Taipei')).toBe('Asia/Taipei')
+
+    // Path traversal '..' is rejected
+    mockResolvedTimeZone('Asia/../Shanghai')
+    expect(detectBrowserTimezone()).toBeUndefined()
+    expect(getBrowserTimezone()).toBe('Asia/Shanghai')
+    expect(getBrowserTimezone('Asia/Taipei')).toBe('Asia/Taipei')
+
+    // Intl.DateTimeFormat error falls back
+    vi.spyOn(Intl, 'DateTimeFormat').mockImplementation(() => {
+      throw new Error('Intl unavailable')
+    })
+    expect(detectBrowserTimezone()).toBeUndefined()
+    expect(getBrowserTimezone()).toBe('Asia/Shanghai')
+    expect(getBrowserTimezone('Asia/Taipei')).toBe('Asia/Taipei')
   })
 })
 
