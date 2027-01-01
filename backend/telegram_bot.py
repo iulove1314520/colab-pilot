@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 import auto_schedule
 from models import Ack, Notification, Session, Task, Telegram, Toggle, notifications
-from storage import CommandContext, Problem, now
+from primitives import CommandContext, Problem, now
 from stream import batch
 from telegram_commands import (
     WaitUpdated,
@@ -206,7 +206,7 @@ class TelegramService:
                     return invalid
             if not self.access:
                 try:
-                    with store.conn.begin_nested():
+                    with store.savepoint():
                         result, keyboard = mock_command(store, *parsed, at=at)
                     return "[MOCK] " + result, keyboard
                 except (Problem, ValidationError) as e:

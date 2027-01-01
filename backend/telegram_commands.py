@@ -8,11 +8,11 @@ from pydantic import ValidationError
 
 import auto_schedule
 import deployments
+import primitives
 import runtime as rt
-import storage
 from models import Extend, Schedule, Session, Task, Template
+from primitives import CommandContext, Problem
 from runtime_common import adjust_task_wait
-from storage import CommandContext, Problem
 from telegram_daily import format_daily_summary, handle_daily, handle_readonly_daily
 from telegram_views import (
     COLAB_LIVE_COMMANDS,
@@ -43,7 +43,7 @@ class WaitUpdated(NamedTuple):
 
 def adjust_wait(store, action, arg, target, *, at=None):
     task = store.active(Task)
-    current_time = at if at is not None else storage.now()
+    current_time = at if at is not None else primitives.now()
     if (
         not task
         or (target and target != (task.id[:12] if action == "wait" else task.id))
@@ -121,7 +121,7 @@ def _mock_session_action(store, session, action, arg):
 
 
 def mock_command(store, action, arg, target, *, at=None):
-    current_time = at if at is not None else storage.now()
+    current_time = at if at is not None else primitives.now()
     if action in ("daily", "daily_toggle"):
         return handle_daily(
             store, action, arg, target, allow_enable=True, at=current_time
@@ -146,7 +146,7 @@ def mock_command(store, action, arg, target, *, at=None):
 
 
 def process_readonly_colab(db, access, action, arg, target, *, at=None):
-    current_time = at if at is not None else storage.now()
+    current_time = at if at is not None else primitives.now()
     if action in ("daily", "daily_toggle"):
         return handle_readonly_daily(db, action, arg, target, at=current_time)
     if action in ("help", "start"):
@@ -234,7 +234,7 @@ def _dispatch_live_action(db, access, action, arg, task, session, daily_view, at
 
 
 def process_live_colab(db, access, action, arg, target, *, at=None):
-    current_time = at if at is not None else storage.now()
+    current_time = at if at is not None else primitives.now()
     if action in ("daily", "daily_toggle"):
         with db.transaction(True) as store:
             return handle_daily(

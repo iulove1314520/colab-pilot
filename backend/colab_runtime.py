@@ -22,8 +22,8 @@ from colab_transport import (
 )
 from colab_watchdog import ColabWatchdogProbe
 from models import AttemptRecord, Session, Task
+from primitives import Problem
 from runtime_common import empty_metrics
-from storage import Problem
 
 __all__ = [
     "AttemptRecord",

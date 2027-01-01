@@ -9,14 +9,14 @@ from google.auth.exceptions import RefreshError, TransportError
 
 import billing
 import deployments
-import storage
+import primitives
 from colab_deployments import ColabDeploymentRunner
 from colab_errors import handle_colab_error
 from colab_transport import OwnedEndpoint, TransportClient
 from colab_watchdog import ColabWatchdogProbe
 from models import Session
+from primitives import Problem
 from runtime_common import add_seconds, unavailable_rate, warn_if_stopping
-from storage import Problem
 
 
 @dataclass
@@ -158,17 +158,17 @@ class ColabLeaseManager:
             session, owned = _require_pilot_session(store, session_id)
             if session.status == "released":
                 return False, session
-            if only_if_expired and not _is_expired(session, storage.now()):
+            if only_if_expired and not _is_expired(session, primitives.now()):
                 return False, session
             if session.status != "releasing":
                 _begin_release(store, session)
-            if owned.release_retry_at and owned.release_retry_at > storage.now():
+            if owned.release_retry_at and owned.release_retry_at > primitives.now():
                 return False, session
             if until := store.retry_at(owned.account_id):
                 owned.release_retry_at = until
                 store.save(owned)
                 return False, session
-            owned.release_retry_at = add_seconds(storage.now(), 15)
+            owned.release_retry_at = add_seconds(primitives.now(), 15)
             store.save(owned)
             return True, (owned.account_id, owned.endpoint)
 
@@ -195,7 +195,7 @@ class ColabLeaseManager:
         self._unassign_remote(endpoint, account_id)
         with self.db.transaction(True) as store:
             session = store.get(Session, session_id)
-            at = storage.now()
+            at = primitives.now()
             if session.started_at:
                 session.uptime_seconds = max(
                     0, int((at - session.started_at).total_seconds())
@@ -239,7 +239,7 @@ class ColabLeaseManager:
             if session.status not in ("releasing", "released"):
                 _begin_release(store, session)
             return session
-        at = storage.now()
+        at = primitives.now()
         if session.status not in ("unclaimed", "active") or _is_expired(session, at):
             raise Problem()
         if action == "claim" and session.status == "unclaimed":
@@ -368,10 +368,10 @@ class ColabLeaseManager:
 
     async def poll_session(self, session, owned):
         if session.status == "releasing":
-            if not owned.release_retry_at or owned.release_retry_at <= storage.now():
+            if not owned.release_retry_at or owned.release_retry_at <= primitives.now():
                 await asyncio.to_thread(self.release_owned, session.id)
             return
-        at = storage.now()
+        at = primitives.now()
         if _is_expired(session, at):
             await asyncio.to_thread(
                 self.release_owned, session.id, only_if_expired=True
@@ -380,7 +380,7 @@ class ColabLeaseManager:
         try:
             account, inventory = await asyncio.to_thread(self.access.read)
         except Problem:
-            if _needs_watchdog_sync(session, owned, storage.now()):
+            if _needs_watchdog_sync(session, owned, primitives.now()):
                 await asyncio.to_thread(self._watchdog.sync_watchdog, session.id)
             return
         if not account or account.id != session.account_id:

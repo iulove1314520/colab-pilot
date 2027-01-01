@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 
 import app_routes
 import http_security
-import storage
+import primitives
 import stream
 import telemetry
 from auth_schemas import COOKIE_NAME, PUBLIC_AUTH_PATHS
@@ -23,8 +23,9 @@ from colab_auto_schedule import ColabAutoScheduler
 from colab_hardware import ColabHardwareVerifier
 from colab_lease import ColabLeaseManager
 from colab_transport import OwnedEndpoint
+from database import Database
 from models import Account, Gpu, Metrics, Rate, Session, Settings, Task
-from storage import Database, Problem
+from primitives import Problem
 from telegram_bot import State, TelegramService
 from web_auth import WebAuth
 
@@ -210,7 +211,7 @@ def test_http_security_short_circuits_and_offloads_verify_cookie():
 
 
 def _sample_account() -> Account:
-    at = storage.now()
+    at = primitives.now()
     return Account(
         id="acct_1",
         email="user@example.com",
@@ -223,7 +224,7 @@ def _sample_account() -> Account:
 
 
 def _sample_session(account_id: str = "acct_1") -> Session:
-    at = storage.now()
+    at = primitives.now()
     return Session(
         id="sess_1",
         task_id="task_1",
@@ -256,7 +257,7 @@ def _sample_session(account_id: str = "acct_1") -> Session:
 
 
 def _sample_task(account_id: str = "acct_1", status: str = "queued") -> Task:
-    at = storage.now()
+    at = primitives.now()
     return Task(
         id="task_1",
         account_id=account_id,
@@ -312,8 +313,8 @@ def test_event_loop_does_not_freeze_under_sqlite_write_lock(tmp_path):
     auto_sched = ColabAutoScheduler(access)
     window = SimpleNamespace(
         key="2026-12-31",
-        start=storage.now() - timedelta(minutes=5),
-        end=storage.now() + timedelta(minutes=30),
+        start=primitives.now() - timedelta(minutes=5),
+        end=primitives.now() + timedelta(minutes=30),
     )
     allocator = ColabAllocator(
         SimpleNamespace(

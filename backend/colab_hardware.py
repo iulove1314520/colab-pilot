@@ -8,7 +8,7 @@ from colab_cli import client
 from google.auth.exceptions import RefreshError, TransportError
 
 import colab_exec
-import storage
+import primitives
 from colab_errors import handle_colab_error
 from colab_transport import (
     AttemptCompleter,
@@ -18,6 +18,7 @@ from colab_transport import (
     TransportClient,
 )
 from models import AttemptRecord, Task
+from primitives import Problem
 from runtime_common import (
     add_seconds,
     attempt_id,
@@ -26,7 +27,6 @@ from runtime_common import (
     session_id_for,
 )
 from scheduler import Allocation, Result, retry_delay
-from storage import Problem
 
 
 class ColabHardwareVerifier:
@@ -104,7 +104,7 @@ class ColabHardwareVerifier:
         cancelling,
     ):
         if (inventory or account.assignment_count) and not (
-            cancelling or storage.now() >= current.deadline
+            cancelling or primitives.now() >= current.deadline
         ):
             if current.error != "ownership_unknown":
                 current.error = "ownership_unknown"
@@ -113,7 +113,7 @@ class ColabHardwareVerifier:
         if not (
             (previous_count == len(inventory) == account.assignment_count)
             and record.finished_at
-            and storage.now() >= add_seconds(record.finished_at, 60)
+            and primitives.now() >= add_seconds(record.finished_at, 60)
             and lookup.token
             and lookup.nbh == client.uuid_to_web_safe_base64(UUID(record.id))
             and lookup.acc.upper() == task.current_gpu.value
@@ -124,7 +124,7 @@ class ColabHardwareVerifier:
         store.delete(ReconcileHint, record.id)
         if cancelling:
             finish_task(store, current, "cancelled", clear_cancel_intent=True)
-        elif storage.now() >= current.deadline:
+        elif primitives.now() >= current.deadline:
             finish_task(
                 store, current, "timed_out", "timeout", clear_cancel_intent=True
             )
@@ -133,7 +133,7 @@ class ColabHardwareVerifier:
             current.status = "waiting"
             current.error = hint.error if hint else "network_error"
             current.next_attempt_at = min(
-                current.deadline, add_seconds(storage.now(), delay)
+                current.deadline, add_seconds(primitives.now(), delay)
             )
             store.transition(current, "task.updated", True)
         record_result(store, current)
@@ -221,7 +221,7 @@ class ColabHardwareVerifier:
                 await self.db.run_transaction(
                     lambda store: store.save(pending), write=True
                 )
-            if pending.protected and storage.now() < cutoff:
+            if pending.protected and primitives.now() < cutoff:
                 pending.vram_mib = await asyncio.to_thread(
                     colab_exec.probe_vram, executor, pending.gpu.value
                 )
@@ -232,14 +232,14 @@ class ColabHardwareVerifier:
     async def _evaluate_hardware(
         self, task, pending, sid, floor, settings, cutoff, lease_deadline, executor
     ):
-        if storage.now() >= task.deadline:
+        if primitives.now() >= task.deadline:
             pending.release_reason = "timeout"
-        elif storage.now() >= lease_deadline or (
-            storage.now() >= cutoff and pending.vram_mib is None
+        elif primitives.now() >= lease_deadline or (
+            primitives.now() >= cutoff and pending.vram_mib is None
         ):
             pending.release_reason = "provider_unavailable"
         elif floor and pending.vram_mib is None:
-            pending.retry_at = min(cutoff, add_seconds(storage.now(), 10))
+            pending.retry_at = min(cutoff, add_seconds(primitives.now(), 10))
             await self.db.run_transaction(lambda store: store.save(pending), write=True)
             return True
         elif floor and pending.vram_mib < floor:
@@ -255,7 +255,7 @@ class ColabHardwareVerifier:
                 )
             except Exception:  # noqa: BLE001 - do not accept an expiring runtime
                 ok = False
-            if not ok or storage.now() >= lease_deadline:
+            if not ok or primitives.now() >= lease_deadline:
                 pending.release_reason = "provider_unavailable"
         return False
 
@@ -357,7 +357,7 @@ class ColabHardwareVerifier:
             and not pending.release_reason
             and pending.vram_mib is None
             and (not cooldown or proxy)
-            and storage.now() < cutoff
+            and primitives.now() < cutoff
         ):
             executor = await self._probe_hardware(
                 pending, sid, proxy, settings, lease_deadline, cutoff
@@ -382,6 +382,6 @@ class ColabHardwareVerifier:
         await self._release_hardware(task, pending, sid, allocation)
 
     def _defer_hardware(self, pending, seconds):
-        pending.retry_at = add_seconds(storage.now(), seconds)
+        pending.retry_at = add_seconds(primitives.now(), seconds)
         with self.db.transaction(True) as store:
             store.save(pending)

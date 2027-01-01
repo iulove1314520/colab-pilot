@@ -13,8 +13,8 @@ from pydantic import BaseModel
 
 import colab_exec
 from models import ErrorCode, Gpu
+from primitives import Problem
 from runtime_common import SILENT_LOGGER, attempt_id
-from storage import Problem
 
 KEEPALIVE_INTERVAL_SECONDS = 240
 KEEPALIVE_RETRY_SECONDS = 60

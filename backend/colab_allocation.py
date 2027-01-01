@@ -8,14 +8,14 @@ import auto_schedule
 import billing
 import colab_transport as ct
 import deployments
+import primitives
 import runtime_common as rc
-import storage
 from colab_attempt import SingleAttempt, retry_seconds
 from colab_auto_schedule import ColabAutoScheduler
 from colab_hardware import ColabHardwareVerifier
 from models import ErrorCode, Session, Task, Template
+from primitives import Problem
 from scheduler import Result, attempt
-from storage import Problem
 
 
 def _finish(store, task, status, error=None):
@@ -155,7 +155,7 @@ class ColabAllocator:
 
     def reserve(self):
         with self.db.transaction(True) as store:
-            at = storage.now()
+            at = primitives.now()
             session = store.active(Session)
             if session:
                 return self._reserve_session(store, session, at)
@@ -190,7 +190,7 @@ class ColabAllocator:
                 current.status = "waiting"
                 current.error = "rate_limited"
                 current.next_attempt_at = min(
-                    current.deadline, rc.add_seconds(storage.now(), delay)
+                    current.deadline, rc.add_seconds(primitives.now(), delay)
                 )
                 store.transition(current, "task.updated", True)
             elif exc.code in ("auth_expired", "permission_denied"):
@@ -218,7 +218,7 @@ class ColabAllocator:
                     store.emit("account.low_balance", account.id)
                 _finish(store, current, "failed", report.blockers[0])
                 return None
-            at = storage.now()
+            at = primitives.now()
             if current.status not in ("queued", "waiting"):
                 return None
             if current.deadline <= at:
@@ -253,7 +253,7 @@ class ColabAllocator:
                 provider,
                 reserved.policy,
                 reserved.attempts - 1,
-                (reserved.deadline - storage.now()).total_seconds(),
+                (reserved.deadline - primitives.now()).total_seconds(),
             )
         self.access.invalidate_cache()
         pending = None
@@ -262,7 +262,7 @@ class ColabAllocator:
                 id=rc.attempt_id(reserved),
                 endpoint=result.allocation.endpoint,
                 gpu=result.allocation.gpu,
-                allocated_at=storage.now(),
+                allocated_at=primitives.now(),
                 balance=account.balance_cu,
                 vram_mib=result.allocation.vram_mib,
             )
@@ -318,7 +318,7 @@ class ColabAllocator:
         store.transition(session, "session.updated", True)
         if current.template_id:
             try:
-                with store.conn.begin_nested():
+                with store.savepoint():
                     self._deployments.create_deployment(
                         store, sid, current.template_id, automatic=True
                     )
@@ -372,7 +372,7 @@ class ColabAllocator:
                 or current.attempts != reserved.attempts
             ):
                 return
-            at = storage.now()
+            at = primitives.now()
             if result.error == "rate_limited" or result.retry_after is not None:
                 store.defer(current.account_id, result.retry_after or 60)
             if store.get(ct.CancelIntent, current.id, False) and result.state not in (

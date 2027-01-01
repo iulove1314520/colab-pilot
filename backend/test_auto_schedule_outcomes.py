@@ -6,7 +6,7 @@ import pytest
 
 import auto_schedule
 import auto_schedule_outcomes
-import storage
+from database import Database
 
 
 def _window(at: datetime) -> auto_schedule.WindowSlot:
@@ -65,7 +65,7 @@ def test_retry_floor_enforces_transient_backoff_minimum():
 
 
 def test_record_failure_rate_limited_applies_backoff_floor(tmp_path):
-    db = storage.Database(str(tmp_path / "test.db"))
+    db = Database(str(tmp_path / "test.db"))
     at = datetime(2026, 12, 22, 2, 0, tzinfo=UTC)
     window = _window(at)
     expected_floor = at + timedelta(seconds=auto_schedule.TRANSIENT_BACKOFF_SECONDS)
@@ -96,7 +96,7 @@ def test_record_failure_rate_limited_applies_backoff_floor(tmp_path):
 
 
 def test_record_failure_conflict_toggle_and_non_transient_outcomes(tmp_path):
-    db = storage.Database(str(tmp_path / "test.db"))
+    db = Database(str(tmp_path / "test.db"))
     at = datetime(2026, 12, 22, 2, 0, tzinfo=UTC)
     window = _window(at)
 

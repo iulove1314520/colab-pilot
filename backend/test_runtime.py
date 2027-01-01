@@ -8,8 +8,8 @@ from fastapi.testclient import TestClient
 import runtime as rt
 from main import create_app
 from models import Event, Session, Task
+from primitives import now
 from scheduler import Allocation
-from storage import now
 from test_contract import check
 
 TOKEN = "b" * 32

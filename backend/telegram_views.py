@@ -11,8 +11,8 @@ from aiogram.types import (
     ReplyKeyboardMarkup,
 )
 
+import primitives
 import runtime_common
-import storage
 from models import Candidate, Gpu, Task
 
 COMMANDS = (
@@ -301,7 +301,7 @@ def parse(update, user, *, at=None):
         or msg.chat.id != user
     ):
         return None
-    current_time = at if at is not None else storage.now()
+    current_time = at if at is not None else primitives.now()
     # Telegram retains the original date when a long-lived progress card is edited.
     queue_button = cb and (cb.data or "").partition(":")[0] in _QUEUE_CALLBACK_ACTIONS
     if not queue_button and abs((current_time - msg.date).total_seconds()) > (

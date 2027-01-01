@@ -7,10 +7,12 @@ import pytest
 
 import colab_attempt
 import colab_runtime
+import primitives
 import runtime_common
-import storage
 from colab_transport import CancelIntent
+from database import Database
 from models import AttemptRecord, Candidate, Gpu, Policy, Session, Task
+from primitives import Problem
 from runtime_common import (
     SILENT_LOGGER,
     attempt_id,
@@ -21,7 +23,6 @@ from runtime_common import (
     unavailable_rate,
     warn_if_stopping,
 )
-from storage import Database, Problem
 
 
 def _make_session(
@@ -68,7 +69,7 @@ def test_colab_attempt_simulation_reuses_silent_logger():
 
 def test_create_task_default_and_deadline_override(tmp_path, monkeypatch):
     base = datetime(2026, 6, 1, 12, 0, tzinfo=UTC)
-    monkeypatch.setattr(storage, "now", lambda: base)
+    monkeypatch.setattr(primitives, "now", lambda: base)
     db = Database(tmp_path / "test.db")
 
     with db.transaction(True) as store:
@@ -108,7 +109,7 @@ def test_create_task_default_and_deadline_override(tmp_path, monkeypatch):
 
 def test_control_task_pause_resume_cancel_and_timeout(tmp_path, monkeypatch):
     clock = [datetime(2026, 6, 1, 12, 0, tzinfo=UTC)]
-    monkeypatch.setattr(storage, "now", lambda: clock[0])
+    monkeypatch.setattr(primitives, "now", lambda: clock[0])
     db = Database(tmp_path / "test.db")
 
     with db.transaction(True) as store:
@@ -173,7 +174,7 @@ def test_warn_if_stopping_records_once_per_deadline(tmp_path):
 
 def test_reserve_attempt_rotates_gpu_and_saves_attempt_record(tmp_path, monkeypatch):
     base = datetime(2026, 6, 1, 12, 0, tzinfo=UTC)
-    monkeypatch.setattr(storage, "now", lambda: base)
+    monkeypatch.setattr(primitives, "now", lambda: base)
     db = Database(tmp_path / "test.db")
     policy = Policy(priority=[Candidate(gpu=Gpu.T4), Candidate(gpu=Gpu.L4)])
 

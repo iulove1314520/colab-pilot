@@ -15,8 +15,8 @@ import colab_runtime as cr
 import google_access as ga
 from main import create_app
 from models import ErrorCode
+from primitives import now
 from scheduler import Rejected
-from storage import now
 from test_integrations import authorize
 from test_runtime import TASK, TOKEN, send
 

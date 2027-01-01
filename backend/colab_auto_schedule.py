@@ -6,10 +6,10 @@ import auto_schedule
 import auto_schedule_outcomes
 import billing
 import deployments
-import storage
+import primitives
 from models import Session, Task, Template
+from primitives import Problem
 from runtime_common import add_seconds, create_task, validate_policy
-from storage import Problem
 
 
 def _active_window(store, window, at):
@@ -80,7 +80,7 @@ class ColabAutoScheduler:
 
     def _record_read_error(self, window, vault_id, exc):
         with self.db.transaction(True) as store:
-            at_err = storage.now()
+            at_err = primitives.now()
             if not _active_window(store, window, at_err):
                 return
             retry_until = (
@@ -158,7 +158,7 @@ class ColabAutoScheduler:
         return False
 
     def _commit_trigger(self, store, window, vault_id, account, inventory) -> bool:
-        at = storage.now()
+        at = primitives.now()
         active = _active_window(store, window, at)
         if not active:
             return False

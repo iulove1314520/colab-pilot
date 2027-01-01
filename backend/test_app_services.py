@@ -19,7 +19,7 @@ from models import (
     Task,
     TemplateInput,
 )
-from storage import Problem
+from primitives import Problem
 
 
 def _sample_metrics() -> Metrics:

@@ -9,9 +9,9 @@ from math import ceil
 from uuid import UUID, uuid4, uuid5
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-import storage
+import primitives
 from models import AttemptRecord, Metrics, Rate, Task
-from storage import Problem
+from primitives import Problem
 
 SILENT_LOGGER = logging.Logger("pilot.colab.silent")
 SILENT_LOGGER.disabled = True
@@ -33,8 +33,8 @@ def validate_policy(policy):
         {item.gpu for item in policy.priority}
     ) != len(policy.priority):
         raise Problem("invalid_request", 422)
-    add_seconds(storage.now(), policy.max_wait_seconds)
-    add_seconds(storage.now(), policy.retry.cap_seconds)
+    add_seconds(primitives.now(), policy.max_wait_seconds)
+    add_seconds(primitives.now(), policy.retry.cap_seconds)
 
 
 def unavailable_rate():
@@ -58,7 +58,7 @@ def finish_task(store, task, status, error=None, *, clear_cancel_intent=False):
         store.delete("CancelIntent", task.id)
     task.status = status
     task.error = error
-    task.finished_at = storage.now()
+    task.finished_at = primitives.now()
     task.next_attempt_at = None
     return store.transition(
         task, "task.updated" if status == "cancelled" else "task." + status, False
@@ -70,7 +70,7 @@ def record_result(store, task, result=None):
     if not record:
         return
     record.status = task.status
-    record.finished_at = storage.now()
+    record.finished_at = primitives.now()
     record.error = task.error
     record.next_attempt_at = task.next_attempt_at
     if result and result.observed is not None:
@@ -92,7 +92,7 @@ def create_task(
     message=None,
 ):
     policy = (policy or store.settings().policy).model_copy(deep=True)
-    at = at or storage.now()
+    at = at or primitives.now()
     if deadline is not None:
         if deadline <= at:
             raise Problem("timeout")
@@ -118,7 +118,7 @@ def create_task(
 def control_task(store, task, action, *, clear_cancel_intent=False):
     if task.status not in ("queued", "waiting", "paused"):
         raise Problem()
-    at = storage.now()
+    at = primitives.now()
     if at >= task.deadline:
         return finish_task(
             store,
@@ -180,7 +180,7 @@ def parse_wait_value(value: str, at, *, timezone: str | None = None):
 
 
 def adjust_task_wait(store, task, value: str, *, at=None, timezone: str | None = None):
-    current_time = at if at is not None else storage.now()
+    current_time = at if at is not None else primitives.now()
     if task.status not in QUEUE_TASK_STATES:
         raise Problem("conflict", 409)
     if task.deadline <= current_time:
@@ -198,7 +198,7 @@ def adjust_task_wait(store, task, value: str, *, at=None, timezone: str | None =
 
 
 def warn_if_stopping(store, session, at=None):
-    at = at or storage.now()
+    at = at or primitives.now()
     deadline = min(session.stop_at, session.claim_by or session.stop_at)
     if deadline <= at + timedelta(minutes=5) and store.record_warning(
         session.id, deadline
@@ -209,7 +209,7 @@ def warn_if_stopping(store, session, at=None):
 
 
 def reserve_attempt(store, task, at=None):
-    at = at or storage.now()
+    at = at or primitives.now()
     choices = task.policy.priority
     task.current_gpu = choices[task.attempts % len(choices)].gpu
     task.attempts += 1

@@ -13,7 +13,7 @@ from google.oauth2.credentials import Credentials
 
 import google_access as ga
 from main import create_app
-from storage import now
+from primitives import now
 from test_runtime import TASK, TOKEN, client, send, tick
 
 
@@ -223,7 +223,7 @@ def test_real_libraries_with_fake_transport(tmp_path, monkeypatch, caplog):
     import logging
     from urllib.parse import parse_qs
 
-    from storage import Problem
+    from primitives import Problem
 
     caplog.set_level(logging.DEBUG)
     seen = []
@@ -363,8 +363,9 @@ def test_operator_samples(tmp_path, monkeypatch):
 def test_telegram_logs_command_bounds_deserialization(tmp_path, monkeypatch):
     from datetime import UTC, datetime
 
+    from database import Database
     from models import Log
-    from storage import Database, Store
+    from storage import Store
     from telegram_commands import mock_command
 
     db = Database(tmp_path / "tg_logs.sqlite")

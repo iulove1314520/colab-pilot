@@ -6,6 +6,7 @@ import pytest
 import analytics
 from analytics import Totals, aggregate, resolve_timezone
 from api_common import Period
+from database import Database
 from models import (
     AttemptRecord,
     Candidate,
@@ -15,7 +16,7 @@ from models import (
     Session,
     Task,
 )
-from storage import Database, Store
+from storage import Store
 
 
 def _make_task(

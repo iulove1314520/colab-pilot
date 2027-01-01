@@ -10,7 +10,8 @@ from webauthn.helpers import bytes_to_base64url
 import web_auth
 from auth_schemas import PasskeyLoginVerify, PasskeyRegisterVerify
 from auth_store import AuthStore, PasskeyRecord, WebSession
-from storage import Database, Problem, now
+from database import Database
+from primitives import Problem, now
 
 SECRET = "a" * 32
 

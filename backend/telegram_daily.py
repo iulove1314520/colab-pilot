@@ -7,10 +7,10 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 import auto_schedule
 import deployments
-import storage
+import primitives
 from analytics import resolve_timezone
 from models import AutoScheduleInput, Template
-from storage import Problem
+from primitives import Problem
 from telegram_views import (
     A100_VRAM_TIERS,
     DEFAULT_TIMEZONE,
@@ -252,7 +252,7 @@ def _parse_daily_input(store, current, action, arg, target, tz_name, template_id
 
 
 def handle_daily(store, action, arg, target, *, allow_enable=True, at=None):
-    current_time = at if at is not None else storage.now()
+    current_time = at if at is not None else primitives.now()
     current = auto_schedule.load(store)
     if action == "daily" and not arg:
         return format_daily_card(
@@ -279,7 +279,7 @@ def handle_daily(store, action, arg, target, *, allow_enable=True, at=None):
 
 
 def handle_readonly_daily(db, action, arg, target, *, at=None):
-    current_time = at if at is not None else storage.now()
+    current_time = at if at is not None else primitives.now()
     if action == "daily" and not arg:
         with db.transaction() as store:
             return format_daily_card(

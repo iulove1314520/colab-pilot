@@ -17,6 +17,7 @@ from models import (
     Task,
     Template,
 )
+from primitives import Problem, now
 from runtime_common import (
     add_seconds,
     adjust_task_wait,
@@ -30,7 +31,6 @@ from runtime_common import (
     warn_if_stopping,
 )
 from scheduler import attempt
-from storage import Problem, now
 
 VRAM = {"T4": 15000, "L4": 23000, "G4": 95000, "H100": 81000, "A100": 81000}
 HOURLY = 10
@@ -190,7 +190,7 @@ def _trigger_auto_schedule(store, at):
     if not window:
         return
     try:
-        with store.conn.begin_nested():
+        with store.savepoint():
             policy = sched.policy.model_copy(deep=True) if sched.policy else None
             created = schedule(
                 store,

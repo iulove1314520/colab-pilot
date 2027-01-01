@@ -10,7 +10,7 @@ from sqlalchemy import event as sa_event
 
 import main
 import stream
-from storage import Database
+from database import Database
 
 
 class _EmptyStore:

@@ -16,7 +16,7 @@ from auth_schemas import (
     TokenLogin,
 )
 from models import Ack
-from storage import Problem
+from primitives import Problem
 from web_auth import SessionCookie, WebAuth
 
 DEFAULT_TRUSTED_PROXIES = ("127.0.0.1", "::1")

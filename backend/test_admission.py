@@ -9,9 +9,9 @@ import requests
 from billing import affordable_seconds
 from colab_attempt import retry_seconds, simulation
 from models import Gpu, Policy
+from primitives import now
 from runtime import VRAM, complete, reserve, tick
 from scheduler import Allocation, Result, TaskState, attempt
-from storage import now
 from test_contract import check
 from test_integrations import authorize, fake_google, live_client
 from test_runtime import TASK, client, send
