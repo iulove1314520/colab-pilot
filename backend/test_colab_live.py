@@ -11,6 +11,8 @@ from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
 from google.oauth2.credentials import Credentials
 
+import colab_exec_probes
+import colab_exec_watchdog
 import colab_runtime as cr
 import google_access as ga
 from main import create_app
@@ -411,7 +413,7 @@ def test_default_a100_measured_after_restart(tmp_path, monkeypatch):
 def test_default_a100_40g_retries_only_after_release(tmp_path, monkeypatch):
     state = fake_live_google(monkeypatch)
     monkeypatch.setattr(
-        cr.colab_exec,
+        colab_exec_probes,
         "probe_vram",
         lambda *a: 40536,
     )
@@ -550,8 +552,8 @@ def test_long_cooldown_records_overdue_cleanup(tmp_path, monkeypatch):
         leases.append(expires)
         return True, "armed"
 
-    monkeypatch.setattr(cr.colab_exec, "arm_watchdog", arm)
-    monkeypatch.setattr(cr.colab_exec, "probe_vram", lambda *args: None)
+    monkeypatch.setattr(colab_exec_watchdog, "arm_watchdog", arm)
+    monkeypatch.setattr(colab_exec_probes, "probe_vram", lambda *args: None)
     with live_alloc_client(tmp_path, monkeypatch) as c:
         runtime = reserve_default_a100(c, monkeypatch)
         asyncio.run(runtime.tick())
@@ -675,7 +677,7 @@ def test_extend_sends_explicit_cap_and_reports_failure(tmp_path, monkeypatch):
         calls.append((owner, expires, extend))
         return len(calls) == 1, ""
 
-    monkeypatch.setattr(cr.colab_exec, "renew_watchdog", renew)
+    monkeypatch.setattr(colab_exec_watchdog, "renew_watchdog", renew)
     with live_alloc_client(tmp_path, monkeypatch) as c:
         runtime = c.app.state.bot.access.runtime
         send(c, TASK, {"account_id": authorize(c)})
@@ -804,7 +806,7 @@ def test_retry_failed_extension_after_restart(tmp_path, monkeypatch):
         calls.append((expires, extend))
         return len(calls) > 1, ""
 
-    monkeypatch.setattr(cr.colab_exec, "renew_watchdog", renew)
+    monkeypatch.setattr(colab_exec_watchdog, "renew_watchdog", renew)
     with live_alloc_client(tmp_path, monkeypatch) as c:
         runtime = c.app.state.bot.access.runtime
         send(c, TASK, {"account_id": authorize(c)})
@@ -862,13 +864,13 @@ def test_telegram_gpu_floor_and_g4_alias():
             "NVIDIA RTX PRO 6000 Blackwell Server Edition, 97200 MiB",
         )
     )
-    assert cr.colab_exec.probe_vram(executor, "G4") == 97200
-    assert cr.colab_exec.probe_vram(executor, "A100") is None
+    assert colab_exec_probes.probe_vram(executor, "G4") == 97200
+    assert colab_exec_probes.probe_vram(executor, "A100") is None
 
 
 def test_cancel_pending_hardware_after_restart(tmp_path, monkeypatch):
     state = fake_live_google(monkeypatch)
-    monkeypatch.setattr(cr.colab_exec, "probe_vram", lambda *args: None)
+    monkeypatch.setattr(colab_exec_probes, "probe_vram", lambda *args: None)
     with live_alloc_client(tmp_path, monkeypatch) as c:
         runtime = reserve_default_a100(c, monkeypatch)
         asyncio.run(runtime.tick())

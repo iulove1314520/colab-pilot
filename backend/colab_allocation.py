@@ -10,16 +10,14 @@ import colab_transport as ct
 import deployments
 import primitives
 import runtime_common as rc
+from colab_allocation_completion import _finish
+from colab_allocation_completion import complete_attempt as _complete_attempt
 from colab_attempt import SingleAttempt, retry_seconds
 from colab_auto_schedule import ColabAutoScheduler
 from colab_hardware import ColabHardwareVerifier
-from models import ErrorCode, Session, Task, Template
+from models import Session, Task, Template
 from primitives import Problem
-from scheduler import Result, attempt
-
-
-def _finish(store, task, status, error=None):
-    rc.finish_task(store, task, status, error, clear_cancel_intent=True)
+from scheduler import attempt
 
 
 class ColabAllocator:
@@ -281,113 +279,15 @@ class ColabAllocator:
             reconcile_error=provider.reconcile_error,
         )
 
-    def _complete_succeeded(self, store, current, result, balance, pending, at):
-        config = store.settings()
-        at = pending.allocated_at if pending else at
-        sid = rc.session_id_for(current.account_id, result.allocation.endpoint)
-        current.session_id = sid
-        _finish(store, current, "succeeded")
-        store.save(
-            ct.OwnedEndpoint(
-                id=sid,
-                account_id=current.account_id,
-                endpoint=result.allocation.endpoint,
-                task_id=current.id,
-                start_balance_cu=balance,
-            )
-        )
-        session = Session(
-            id=sid,
-            task_id=current.id,
-            account_id=current.account_id,
-            ownership="pilot",
-            status="unclaimed",
-            gpu=result.allocation.gpu,
-            region=None,
-            metrics=rc.empty_metrics(),
-            rate=rc.unavailable_rate(),
-            estimated_cu=0.0,
-            started_at=at,
-            uptime_seconds=0,
-            claim_by=rc.add_seconds(at, config.claim_minutes * 60),
-            stop_at=rc.add_seconds(at, config.run_minutes * 60),
-            ended_at=None,
-            watchdog="armed" if pending and pending.protected else "unavailable",
-            access="unavailable",
-        )
-        store.transition(session, "session.updated", True)
-        if current.template_id:
-            try:
-                with store.savepoint():
-                    self._deployments.create_deployment(
-                        store, sid, current.template_id, automatic=True
-                    )
-            except Exception:  # noqa: BLE001 - preserve ownership on deployment failure
-                store.emit("deployment.failed", sid)
-                if config.release_on_deploy_failure:
-                    session.status = "releasing"
-                    store.transition(session, "session.stopping", True)
-
-    def _apply_attempt_result(
-        self, store, current, result, balance, pending, reconcile_error, at
-    ):
-        if result.state == "cancelled":
-            _finish(store, current, "cancelled")
-        elif result.state == "reconciling":
-            if reconcile_error and reconcile_error != ErrorCode.NETWORK_ERROR:
-                store.save(
-                    ct.ReconcileHint(id=rc.attempt_id(current), error=reconcile_error)
-                )
-            current.next_attempt_at = rc.add_seconds(at, 30)
-            current.status = "reconciling"
-            current.error = result.error
-            store.transition(current, "task.updated", True)
-        elif (
-            at >= current.deadline and result.state != "succeeded"
-        ) or result.state == "timed_out":
-            _finish(store, current, "timed_out", "timeout")
-        elif result.state == "failed":
-            _finish(store, current, "failed", result.error)
-        elif result.state != "succeeded":
-            current.status = result.state
-            current.error = result.error
-            current.next_attempt_at = (
-                min(current.deadline, rc.add_seconds(at, result.delay))
-                if result.delay
-                else None
-            )
-            store.transition(current, "task.updated", True)
-        else:
-            self._complete_succeeded(store, current, result, balance, pending, at)
-
     def complete_attempt(
         self, reserved, result, balance, pending=None, reconcile_error=None
     ):
-        with self.db.transaction(True) as store:
-            current = store.active(Task)
-            if (
-                not current
-                or current.id != reserved.id
-                or current.status != "requesting"
-                or current.attempts != reserved.attempts
-            ):
-                return
-            at = primitives.now()
-            if result.error == "rate_limited" or result.retry_after is not None:
-                store.defer(current.account_id, result.retry_after or 60)
-            if store.get(ct.CancelIntent, current.id, False) and result.state not in (
-                "cancelled",
-                "reconciling",
-            ):
-                if pending and result.state == "succeeded":
-                    pending.release_reason = "cancelled"
-                    pending.retry_at = None
-                    store.save(pending)
-                    return
-                result = Result("cancelled", allocation=result.allocation)
-            if pending:
-                store.delete(ct.PendingHardware, pending.id)
-            self._apply_attempt_result(
-                store, current, result, balance, pending, reconcile_error, at
-            )
-            rc.record_result(store, current, result)
+        _complete_attempt(
+            self.db,
+            self._deployments,
+            reserved,
+            result,
+            balance,
+            pending=pending,
+            reconcile_error=reconcile_error,
+        )

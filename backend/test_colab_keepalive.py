@@ -2,7 +2,7 @@ import asyncio
 import json
 from datetime import timedelta
 
-import colab_exec
+import colab_exec_probes
 import colab_runtime as cr
 from primitives import now
 from test_colab_live import TASK, authorize, fake_live_google, live_alloc_client, send
@@ -24,7 +24,9 @@ def _sample_probe_json():
 
 
 def test_parse_metrics_output_validates_and_guards_bad_payloads():
-    parsed = colab_exec.parse_metrics_output("noise line\n" + _sample_probe_json())
+    parsed = colab_exec_probes.parse_metrics_output(
+        "noise line\n" + _sample_probe_json()
+    )
     assert parsed is not None
     assert parsed.source == "operator_ssh"
     assert parsed.gpu_name == "NVIDIA RTX PRO 6000 Blackwell Server Edition"
@@ -35,10 +37,10 @@ def test_parse_metrics_output_validates_and_guards_bad_payloads():
     assert parsed.memory_percent == 18.6
     assert parsed.disk_percent == 11.4
 
-    assert colab_exec.parse_metrics_output("") is None
-    assert colab_exec.parse_metrics_output("not-json") is None
-    assert colab_exec.parse_metrics_output("[]") is None
-    assert colab_exec.parse_metrics_output("[" * 5000 + "]" * 5000) is None
+    assert colab_exec_probes.parse_metrics_output("") is None
+    assert colab_exec_probes.parse_metrics_output("not-json") is None
+    assert colab_exec_probes.parse_metrics_output("[]") is None
+    assert colab_exec_probes.parse_metrics_output("[" * 5000 + "]" * 5000) is None
     # vram_used_mib > vram_total_mib must be rejected
     bad_vram = json.dumps(
         {
@@ -52,7 +54,7 @@ def test_parse_metrics_output_validates_and_guards_bad_payloads():
             "sampled_at": now().isoformat(),
         }
     )
-    assert colab_exec.parse_metrics_output(bad_vram) is None
+    assert colab_exec_probes.parse_metrics_output(bad_vram) is None
 
 
 async def _tick_and_drain(runtime):
@@ -232,7 +234,7 @@ def test_parse_metrics_handles_overflow_timestamp_and_invalid_output_backs_off(
             "sampled_at": "9999-12-31T23:59:59-12:00",
         }
     )
-    assert colab_exec.parse_metrics_output(extreme_ts) is None
+    assert colab_exec_probes.parse_metrics_output(extreme_ts) is None
 
     fake_live_google(monkeypatch)
 

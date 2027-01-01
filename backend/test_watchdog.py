@@ -8,7 +8,7 @@ from contextlib import redirect_stdout
 
 import pytest
 
-import colab_exec
+import colab_exec_watchdog
 from watchdog import monitor
 
 
@@ -106,17 +106,19 @@ def _exec_remote(code: str) -> str:
 
 
 def test_lease_payload_serialization():
-    base = json.loads(colab_exec._lease_payload("sess-1", 1234))
+    base = json.loads(colab_exec_watchdog._lease_payload("sess-1", 1234))
     assert base == {"owner": "sess-1", "expires": 1234.0}
     assert isinstance(base["expires"], float)
 
-    extended = json.loads(colab_exec._lease_payload("sess-1", 1234.5, extend=True))
+    extended = json.loads(
+        colab_exec_watchdog._lease_payload("sess-1", 1234.5, extend=True)
+    )
     assert extended == {"owner": "sess-1", "expires": 1234.5, "extend_to": 1234.5}
 
 
 def test_renew_watchdog_generated_script_and_runtime_behavior(tmp_path, monkeypatch):
     lease_path = tmp_path / "pilot-lease.json"
-    monkeypatch.setattr(colab_exec, "WATCHDOG_LEASE", str(lease_path))
+    monkeypatch.setattr(colab_exec_watchdog, "WATCHDOG_LEASE", str(lease_path))
 
     future = time.time() + 120.0
     lease_path.write_text(
@@ -125,7 +127,7 @@ def test_renew_watchdog_generated_script_and_runtime_behavior(tmp_path, monkeypa
 
     stub = _StubExecutor(ok=True, output="WATCHDOG_RENEWED")
     new_expires = future + 60.0
-    ok, out = colab_exec.renew_watchdog(stub, "sess-1", new_expires)
+    ok, out = colab_exec_watchdog.renew_watchdog(stub, "sess-1", new_expires)
     assert ok is True
     assert out == "WATCHDOG_RENEWED"
     assert len(stub.calls) == 1
@@ -146,7 +148,9 @@ def test_renew_watchdog_generated_script_and_runtime_behavior(tmp_path, monkeypa
     # Explicit extension includes extend_to.
     ext_stub = _StubExecutor(ok=True, output="WATCHDOG_RENEWED")
     ext_expires = new_expires + 120.0
-    ok, _ = colab_exec.renew_watchdog(ext_stub, "sess-1", ext_expires, extend=True)
+    ok, _ = colab_exec_watchdog.renew_watchdog(
+        ext_stub, "sess-1", ext_expires, extend=True
+    )
     assert ok is True
     _exec_remote(ext_stub.calls[0][0])
     assert json.loads(lease_path.read_text(encoding="utf8")) == {
@@ -157,7 +161,9 @@ def test_renew_watchdog_generated_script_and_runtime_behavior(tmp_path, monkeypa
 
     # Wrong owner raises exact RuntimeError and preserves existing lease.
     wrong_owner_stub = _StubExecutor(ok=True, output="WATCHDOG_RENEWED")
-    colab_exec.renew_watchdog(wrong_owner_stub, "sess-other", ext_expires + 60.0)
+    colab_exec_watchdog.renew_watchdog(
+        wrong_owner_stub, "sess-other", ext_expires + 60.0
+    )
     with pytest.raises(RuntimeError, match="^Lease expired or owner changed$"):
         _exec_remote(wrong_owner_stub.calls[0][0])
     assert json.loads(lease_path.read_text(encoding="utf8"))["owner"] == "sess-1"
@@ -168,7 +174,7 @@ def test_renew_watchdog_generated_script_and_runtime_behavior(tmp_path, monkeypa
         json.dumps({"owner": "sess-1", "expires": expired_time}), encoding="utf8"
     )
     expired_stub = _StubExecutor(ok=True, output="WATCHDOG_RENEWED")
-    colab_exec.renew_watchdog(expired_stub, "sess-1", time.time() + 60.0)
+    colab_exec_watchdog.renew_watchdog(expired_stub, "sess-1", time.time() + 60.0)
     with pytest.raises(RuntimeError, match="^Lease expired or owner changed$"):
         _exec_remote(expired_stub.calls[0][0])
     assert json.loads(lease_path.read_text(encoding="utf8"))["expires"] == expired_time
@@ -177,14 +183,16 @@ def test_renew_watchdog_generated_script_and_runtime_behavior(tmp_path, monkeypa
 def test_arm_watchdog_generated_script_and_lock_behavior(tmp_path, monkeypatch):
     script_path = tmp_path / "pilot-watchdog.py"
     lease_path = tmp_path / "pilot-lease.json"
-    monkeypatch.setattr(colab_exec, "WATCHDOG_SCRIPT", str(script_path))
-    monkeypatch.setattr(colab_exec, "WATCHDOG_LEASE", str(lease_path))
-    monkeypatch.setattr(colab_exec, "WATCHDOG_SRC", "import time\ntime.sleep(5)\n")
+    monkeypatch.setattr(colab_exec_watchdog, "WATCHDOG_SCRIPT", str(script_path))
+    monkeypatch.setattr(colab_exec_watchdog, "WATCHDOG_LEASE", str(lease_path))
+    monkeypatch.setattr(
+        colab_exec_watchdog, "WATCHDOG_SRC", "import time\ntime.sleep(5)\n"
+    )
 
     future = time.time() + 120.0
     hard_stop = future + 60.0
     stub = _StubExecutor(ok=True, output="WATCHDOG_ARMED")
-    ok, out = colab_exec.arm_watchdog(stub, "sess-1", future, hard_stop)
+    ok, out = colab_exec_watchdog.arm_watchdog(stub, "sess-1", future, hard_stop)
     assert ok is True
     assert out == "WATCHDOG_ARMED"
     code, timeout = stub.calls[0]
@@ -232,7 +240,7 @@ def test_arm_watchdog_generated_script_and_lock_behavior(tmp_path, monkeypatch):
         fcntl.flock(held_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         try:
             ext_stub = _StubExecutor(ok=True, output="WATCHDOG_ARMED")
-            colab_exec.arm_watchdog(ext_stub, "sess-1", hard_stop, hard_stop)
+            colab_exec_watchdog.arm_watchdog(ext_stub, "sess-1", hard_stop, hard_stop)
             stdout = _exec_remote(ext_stub.calls[0][0])
             assert "WATCHDOG_ARMED" in stdout
             assert len(started_cmds) == 1  # no duplicate spawn while lock held
@@ -245,7 +253,9 @@ def test_arm_watchdog_generated_script_and_lock_behavior(tmp_path, monkeypatch):
 
             # Wrong owner under held lock raises exact RuntimeError.
             other_stub = _StubExecutor(ok=True, output="WATCHDOG_ARMED")
-            colab_exec.arm_watchdog(other_stub, "sess-other", hard_stop, hard_stop)
+            colab_exec_watchdog.arm_watchdog(
+                other_stub, "sess-other", hard_stop, hard_stop
+            )
             with pytest.raises(RuntimeError, match="^Lease expired or owner changed$"):
                 _exec_remote(other_stub.calls[0][0])
         finally:
