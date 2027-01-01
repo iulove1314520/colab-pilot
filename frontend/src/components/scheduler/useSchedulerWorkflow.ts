@@ -8,21 +8,26 @@ import {
   useCreateTask,
   useGpus,
   usePauseTask,
-  usePluginSchemas,
   usePreflightScheduler,
   useResumeTask,
   useTasks,
-  useTemplates,
 } from '@/hooks'
 import { formatApiError, formatErrorCode } from '@/lib/domainLabels'
 import { formatDateTime } from '@/lib/utils'
 import { useDraftStore } from '@/stores/draftStore'
-import type { Bucket, Gpu, Hardware, Page, Preflight, Task, TaskState } from '@/types/api'
-import {
-  buildSchemaByKind,
-  partitionTemplatesByDeployability,
-  resolveBoundTemplateIssue,
-} from './templateSelectionUtils'
+import type {
+  Bucket,
+  Gpu,
+  Hardware,
+  Page,
+  Policy,
+  Preflight,
+  ScheduleRequest,
+  Task,
+  TaskState,
+} from '@/types/api'
+import type { BoundTemplateIssue } from './templateSelectionUtils'
+import { useBoundTemplateCatalog } from './useBoundTemplateCatalog'
 
 const IN_FLIGHT_TASK_STATUSES: ReadonlySet<TaskState> = new Set([
   'queued',
@@ -34,6 +39,46 @@ const IN_FLIGHT_TASK_STATUSES: ReadonlySet<TaskState> = new Set([
 
 function hasInFlightTask(page: Page<Task> | undefined): boolean {
   return Boolean(page?.items.some((t) => IN_FLIGHT_TASK_STATUSES.has(t.status)))
+}
+
+interface GuardedScheduleMutationParams {
+  mutation: {
+    isPending: boolean
+    mutate: (payload: ScheduleRequest) => void
+  }
+  activeAccountId: string
+  missingAccountMessage: string
+  templateIssue: BoundTemplateIssue | null
+  policy: Policy
+  templateId: string | null
+}
+
+function createGuardedScheduleMutation({
+  mutation,
+  activeAccountId,
+  missingAccountMessage,
+  templateIssue,
+  policy,
+  templateId,
+}: GuardedScheduleMutationParams) {
+  return {
+    isPending: mutation.isPending,
+    mutate: () => {
+      if (!activeAccountId) {
+        toast.error(missingAccountMessage)
+        return
+      }
+      if (templateIssue) {
+        toast.warning('当前绑定的自动部署模板已失效或为草稿，请先重置或重新选择可用模板')
+        return
+      }
+      mutation.mutate({
+        account_id: activeAccountId,
+        policy,
+        template_id: templateId,
+      })
+    },
+  }
 }
 
 export function useSchedulerWorkflow(activeTab: 'immediate' | 'daily' = 'immediate') {
@@ -75,31 +120,9 @@ export function useSchedulerWorkflow(activeTab: 'immediate' | 'daily' = 'immedia
     },
   )
 
-  const templatesQuery = useTemplates()
-  const schemasQuery = usePluginSchemas()
-
   const hardwareList = React.useMemo(() => gpusPage?.items ?? [], [gpusPage])
-  const templates = React.useMemo(() => templatesQuery.data?.items ?? [], [templatesQuery.data])
-  const schemaByKind = React.useMemo(
-    () => buildSchemaByKind(schemasQuery.data?.items ?? []),
-    [schemasQuery.data],
-  )
-  const { deployableTemplates, draftTemplates } = React.useMemo(
-    () => partitionTemplatesByDeployability(templates, schemaByKind),
-    [templates, schemaByKind],
-  )
-  const draftTemplateCount = draftTemplates.length
-  const templateCatalogReady = templatesQuery.isSuccess && schemasQuery.isSuccess
-  const templateIssue = React.useMemo(
-    () =>
-      resolveBoundTemplateIssue({
-        templateId: draft.templateId,
-        templates,
-        schemaByKind,
-        ready: templateCatalogReady,
-      }),
-    [draft.templateId, templates, schemaByKind, templateCatalogReady],
-  )
+  const { templates, deployableTemplates, draftTemplateCount, templateIssue } =
+    useBoundTemplateCatalog(draft.templateId)
 
   const statsByGpu = React.useMemo(
     () => new Map<string, Bucket>((gpuAnalytics?.items ?? []).map((b) => [b.key, b])),
@@ -132,24 +155,14 @@ export function useSchedulerWorkflow(activeTab: 'immediate' | 'daily' = 'immedia
     onError: (err) => toast.error(formatApiError(err, '预检请求失败')),
   })
 
-  const preflightMutation = {
-    isPending: preflightBase.isPending,
-    mutate: () => {
-      if (!activeAccountId) {
-        toast.error('请先选择或授权 Google 账号')
-        return
-      }
-      if (templateIssue) {
-        toast.warning('当前绑定的自动部署模板已失效或为草稿，请先重置或重新选择可用模板')
-        return
-      }
-      preflightBase.mutate({
-        account_id: activeAccountId,
-        policy: draft.policy,
-        template_id: draft.templateId,
-      })
-    },
-  }
+  const preflightMutation = createGuardedScheduleMutation({
+    mutation: preflightBase,
+    activeAccountId,
+    missingAccountMessage: '请先选择或授权 Google 账号',
+    templateIssue,
+    policy: draft.policy,
+    templateId: draft.templateId,
+  })
 
   const startBase = useCreateTask({
     onSuccess: () => {
@@ -159,24 +172,14 @@ export function useSchedulerWorkflow(activeTab: 'immediate' | 'daily' = 'immedia
     onError: (err) => toast.error(formatApiError(err, '启动调度失败')),
   })
 
-  const startMutation = {
-    isPending: startBase.isPending,
-    mutate: () => {
-      if (!activeAccountId) {
-        toast.error('请先在账号管理页面完成 Google OAuth 授权')
-        return
-      }
-      if (templateIssue) {
-        toast.warning('当前绑定的自动部署模板已失效或为草稿，请先重置或重新选择可用模板')
-        return
-      }
-      startBase.mutate({
-        account_id: activeAccountId,
-        policy: draft.policy,
-        template_id: draft.templateId,
-      })
-    },
-  }
+  const startMutation = createGuardedScheduleMutation({
+    mutation: startBase,
+    activeAccountId,
+    missingAccountMessage: '请先在账号管理页面完成 Google OAuth 授权',
+    templateIssue,
+    policy: draft.policy,
+    templateId: draft.templateId,
+  })
 
   const pauseMutation = usePauseTask({
     onSuccess: () => {

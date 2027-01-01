@@ -1,8 +1,8 @@
-import * as React from 'react'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { X } from 'lucide-react'
 import { TaskDiagnosticsBody } from '@/components/scheduler/TaskDiagnosticsBody'
 import { Badge } from '@/components/ui/Badge'
+import { useDialogFocusRestore } from '@/hooks/useDialogFocusRestore'
 import { TASK_STATE_BADGE } from '@/lib/domainLabels'
 import type { Task } from '@/types/api'
 
@@ -17,7 +17,7 @@ export function FinishedTaskDiagnosticsDrawer({
   open,
   onOpenChange,
 }: FinishedTaskDiagnosticsDrawerProps) {
-  const previousFocusRef = React.useRef<HTMLElement | null>(null)
+  const { onOpenAutoFocus, onCloseAutoFocus } = useDialogFocusRestore()
   const statusMeta = TASK_STATE_BADGE[task.status]
   const gpuSequence = task.policy.priority.map((c) => c.gpu).join(' → ')
 
@@ -26,19 +26,8 @@ export function FinishedTaskDiagnosticsDrawer({
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/65" />
         <DialogPrimitive.Content
-          onOpenAutoFocus={() => {
-            if (document.activeElement instanceof HTMLElement) {
-              previousFocusRef.current = document.activeElement
-            }
-          }}
-          onCloseAutoFocus={(event) => {
-            const target = previousFocusRef.current
-            previousFocusRef.current = null
-            if (target?.isConnected) {
-              event.preventDefault()
-              target.focus()
-            }
-          }}
+          onOpenAutoFocus={onOpenAutoFocus}
+          onCloseAutoFocus={onCloseAutoFocus}
           className="fixed inset-y-0 right-0 z-50 flex w-full max-w-2xl flex-col border-l border-border-default bg-bg-surface shadow-xl focus:outline-none"
         >
           <div className="flex items-start justify-between gap-3 border-b border-border-subtle px-5 py-4">

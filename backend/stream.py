@@ -88,24 +88,23 @@ async def _send_events(ws: WebSocket, events: list[Event], cursor: int) -> int:
 
 
 HEARTBEAT_INTERVAL_SECONDS = 25.0
-POLL_INTERVAL_SECONDS = 0.5
 
 
 async def _wait_for_activity(
     incoming: asyncio.Task,
     revoked: asyncio.Task | None,
-    timeout: float = POLL_INTERVAL_SECONDS,
-    notified: asyncio.Task | None = None,
+    timeout: float,
+    notified: asyncio.Task,
 ) -> bool:
     waiters = [incoming]
     if revoked is not None and not revoked.done():
         waiters.append(revoked)
-    if notified is not None and not notified.done():
+    if not notified.done():
         waiters.append(notified)
     await asyncio.wait(
         waiters, timeout=max(0.0, timeout), return_when=asyncio.FIRST_COMPLETED
     )
-    return notified is not None and notified.done()
+    return notified.done()
 
 
 async def _cancel_tasks(*tasks: asyncio.Task | None) -> None:
@@ -155,21 +154,12 @@ async def _wait_for_event_or_heartbeat(
     ws: WebSocket,
     incoming: asyncio.Task,
     revoked: asyncio.Task | None,
-    notify_event: asyncio.Event | None,
+    notify_event: asyncio.Event,
     last_activity: float,
     auth_svc,
     raw_cookie: str | None,
 ) -> tuple[bool, float]:
     loop = asyncio.get_running_loop()
-    if notify_event is None:
-        remaining = HEARTBEAT_INTERVAL_SECONDS - (loop.time() - last_activity)
-        await _wait_for_activity(
-            incoming, revoked, timeout=min(POLL_INTERVAL_SECONDS, remaining)
-        )
-        if not incoming.done() and (revoked is None or not revoked.done()):
-            last_activity = await _maybe_send_heartbeat(ws, last_activity)
-        return True, last_activity
-
     notified = asyncio.create_task(notify_event.wait())
     try:
         while not incoming.done():
@@ -206,14 +196,11 @@ async def _pump_events(
     incoming = asyncio.create_task(ws.receive())
     revoked = asyncio.create_task(revoke_event.wait()) if revoke_event else None
     loop = asyncio.get_running_loop()
-    notify_event, unsubscribe = (
-        db.subscribe_events(loop) if hasattr(db, "subscribe_events") else (None, None)
-    )
+    notify_event, unsubscribe = db.subscribe_events(loop)
     last_activity = loop.time()
     try:
         while not incoming.done():
-            if notify_event is not None:
-                notify_event.clear()
+            notify_event.clear()
             ok, cursor, sent_count = await _poll_and_send(
                 ws, db, cursor, auth_svc=auth_svc, raw_cookie=raw_cookie
             )
@@ -238,8 +225,7 @@ async def _pump_events(
     except (WebSocketDisconnect, RuntimeError, OSError):
         return
     finally:
-        if unsubscribe is not None:
-            unsubscribe()
+        unsubscribe()
         await _cancel_tasks(incoming, revoked)
 
 

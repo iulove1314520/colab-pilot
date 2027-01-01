@@ -1,11 +1,6 @@
 import * as React from 'react'
 import { toast } from 'sonner'
-import {
-  useAutoSchedule,
-  usePluginSchemas,
-  useTemplates,
-  useUpdateAutoSchedule,
-} from '@/hooks'
+import { useAutoSchedule, useUpdateAutoSchedule } from '@/hooks'
 import { getErrorMessage } from '@/lib/utils'
 import type { AutoScheduleInput, Policy } from '@/types/api'
 import {
@@ -18,11 +13,7 @@ import {
   type DailyScheduleFormState,
   type DailySchedulePrefill,
 } from './dailyScheduleUtils'
-import {
-  buildSchemaByKind,
-  partitionTemplatesByDeployability,
-  resolveBoundTemplateIssue,
-} from './templateSelectionUtils'
+import { useBoundTemplateCatalog } from './useBoundTemplateCatalog'
 
 const FALLBACK_FORM: DailyScheduleFormState = {
   enabled: false,
@@ -51,8 +42,6 @@ export function useDailyScheduleForm(
   initialPrefill: DailySchedulePrefill | null,
 ) {
   const scheduleQuery = useAutoSchedule()
-  const templatesQuery = useTemplates()
-  const schemasQuery = usePluginSchemas()
   const [draftOverride, setDraftOverride] = React.useState<DailyScheduleFormState | null>(null)
   const [dismissedPrefill, setDismissedPrefill] = React.useState<DailySchedulePrefill | null>(null)
   const [bannerDismissedFor, setBannerDismissedFor] = React.useState<DailySchedulePrefill | null>(
@@ -84,26 +73,8 @@ export function useDailyScheduleForm(
   const form = draftOverride ?? prefilledForm
   const isDirty = draftOverride !== null || prefillForForm !== null
 
-  const templates = React.useMemo(() => templatesQuery.data?.items ?? [], [templatesQuery.data])
-  const schemaByKind = React.useMemo(
-    () => buildSchemaByKind(schemasQuery.data?.items ?? []),
-    [schemasQuery.data],
-  )
-  const { deployableTemplates, draftTemplates } = React.useMemo(
-    () => partitionTemplatesByDeployability(templates, schemaByKind),
-    [templates, schemaByKind],
-  )
-  const draftTemplateCount = draftTemplates.length
-  const templateCatalogReady = templatesQuery.isSuccess && schemasQuery.isSuccess
-  const templateIssue = React.useMemo(
-    () =>
-      resolveBoundTemplateIssue({
-        templateId: form.template_id,
-        templates,
-        schemaByKind,
-        ready: templateCatalogReady,
-      }),
-    [form.template_id, templates, schemaByKind, templateCatalogReady],
+  const { deployableTemplates, draftTemplateCount, templateIssue } = useBoundTemplateCatalog(
+    form.template_id,
   )
   const isTemplateBlockingSave = form.enabled && templateIssue !== null
 

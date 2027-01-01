@@ -22,9 +22,18 @@ class _EmptyStore:
 
 
 class _EmptyDB:
+    def __init__(self):
+        self.unsubscribed = False
+
     @contextmanager
     def transaction(self, write=False):
         yield _EmptyStore()
+
+    def subscribe_events(self, loop=None):
+        def unsubscribe():
+            self.unsubscribed = True
+
+        return asyncio.Event(), unsubscribe
 
 
 class _BrokenWriteWebSocket:
@@ -81,9 +90,11 @@ def test_stream_emits_periodic_heartbeat_while_idle(tmp_path, monkeypatch):
 def test_pump_events_closes_cleanly_on_heartbeat_write_error(monkeypatch, error):
     monkeypatch.setattr(stream, "HEARTBEAT_INTERVAL_SECONDS", 0.02)
     ws = _BrokenWriteWebSocket(error)
+    db = _EmptyDB()
 
-    asyncio.run(stream._pump_events(ws, _EmptyDB(), 0))
+    asyncio.run(stream._pump_events(ws, db, 0))
     assert ws.receive_cancelled is True
+    assert db.unsubscribed is True
 
 
 def test_idle_stream_executes_zero_sqlite_event_queries_between_heartbeats(
@@ -92,7 +103,6 @@ def test_idle_stream_executes_zero_sqlite_event_queries_between_heartbeats(
     token = "c" * 32
     origin = "https://testserver"
     monkeypatch.setattr(stream, "HEARTBEAT_INTERVAL_SECONDS", 0.05)
-    monkeypatch.setattr(stream, "POLL_INTERVAL_SECONDS", 0.01)
 
     db = Database(tmp_path / "idle_stream.sqlite")
     app = FastAPI()
@@ -132,7 +142,6 @@ def test_stream_wakes_immediately_on_committed_event_without_polling_delay(
     token = "d" * 32
     origin = "https://testserver"
     monkeypatch.setattr(stream, "HEARTBEAT_INTERVAL_SECONDS", 25.0)
-    monkeypatch.setattr(stream, "POLL_INTERVAL_SECONDS", 0.5)
 
     db = Database(tmp_path / "wakeup_stream.sqlite")
     app = FastAPI()

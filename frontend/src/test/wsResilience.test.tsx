@@ -230,6 +230,51 @@ describe('RealtimeClient heartbeats, watchdog, race guards, and 4403 handling', 
     expect(useUiStore.getState().wsCloseReason).toBe('auth_expired')
     expect(useAuthStore.getState().operatorToken).toBe('')
   })
+
+  it('tears down timers and sockets consistently across pauseForReauth, reconnectNow, and disconnect', () => {
+    vi.useFakeTimers()
+    useAuthStore.setState({
+      authStatus: 'authenticated',
+      authenticated: true,
+      operatorToken: 'test-token',
+    })
+    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } })
+
+    realtimeClient.connect(qc)
+    const ws1 = MockWebSocket.instances[0]
+    ws1.onopen?.()
+    ws1.onmessage?.({ data: JSON.stringify({ type: 'ready', latest: 1 }) })
+    useUiStore.getState().setWsNextRetryAt(Date.now() + 5_000)
+
+    // session_expired triggers pauseForReauth: closes socket, clears nextRetryAt, keeps wsState untouched
+    useAuthStore.setState({
+      authStatus: 'session_expired',
+      authenticated: false,
+      operatorToken: '',
+    })
+    expect(ws1.closed).toBe(true)
+    expect(useUiStore.getState().wsNextRetryAt).toBeNull()
+    expect(useUiStore.getState().wsState).toBe('connected')
+
+    // Re-authenticating triggers reconnectNow: sets wsState to reconnecting with nextRetryAt null and opens ws2
+    useAuthStore.setState({
+      authStatus: 'authenticated',
+      authenticated: true,
+      operatorToken: 'test-token',
+    })
+    expect(MockWebSocket.instances).toHaveLength(2)
+    expect(useUiStore.getState().wsState).toBe('reconnecting')
+    expect(useUiStore.getState().wsNextRetryAt).toBeNull()
+
+    const ws2 = MockWebSocket.instances[1]
+    useUiStore.getState().setWsNextRetryAt(Date.now() + 8_000)
+
+    // disconnect closes socket and clears nextRetryAt without changing wsState
+    realtimeClient.disconnect()
+    expect(ws2.closed).toBe(true)
+    expect(useUiStore.getState().wsNextRetryAt).toBeNull()
+    expect(useUiStore.getState().wsState).toBe('reconnecting')
+  })
 })
 
 describe('AppShell & TopHeader reconnect controls and 4403 UI guidance', () => {

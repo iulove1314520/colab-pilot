@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -7,6 +8,7 @@ import { api } from '@/api/endpoints'
 import { MobileBottomNav, MobileDrawer } from '@/components/layout/MobileNav'
 import { Sidebar } from '@/components/layout/Sidebar'
 import { ActiveTaskPanel } from '@/components/scheduler/ActiveTaskPanel'
+import { FinishedTaskDiagnosticsDrawer } from '@/components/scheduler/FinishedTaskDiagnosticsDrawer'
 import { Input, SelectField, Textarea } from '@/components/ui/Input'
 import { SessionsPage } from '@/pages/SessionsPage'
 import { useUiStore } from '@/stores/uiStore'
@@ -128,6 +130,41 @@ describe('Keyboard focus and accessibility controls', () => {
       warnSpy.mockRestore()
       errorSpy.mockRestore()
     }
+  })
+
+  it('opens FinishedTaskDiagnosticsDrawer as an accessible Radix dialog, dismisses on Escape, and restores focus to trigger', async () => {
+    const user = userEvent.setup()
+    const task = makeTask({ status: 'succeeded', finished_at: '2026-01-01T00:10:00Z' })
+
+    function Harness() {
+      const [open, setOpen] = useState(false)
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>
+            查看诊断详情
+          </button>
+          <FinishedTaskDiagnosticsDrawer task={task} open={open} onOpenChange={setOpen} />
+        </>
+      )
+    }
+
+    renderWithProviders(<Harness />)
+
+    const triggerBtn = screen.getByRole('button', { name: '查看诊断详情' })
+    triggerBtn.focus()
+    expect(triggerBtn).toHaveFocus()
+
+    await user.keyboard('{Enter}')
+
+    const dialog = await screen.findByRole('dialog', { name: '调度任务诊断详情' })
+    expect(dialog).toBeInTheDocument()
+
+    await user.keyboard('{Escape}')
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
+    expect(triggerBtn).toHaveFocus()
   })
 
   it('preserves global :focus-visible outline on Input, Textarea, and SelectField', () => {
