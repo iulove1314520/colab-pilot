@@ -41,6 +41,42 @@ def test_rollover(monkeypatch):
     assert wait_value("08:00", at)[1] == datetime(2027, 1, 1, tzinfo=UTC)
 
 
+@pytest.mark.parametrize(
+    "bad_tz",
+    ["invalid/zone", "/etc/passwd", "../Asia/Taipei", "   ", ""],
+)
+def test_invalid_pilot_timezone_fallback_parity(monkeypatch, bad_tz):
+    import runtime_common
+    import telegram_views
+
+    monkeypatch.setenv("PILOT_TIMEZONE", bad_tz)
+    at = datetime(2026, 12, 31, 15, 59, tzinfo=UTC)
+    expected = datetime(2027, 1, 1, tzinfo=UTC)
+
+    tz_rc = runtime_common.resolve_wait_timezone()
+    tz_tv, label_tv = telegram_views.configured_timezone()
+
+    assert tz_rc.key == runtime_common.DEFAULT_WAIT_TIMEZONE == "Asia/Taipei"
+    assert telegram_views.DEFAULT_TIMEZONE == runtime_common.DEFAULT_WAIT_TIMEZONE
+    assert telegram_views.configured_timezone_name() == tz_rc.key
+    assert tz_tv == tz_rc
+    assert label_tv == "台北时间"
+    assert runtime_common.parse_wait_value("08:00", at) == (None, expected)
+    assert telegram_views.wait_value("08:00", at) == (None, expected)
+    assert wait_value("08:00", at) == (None, expected)
+
+
+@pytest.mark.parametrize("bad_tz", ["Bad/Zone", "/etc/passwd", "../Asia/Taipei", "   "])
+def test_explicit_invalid_timezone_raises_problem(bad_tz):
+    import runtime_common
+    from storage import Problem
+
+    with pytest.raises(Problem) as exc_info:
+        runtime_common.resolve_wait_timezone(bad_tz)
+    assert exc_info.value.code == "invalid_request"
+    assert exc_info.value.status == 422
+
+
 def test_buttons_and_resume(tmp_path, config):
     with client(tmp_path) as c:
         bot = enable(c)

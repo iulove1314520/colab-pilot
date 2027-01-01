@@ -1,9 +1,7 @@
 """Pure Telegram presentation, message formatting, keyboard builders, and update parsing."""
 
 import html
-import os
 import re
-from datetime import timedelta
 
 from aiogram.types import (
     BotCommand,
@@ -13,8 +11,8 @@ from aiogram.types import (
     ReplyKeyboardMarkup,
 )
 
+import runtime_common
 import storage
-from analytics import resolve_timezone
 from models import Candidate, Gpu, Task
 
 COMMANDS = (
@@ -144,7 +142,7 @@ ERROR_LABELS = {
     "hardware_mismatch": "分配到的显卡不满足显存要求",
 }
 
-DEFAULT_TIMEZONE = "Asia/Taipei"
+DEFAULT_TIMEZONE = runtime_common.DEFAULT_WAIT_TIMEZONE
 WAIT_ACTIONS = {"wait", "wait1", "wait3", "wait_custom"}
 QUEUE_STATES = {"queued", "waiting", "paused"}
 
@@ -196,18 +194,12 @@ def zh_error(code):
 
 
 def configured_timezone_name() -> str:
-    name = (os.getenv("PILOT_TIMEZONE") or DEFAULT_TIMEZONE).strip() or DEFAULT_TIMEZONE
-    try:
-        resolve_timezone(name)
-    except ValueError:
-        return DEFAULT_TIMEZONE
-    return name
+    return runtime_common.resolve_wait_timezone().key
 
 
 def configured_timezone():
-    name = configured_timezone_name()
-    tz = resolve_timezone(name)
-    label = "台北时间" if name == "Asia/Taipei" else name
+    tz = runtime_common.resolve_wait_timezone()
+    label = "台北时间" if tz.key == "Asia/Taipei" else tz.key
     return tz, label
 
 
@@ -251,20 +243,7 @@ def deadline_text(task):
 
 
 def wait_value(value, at):
-    value = value.strip().lower()
-    if re.fullmatch(r"(?:[01]?[0-9]|2[0-3]):[0-5][0-9]", value):
-        hour, minute = map(int, value.split(":"))
-        tz, _ = configured_timezone()
-        local = at.astimezone(tz)
-        end = local.replace(hour=hour, minute=minute, second=0, microsecond=0)
-        if end <= local:
-            end += timedelta(days=1)
-        return None, end.astimezone(at.tzinfo)
-    match = re.fullmatch(r"([0-9]{1,8})(h|m)", value)
-    if not match or not int(match[1]):
-        raise ValueError()
-    seconds = int(match[1]) * (3600 if match[2] == "h" else 60)
-    return seconds, None
+    return runtime_common.parse_wait_value(value, at)
 
 
 def buttons(session, *, allow_deploy=True):
