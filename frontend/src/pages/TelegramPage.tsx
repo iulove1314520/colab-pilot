@@ -84,7 +84,7 @@ export function TelegramPage() {
               <Button
                 variant="secondary"
                 size="sm"
-                disabled={!data.configured || !data.enabled}
+                disabled={!data.configured}
                 loading={testMutation.isPending}
                 onClick={() => testMutation.mutate()}
               >

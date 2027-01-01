@@ -56,7 +56,7 @@ Read stages in returned order. StageName maps to acquire runtime, check hardware
 
 Read Telegram.events as a map keyed by Notification. All 12 notifications default to true, independently of the master enabled switch. PUT /api/v1/telegram accepts {"enabled":true,"events":{"task.started":false,"task.succeeded":true}}. Always send the current desired enabled value. Omitted keys are preserved. Unknown keys return 422. Preferences do not suppress WebSocket traffic or bot command replies.
 
-Only on explicit operator action, POST /api/v1/telegram/test without a body and with a fresh Idempotency-Key. It sends a fixed message to the configured private recipient, even in mock mode. Never call automatically on page load. The API accepts no destination, token or custom text. Success returns Ack after Telegram accepts the send. A repeat with the same key returns the prior success. HTTP 409 means disabled or unresolved delivery. HTTP 503 means unavailable or uncertain delivery. On 429 respect Retry-After. Never automatically retry with a new key.
+Only on explicit operator action, POST /api/v1/telegram/test without a body and with a fresh Idempotency-Key. It sends a fixed message to the configured private recipient whenever server credentials are configured, even while automatic notifications are paused or in mock mode. Never call automatically on page load. The API accepts no destination, token or custom text. Success returns Ack after Telegram accepts the send. A repeat with the same key returns the prior success. HTTP 409 means an unresolved idempotency receipt. HTTP 503 means unconfigured, unavailable or uncertain delivery. On 429 respect Retry-After. Never automatically retry with a new key.
 
 ## Local integration status
 
