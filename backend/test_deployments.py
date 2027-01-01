@@ -145,3 +145,217 @@ def test_inspector_never_runs_worker(tmp_path):
     manifest.write_text(manifest.read_text().replace("worker.py", "../worker.py"))
     with pytest.raises(ValueError):
         inspect_plugin(tmp_path)
+
+
+def test_redeploy_onto_replacement_session_and_guards(tmp_path):
+    with client(tmp_path) as c:
+        first = setup_run(c, "comfyui", {"precision": "bf16", "low_vram": True})
+        send(c, "/api/v1/sessions/" + first["session_id"] + "/claim")
+        for _ in range(6):
+            tick(c)
+        assert c.get(BASE + "/" + first["id"]).json()["status"] == "succeeded"
+
+        # Stop original session -> empty-body redeploy must fail with 409.
+        send(c, "/api/v1/sessions/" + first["session_id"] + "/stop")
+        send(c, BASE + "/" + first["id"] + "/redeploy", status=409)
+        send(
+            c,
+            BASE + "/" + first["id"] + "/redeploy",
+            {"session_id": first["session_id"]},
+            status=409,
+        )
+
+        # Allocate a replacement session (starts unclaimed) -> redeploy onto unclaimed fails with 409.
+        send(c, TASK, {"account_id": "mock"})
+        tick(c)
+        replacement = c.get("/api/v1/dashboard").json()["session"]
+        assert replacement["id"] != first["session_id"]
+        assert replacement["status"] == "unclaimed"
+        send(
+            c,
+            BASE + "/" + first["id"] + "/redeploy",
+            {"session_id": replacement["id"]},
+            status=409,
+        )
+
+        # Claim replacement session -> redeploy onto replacement succeeds and preserves historical record.
+        send(c, "/api/v1/sessions/" + replacement["id"] + "/claim")
+        replay = send(
+            c,
+            BASE + "/" + first["id"] + "/redeploy",
+            {"session_id": replacement["id"]},
+        )
+        check({"$ref": "#/components/schemas/Deployment"}, replay)
+        assert replay["id"] != first["id"]
+        assert replay["session_id"] == replacement["id"]
+        assert replay["configuration"] == first["configuration"]
+        assert (
+            c.get(BASE + "/" + first["id"]).json()["session_id"] == first["session_id"]
+        )
+
+
+def test_colab_redeploy_onto_replacement_session(tmp_path, monkeypatch):
+    from colab_transport import OwnedEndpoint
+    from models import Deployment, Metrics, Rate
+    from test_colab_live import fake_live_google, live_alloc_client
+
+    fake_live_google(monkeypatch)
+    with live_alloc_client(tmp_path, monkeypatch) as c:
+        at = now()
+        rate = Rate(source="estimated", cu_per_hour=1.96, observed_at=at)
+        metrics = Metrics(
+            source="unavailable",
+            sampled_at=None,
+            gpu_name=None,
+            vram_total_mib=None,
+            vram_used_mib=None,
+            gpu_percent=None,
+            cpu_percent=None,
+            memory_percent=None,
+            disk_percent=None,
+        )
+        tpl = send(
+            c,
+            TEMPLATES,
+            {
+                "name": "ComfyUI Live",
+                "kind": "comfyui",
+                "parameters": {"precision": "bf16", "low_vram": True},
+            },
+        )
+        with c.app.state.db.transaction(True) as store:
+            old_sess = Session(
+                id="m-s-old-released",
+                account_id="live-sub",
+                task_id=None,
+                ownership="pilot",
+                status="released",
+                gpu="T4",
+                region="us-central1",
+                metrics=metrics,
+                rate=rate,
+                estimated_cu=0.5,
+                started_at=at - timedelta(hours=1),
+                uptime_seconds=3600,
+                claim_by=None,
+                stop_at=at,
+                ended_at=at,
+                watchdog="unavailable",
+                access="unavailable",
+            )
+            new_sess = Session(
+                id="m-s-new-active",
+                account_id="live-sub",
+                task_id=None,
+                ownership="pilot",
+                status="active",
+                gpu="L4",
+                region="us-central1",
+                metrics=metrics,
+                rate=rate,
+                estimated_cu=0.1,
+                started_at=at,
+                uptime_seconds=30,
+                claim_by=None,
+                stop_at=at + timedelta(hours=2),
+                ended_at=None,
+                watchdog="armed",
+                access="private_tunnel",
+            )
+            unclaimed_sess = Session(
+                id="m-s-unclaimed",
+                account_id="live-sub",
+                task_id=None,
+                ownership="pilot",
+                status="unclaimed",
+                gpu="L4",
+                region="us-central1",
+                metrics=metrics,
+                rate=rate,
+                estimated_cu=0.0,
+                started_at=at,
+                uptime_seconds=5,
+                claim_by=at + timedelta(minutes=15),
+                stop_at=at + timedelta(hours=2),
+                ended_at=None,
+                watchdog="armed",
+                access="private_tunnel",
+            )
+            ext_sess = Session(
+                id="m-s-external",
+                account_id="live-sub",
+                task_id=None,
+                ownership="external",
+                status="active",
+                gpu="T4",
+                region="us-central1",
+                metrics=metrics,
+                rate=rate,
+                estimated_cu=None,
+                started_at=at,
+                uptime_seconds=60,
+                claim_by=None,
+                stop_at=None,
+                ended_at=None,
+                watchdog="unavailable",
+                access="unavailable",
+            )
+            for s in (old_sess, new_sess, unclaimed_sess, ext_sess):
+                store.save(s)
+            for sid in ("m-s-old-released", "m-s-new-active", "m-s-unclaimed"):
+                store.save(
+                    OwnedEndpoint(
+                        id=sid,
+                        account_id="live-sub",
+                        endpoint=sid,
+                        task_id="task-1",
+                    )
+                )
+            old_dep = Deployment(
+                id="dep-colab-old",
+                session_id="m-s-old-released",
+                template_id=tpl["id"],
+                configuration=TemplateInput(
+                    name="ComfyUI Live",
+                    kind="comfyui",
+                    parameters={"precision": "bf16", "low_vram": True},
+                ),
+                status="succeeded",
+                created_at=at - timedelta(minutes=30),
+                finished_at=at - timedelta(minutes=25),
+                error=None,
+            )
+            store.save(old_dep)
+
+        # Empty-body fallback targets released old session -> 409.
+        send(c, BASE + "/dep-colab-old/redeploy", status=409)
+        # External/unowned session -> 403 ownership_unknown.
+        err = send(
+            c,
+            BASE + "/dep-colab-old/redeploy",
+            {"session_id": "m-s-external"},
+            status=403,
+        )
+        assert err["code"] == "ownership_unknown"
+        # Unclaimed session -> 409 conflict.
+        send(
+            c,
+            BASE + "/dep-colab-old/redeploy",
+            {"session_id": "m-s-unclaimed"},
+            status=409,
+        )
+        # Active pilot-owned replacement session -> 200.
+        replay = send(
+            c,
+            BASE + "/dep-colab-old/redeploy",
+            {"session_id": "m-s-new-active"},
+        )
+        check({"$ref": "#/components/schemas/Deployment"}, replay)
+        assert replay["id"] != "dep-colab-old"
+        assert replay["session_id"] == "m-s-new-active"
+        assert replay["configuration"]["kind"] == "comfyui"
+        assert replay["configuration"]["parameters"] == {
+            "precision": "bf16",
+            "low_vram": True,
+        }
+        assert c.get(BASE + "/dep-colab-old").json()["session_id"] == "m-s-old-released"

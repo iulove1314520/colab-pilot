@@ -95,17 +95,20 @@ class ColabDeploymentRunner:
             lambda store: deployments.cancel(store, store.get(Deployment, id)),
         )
 
-    def redeploy(self, ctx, id):
+    def redeploy(self, ctx, id, data=None):
         if not self.access.allow_allocate:
             raise Problem("unsupported", 501)
 
         def repeat(store):
             item = store.get(Deployment, id)
+            target_session_id = (
+                data.session_id if data and data.session_id else item.session_id
+            )
             return self.create_deployment(
-                store, item.session_id, item.template_id, item.configuration
+                store, target_session_id, item.template_id, item.configuration
             )
 
-        return self.db.mutate(ctx, None, repeat)
+        return self.db.mutate(ctx, data, repeat)
 
     def _record_stage(self, dep_id, stage_name, status):
         with self.db.transaction(True) as store:

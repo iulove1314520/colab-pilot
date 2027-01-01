@@ -1,15 +1,8 @@
 from enum import StrEnum
 from typing import Annotated, Literal
 
-from pydantic import (
-    AwareDatetime,
-    BaseModel,
-    ConfigDict,
-    Field,
-    HttpUrl,
-    NonNegativeFloat,
-    PositiveInt,
-)
+import pydantic
+from pydantic import BaseModel, ConfigDict, Field, NonNegativeFloat, PositiveInt
 
 
 class Model(BaseModel):
@@ -43,7 +36,7 @@ EventType = choices(
     "task.started task.updated task.succeeded task.timed_out task.failed deployment.started deployment.updated deployment.cancelled deployment.succeeded deployment.failed account.low_balance account.auth_expired session.updated session.stopping session.disconnected session.released log.created settings.updated auto_schedule.updated template.updated resync_required",
 )
 Id = Annotated[str, Field(min_length=1, max_length=128)]
-Time = AwareDatetime
+Time = pydantic.AwareDatetime
 
 
 class Error(Model):
@@ -62,7 +55,7 @@ class Health(Model):
 
 class OAuth(Model):
     flow_id: Id
-    authorization_url: HttpUrl
+    authorization_url: pydantic.HttpUrl
     expires_at: Time
 
 
@@ -271,7 +264,7 @@ class AdjustWait(Model):
 
 
 class Plugin(Model):
-    source: HttpUrl
+    source: pydantic.HttpUrl
     revision: Id
     permissions: list[str]
     needs: list[str]
@@ -297,6 +290,10 @@ class Template(TemplateInput):
 class Deploy(Model):
     session_id: Id
     template_id: Id
+
+
+class Redeploy(Model):
+    session_id: Id | None = None
 
 
 StageName = choices(

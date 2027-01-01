@@ -283,3 +283,34 @@ def test_mock_contract_coverage(tmp_path):
             ("/api/v1/auth/google/complete", "POST"),
             ("/api/v1/accounts/{id}/logout", "POST"),
         }
+
+
+def test_redeploy_target_session_and_fallback(tmp_path):
+    base = "/api/v1/templates"
+    runs = "/api/v1/deployments"
+    with client(tmp_path) as c:
+        tpl = send(c, base, {"name": "clean-redeploy", "kind": "clean"})
+        send(c, TASK, {"account_id": "mock", "template_id": tpl["id"]})
+        tick(c)
+        first = c.get(runs + "/last").json()
+        assert first["status"] == "succeeded"
+
+        # Stop original session and verify empty-body fallback rejects with 409.
+        send(c, "/api/v1/sessions/" + first["session_id"] + "/stop")
+        send(c, runs + "/" + first["id"] + "/redeploy", status=409)
+
+        # Allocate and claim a new session, then redeploy onto it.
+        send(c, TASK, {"account_id": "mock"})
+        tick(c)
+        next_session = c.get("/api/v1/dashboard").json()["session"]
+        send(c, "/api/v1/sessions/" + next_session["id"] + "/claim")
+        replay = send(
+            c,
+            runs + "/" + first["id"] + "/redeploy",
+            {"session_id": next_session["id"]},
+        )
+        assert replay["session_id"] == next_session["id"]
+        assert replay["configuration"] == first["configuration"]
+        assert (
+            c.get(runs + "/" + first["id"]).json()["session_id"] == first["session_id"]
+        )
