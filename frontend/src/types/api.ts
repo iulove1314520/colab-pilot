@@ -63,7 +63,6 @@ export type Bucket = Schemas['Bucket']
 export type OAuthStartResponse = Schemas['OAuth']
 export type OAuthExchangeRequest = Schemas['Exchange']
 export type Ack = Schemas['Ack']
-export type CandidateCheck = Schemas['CandidateCheck']
 export type Preflight = Schemas['Preflight']
 export type AttemptRecord = Schemas['AttemptRecord']
 export type AutoSchedule = Schemas['AutoSchedule']
@@ -79,11 +78,7 @@ export type AdjustWaitRequest = Omit<Schemas['AdjustWait'], 'timezone'> & {
 export type ToggleRequest = Schemas['Toggle']
 export type AuthSessionStatus = Schemas['AuthSessionStatus']
 export type PasskeySummary = Schemas['PasskeySummary']
-export type PasskeyList = Schemas['PasskeyList']
 export type PasskeyOptions = Schemas['PasskeyOptions']
-export type TokenLogin = Schemas['TokenLogin']
-export type PasskeyLoginVerify = Schemas['PasskeyLoginVerify']
-export type PasskeyRegisterVerify = Schemas['PasskeyRegisterVerify']
 
 export type ScalarParamValue = string | number | boolean
 
