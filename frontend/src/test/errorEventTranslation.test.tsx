@@ -184,6 +184,324 @@ describe('WebSocket notification label translation', () => {
     expect(bodies).toContain(`实例 sess_1：${WS_EVENT_LABELS['session.disconnected']}`)
     expect(bodies).toContain(`部署 dep_1：${WS_EVENT_LABELS['deployment.failed']}`)
   })
+
+  it('dispatches all 13 notifiable event types across task, session, deployment, and account domains with exact fields', () => {
+    const qc = new QueryClient()
+    const clientInternals = realtimeClient as unknown as {
+      queryClient: QueryClient | null
+      lastSequence: number | null
+      handleEvent: (event: WsEventFrame) => void
+    }
+    clientInternals.queryClient = qc
+    clientInternals.lastSequence = 0
+
+    const cases: Array<{
+      event: WsEventFrame
+      expectedTitle: string
+      expectedBody: string
+      expectedSeverity: 'info' | 'warn' | 'error'
+    }> = [
+      {
+        event: {
+          sequence: 1,
+          type: 'task.started',
+          resource_id: 't1',
+          request_id: null,
+          log: null,
+          at: '2026-01-01T00:00:01Z',
+        },
+        expectedTitle: 'GPU 调度已开始',
+        expectedBody: `任务 t1：${WS_EVENT_LABELS['task.started']}`,
+        expectedSeverity: 'info',
+      },
+      {
+        event: {
+          sequence: 2,
+          type: 'task.succeeded',
+          resource_id: 't2',
+          request_id: null,
+          log: null,
+          at: '2026-01-01T00:00:02Z',
+        },
+        expectedTitle: 'GPU 调度申请成功',
+        expectedBody: `任务 t2：${WS_EVENT_LABELS['task.succeeded']}`,
+        expectedSeverity: 'info',
+      },
+      {
+        event: {
+          sequence: 3,
+          type: 'task.timed_out',
+          resource_id: 't3',
+          request_id: null,
+          log: null,
+          at: '2026-01-01T00:00:03Z',
+        },
+        expectedTitle: 'GPU 调度等待超时',
+        expectedBody: `任务 t3：${WS_EVENT_LABELS['task.timed_out']}`,
+        expectedSeverity: 'warn',
+      },
+      {
+        event: {
+          sequence: 4,
+          type: 'task.failed',
+          resource_id: 't4',
+          request_id: null,
+          log: null,
+          at: '2026-01-01T00:00:04Z',
+        },
+        expectedTitle: 'GPU 调度失败',
+        expectedBody: `任务 t4：${WS_EVENT_LABELS['task.failed']}`,
+        expectedSeverity: 'error',
+      },
+      {
+        event: {
+          sequence: 5,
+          type: 'session.stopping',
+          resource_id: 's1',
+          request_id: null,
+          log: null,
+          at: '2026-01-01T00:00:05Z',
+        },
+        expectedTitle: '运行实例正在停止',
+        expectedBody: `实例 s1：${WS_EVENT_LABELS['session.stopping']}`,
+        expectedSeverity: 'info',
+      },
+      {
+        event: {
+          sequence: 6,
+          type: 'session.disconnected',
+          resource_id: 's2',
+          request_id: null,
+          log: null,
+          at: '2026-01-01T00:00:06Z',
+        },
+        expectedTitle: '运行实例连接断开',
+        expectedBody: `实例 s2：${WS_EVENT_LABELS['session.disconnected']}`,
+        expectedSeverity: 'warn',
+      },
+      {
+        event: {
+          sequence: 7,
+          type: 'session.released',
+          resource_id: 's3',
+          request_id: null,
+          log: null,
+          at: '2026-01-01T00:00:07Z',
+        },
+        expectedTitle: '运行实例已释放',
+        expectedBody: `实例 s3：${WS_EVENT_LABELS['session.released']}`,
+        expectedSeverity: 'info',
+      },
+      {
+        event: {
+          sequence: 8,
+          type: 'deployment.started',
+          resource_id: 'd1',
+          request_id: null,
+          log: null,
+          at: '2026-01-01T00:00:08Z',
+        },
+        expectedTitle: '应用部署已开始',
+        expectedBody: `部署 d1：${WS_EVENT_LABELS['deployment.started']}`,
+        expectedSeverity: 'info',
+      },
+      {
+        event: {
+          sequence: 9,
+          type: 'deployment.succeeded',
+          resource_id: 'd2',
+          request_id: null,
+          log: null,
+          at: '2026-01-01T00:00:09Z',
+        },
+        expectedTitle: '应用部署完成',
+        expectedBody: `部署 d2：${WS_EVENT_LABELS['deployment.succeeded']}`,
+        expectedSeverity: 'info',
+      },
+      {
+        event: {
+          sequence: 10,
+          type: 'deployment.cancelled',
+          resource_id: 'd3',
+          request_id: null,
+          log: null,
+          at: '2026-01-01T00:00:10Z',
+        },
+        expectedTitle: '应用部署已取消',
+        expectedBody: `部署 d3：${WS_EVENT_LABELS['deployment.cancelled']}`,
+        expectedSeverity: 'warn',
+      },
+      {
+        event: {
+          sequence: 11,
+          type: 'deployment.failed',
+          resource_id: 'd4',
+          request_id: null,
+          log: null,
+          at: '2026-01-01T00:00:11Z',
+        },
+        expectedTitle: '应用部署失败',
+        expectedBody: `部署 d4：${WS_EVENT_LABELS['deployment.failed']}`,
+        expectedSeverity: 'error',
+      },
+      {
+        event: {
+          sequence: 12,
+          type: 'account.low_balance',
+          resource_id: 'acc_1',
+          request_id: null,
+          log: null,
+          at: '2026-01-01T00:00:12Z',
+        },
+        expectedTitle: '账号 CU 余额偏低',
+        expectedBody: '账号 acc_1 余额低于保护阈值',
+        expectedSeverity: 'warn',
+      },
+      {
+        event: {
+          sequence: 13,
+          type: 'account.auth_expired',
+          resource_id: 'acc_2',
+          request_id: null,
+          log: null,
+          at: '2026-01-01T00:00:13Z',
+        },
+        expectedTitle: 'Google 授权已过期',
+        expectedBody: '账号 acc_2 需要重新完成 Google OAuth 授权',
+        expectedSeverity: 'error',
+      },
+    ]
+
+    for (const c of cases) {
+      clientInternals.handleEvent(c.event)
+    }
+
+    // Non-notifiable events in the same domains should not push notifications
+    const nonNotifiable: WsEventFrame[] = [
+      {
+        sequence: 14,
+        type: 'task.updated',
+        resource_id: 't1',
+        request_id: null,
+        log: null,
+        at: '2026-01-01T00:00:14Z',
+      },
+      {
+        sequence: 15,
+        type: 'session.updated',
+        resource_id: 's1',
+        request_id: null,
+        log: null,
+        at: '2026-01-01T00:00:15Z',
+      },
+      {
+        sequence: 16,
+        type: 'deployment.updated',
+        resource_id: 'd1',
+        request_id: null,
+        log: null,
+        at: '2026-01-01T00:00:16Z',
+      },
+    ]
+    for (const ev of nonNotifiable) {
+      clientInternals.handleEvent(ev)
+    }
+
+    const notifications = useUiStore.getState().notifications
+    expect(notifications).toHaveLength(cases.length)
+
+    for (const c of cases) {
+      const match = notifications.find((n) => n.id === `ws-${c.event.sequence}`)
+      expect(match).toEqual({
+        id: `ws-${c.event.sequence}`,
+        title: c.expectedTitle,
+        body: c.expectedBody,
+        severity: c.expectedSeverity,
+        createdAt: c.event.at,
+        read: false,
+      })
+    }
+  })
+
+  it('formats notification bodies cleanly when resource_id is null across all four domains', () => {
+    const qc = new QueryClient()
+    const clientInternals = realtimeClient as unknown as {
+      queryClient: QueryClient | null
+      lastSequence: number | null
+      handleEvent: (event: WsEventFrame) => void
+    }
+    clientInternals.queryClient = qc
+    clientInternals.lastSequence = 0
+
+    const nullIdEvents: Array<{ event: WsEventFrame; expectedBody: string }> = [
+      {
+        event: {
+          sequence: 1,
+          type: 'task.succeeded',
+          resource_id: null,
+          request_id: null,
+          log: null,
+          at: '2026-01-01T00:00:01Z',
+        },
+        expectedBody: WS_EVENT_LABELS['task.succeeded'],
+      },
+      {
+        event: {
+          sequence: 2,
+          type: 'session.released',
+          resource_id: null,
+          request_id: null,
+          log: null,
+          at: '2026-01-01T00:00:02Z',
+        },
+        expectedBody: WS_EVENT_LABELS['session.released'],
+      },
+      {
+        event: {
+          sequence: 3,
+          type: 'deployment.succeeded',
+          resource_id: null,
+          request_id: null,
+          log: null,
+          at: '2026-01-01T00:00:03Z',
+        },
+        expectedBody: WS_EVENT_LABELS['deployment.succeeded'],
+      },
+      {
+        event: {
+          sequence: 4,
+          type: 'account.low_balance',
+          resource_id: null,
+          request_id: null,
+          log: null,
+          at: '2026-01-01T00:00:04Z',
+        },
+        expectedBody: '账号  余额低于保护阈值',
+      },
+      {
+        event: {
+          sequence: 5,
+          type: 'account.auth_expired',
+          resource_id: null,
+          request_id: null,
+          log: null,
+          at: '2026-01-01T00:00:05Z',
+        },
+        expectedBody: '账号  需要重新完成 Google OAuth 授权',
+      },
+    ]
+
+    for (const item of nullIdEvents) {
+      clientInternals.handleEvent(item.event)
+    }
+
+    const notifications = useUiStore.getState().notifications
+    expect(notifications).toHaveLength(nullIdEvents.length)
+    for (const item of nullIdEvents) {
+      const match = notifications.find((n) => n.id === `ws-${item.event.sequence}`)
+      expect(match?.body).toBe(item.expectedBody)
+    }
+  })
 })
 
 describe('Domain UI panels translate ErrorCode fields without raw tokens', () => {
