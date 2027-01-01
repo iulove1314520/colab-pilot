@@ -156,13 +156,13 @@ def test_telegram_views_dependency_boundary():
     imported = _imported_top_level_modules(path)
     allowed = set(sys.stdlib_module_names) | {
         "aiogram",
-        "analytics",
         "models",
+        "runtime_common",
         "storage",
     }
     disallowed = sorted(imported - allowed)
     assert not disallowed, (
-        f"telegram_views.py may only import stdlib, aiogram, analytics, models, and storage; found: {disallowed}"
+        f"telegram_views.py may only import stdlib, aiogram, models, runtime_common, and storage; found: {disallowed}"
     )
 
 

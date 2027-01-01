@@ -151,14 +151,14 @@ def resolve_wait_timezone(timezone: str | None = None) -> ZoneInfo:
             raise Problem("invalid_request", 422)
         try:
             return ZoneInfo(cleaned)
-        except ZoneInfoNotFoundError:
+        except (ZoneInfoNotFoundError, KeyError, ValueError):
             raise Problem("invalid_request", 422) from None
     env_name = (
         os.getenv("PILOT_TIMEZONE") or DEFAULT_WAIT_TIMEZONE
     ).strip() or DEFAULT_WAIT_TIMEZONE
     try:
         return ZoneInfo(env_name)
-    except ZoneInfoNotFoundError:
+    except (ZoneInfoNotFoundError, KeyError, ValueError):
         return ZoneInfo(DEFAULT_WAIT_TIMEZONE)
 
 
