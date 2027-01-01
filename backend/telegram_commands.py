@@ -247,11 +247,16 @@ def process_live_colab(db, access, action, arg, target, *, at=None):
     if action == "cancel_task":
         if not task or (target and task.id != target):
             return "[Colab] " + zh_error("conflict"), None
-        done = access.runtime.control(
-            CommandContext.for_internal(f"/api/v1/scheduler/tasks/{task.id}/cancel"),
-            task.id,
-            "cancel",
-        )
+        try:
+            done = access.runtime.control(
+                CommandContext.for_internal(
+                    f"/api/v1/scheduler/tasks/{task.id}/cancel"
+                ),
+                task.id,
+                "cancel",
+            )
+        except Problem as e:
+            return "[Colab] " + zh_error(e.code), None
         return "[Colab] 任务状态：" + zh_state(done.status), None
     if target and (not session or session.id != target):
         return "[Colab] " + zh_error("conflict"), None
