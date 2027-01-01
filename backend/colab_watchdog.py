@@ -2,7 +2,8 @@
 
 import asyncio
 
-import colab_exec
+import colab_exec_probes
+import colab_exec_watchdog
 import deployments
 import primitives
 from colab_transport import (
@@ -50,14 +51,14 @@ class ColabWatchdogProbe:
             try:
                 executor = self._transport.executor(session_id)
                 if owned.watchdog_started or session.watchdog == "armed":
-                    ok, _ = colab_exec.renew_watchdog(
+                    ok, _ = colab_exec_watchdog.renew_watchdog(
                         executor,
                         session_id,
                         expires.timestamp(),
                         extend=owned.watchdog_extend,
                     )
                 else:
-                    ok, _ = colab_exec.arm_watchdog(
+                    ok, _ = colab_exec_watchdog.arm_watchdog(
                         executor,
                         session_id,
                         expires.timestamp(),
@@ -131,7 +132,7 @@ class ColabWatchdogProbe:
                         ):
                             return
                     try:
-                        ok, metrics = colab_exec.probe_metrics(executor)
+                        ok, metrics = colab_exec_probes.probe_metrics(executor)
                     except Exception:  # noqa: BLE001 - transient probe failure must never release session
                         ok, metrics = False, None
                 with self.db.transaction(True) as store:

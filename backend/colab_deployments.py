@@ -4,7 +4,7 @@ import asyncio
 from contextlib import suppress
 from uuid import uuid4
 
-import colab_exec
+import colab_exec_deploy
 import deployments
 import primitives
 from colab_transport import OwnedEndpoint, SessionReleaser, TransportClient
@@ -167,7 +167,7 @@ class ColabDeploymentRunner:
         try:
             with self._locks.probe:
                 executor = self._transport.executor(session_id)
-                ok = colab_exec.run_deployment_stages(
+                ok = colab_exec_deploy.run_deployment_stages(
                     executor,
                     config,
                     lambda stage_name, status: self._record_stage(

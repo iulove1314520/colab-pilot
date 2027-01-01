@@ -2,10 +2,7 @@
   "default_max_module_lines": 300,
   "max_module_lines": {
     "auto_schedule.py": 365,
-    "colab_allocation.py": 393,
-    "colab_exec.py": 425,
     "colab_hardware.py": 387,
-    "colab_lease.py": 398,
     "contract.py": 485,
     "google_access.py": 384,
     "models.py": 411,

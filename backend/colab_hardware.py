@@ -8,6 +8,8 @@ from colab_cli import client
 from google.auth.exceptions import RefreshError, TransportError
 
 import colab_exec
+import colab_exec_probes
+import colab_exec_watchdog as watchdog_exec
 import primitives
 from colab_errors import handle_colab_error
 from colab_transport import (
@@ -176,11 +178,9 @@ class ColabHardwareVerifier:
             balance=account.balance_cu,
         )
         store.save(pending)
-        current.status, current.error, current.next_attempt_at = (
-            "requesting",
-            None,
-            None,
-        )
+        current.status = "requesting"
+        current.error = None
+        current.next_attempt_at = None
         store.transition(current, "task.updated", True)
         return current, pending
 
@@ -212,7 +212,7 @@ class ColabHardwareVerifier:
             if not pending.protected:
                 run_end = add_seconds(pending.allocated_at, settings.run_minutes * 60)
                 pending.protected, _ = await asyncio.to_thread(
-                    colab_exec.arm_watchdog,
+                    watchdog_exec.arm_watchdog,
                     executor,
                     sid,
                     lease_deadline.timestamp(),
@@ -223,7 +223,7 @@ class ColabHardwareVerifier:
                 )
             if pending.protected and primitives.now() < cutoff:
                 pending.vram_mib = await asyncio.to_thread(
-                    colab_exec.probe_vram, executor, pending.gpu.value
+                    colab_exec_probes.probe_vram, executor, pending.gpu.value
                 )
         except Exception:  # noqa: BLE001 - kernel startup errors are transient
             pass
@@ -251,7 +251,7 @@ class ColabHardwareVerifier:
             )
             try:
                 ok, _ = await asyncio.to_thread(
-                    colab_exec.renew_watchdog, executor, sid, expires.timestamp()
+                    watchdog_exec.renew_watchdog, executor, sid, expires.timestamp()
                 )
             except Exception:  # noqa: BLE001 - do not accept an expiring runtime
                 ok = False
