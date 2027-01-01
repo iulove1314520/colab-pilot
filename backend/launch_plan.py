@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 from models import DeploymentPlan, Kind, TemplateInput
 from plugin_schemas import SIMULATED, validate_form
-from storage import Problem
+from primitives import Problem
 
 
 @dataclass(frozen=True)

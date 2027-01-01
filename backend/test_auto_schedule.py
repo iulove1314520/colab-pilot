@@ -12,13 +12,13 @@ import billing
 import colab_runtime
 import deployments
 import main
+import primitives
 import runtime
-import storage
 import telegram_bot
 from main import create_app
 from models import AutoSchedule, AutoScheduleInput, Policy, Session, Task
+from primitives import Problem
 from runtime_common import unavailable_rate
-from storage import Problem
 from telegram_bot import BOT_MENU
 from test_colab_live import fake_live_google, live_alloc_client
 from test_integrations import authorize, fake_google, message
@@ -34,7 +34,7 @@ def make_clock(monkeypatch, initial: datetime):
         return box[0]
 
     for mod in (
-        storage,
+        primitives,
         runtime,
         colab_runtime,
         auto_schedule,

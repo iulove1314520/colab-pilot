@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from models import Bucket
-from storage import now
+from primitives import now
 
 _HOUR_KEYS = tuple(f"{hour:02d}" for hour in range(24))
 _WEEKDAY_HOUR_KEYS = tuple(

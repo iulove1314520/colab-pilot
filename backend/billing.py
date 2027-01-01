@@ -3,7 +3,7 @@
 from decimal import Decimal
 
 from models import CandidateCheck, Preflight, Rate
-from storage import now
+from primitives import now
 
 
 def affordable_seconds(budget, hourly):

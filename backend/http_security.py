@@ -11,7 +11,7 @@ from starlette.exceptions import HTTPException
 
 from auth_schemas import COOKIE_NAME, PUBLIC_AUTH_PATHS
 from models import Error
-from storage import CommandContext, Problem
+from primitives import CommandContext, Problem
 
 
 def command_context(request: Request) -> CommandContext:

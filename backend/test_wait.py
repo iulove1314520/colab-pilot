@@ -69,7 +69,7 @@ def test_invalid_pilot_timezone_fallback_parity(monkeypatch, bad_tz):
 @pytest.mark.parametrize("bad_tz", ["Bad/Zone", "/etc/passwd", "../Asia/Taipei", "   "])
 def test_explicit_invalid_timezone_raises_problem(bad_tz):
     import runtime_common
-    from storage import Problem
+    from primitives import Problem
 
     with pytest.raises(Problem) as exc_info:
         runtime_common.resolve_wait_timezone(bad_tz)

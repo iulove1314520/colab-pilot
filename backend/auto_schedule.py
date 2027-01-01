@@ -16,8 +16,8 @@ from models import (
     Task,
     Template,
 )
+from primitives import Problem, now
 from runtime_common import validate_policy
-from storage import Problem, now
 
 MIN_REMAINING_SECONDS = 60
 TRANSIENT_BACKOFF_SECONDS = 60

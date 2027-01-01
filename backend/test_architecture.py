@@ -25,6 +25,7 @@ MODULE_LAYERS: dict[str, str] = {
     "backup": "foundation",
     "models": "foundation",
     "plugin_inspect": "foundation",
+    "primitives": "foundation",
     "private_access": "foundation",
     "runtime_probe": "foundation",
     "telemetry": "foundation",
@@ -36,6 +37,7 @@ MODULE_LAYERS: dict[str, str] = {
     "colab_exec": "storage_and_primitives",
     "colab_transport": "storage_and_primitives",
     "contract": "storage_and_primitives",
+    "database": "storage_and_primitives",
     "launch_plan": "storage_and_primitives",
     "plugin_schemas": "storage_and_primitives",
     "runtime_common": "storage_and_primitives",
@@ -143,10 +145,10 @@ def test_runtime_common_dependency_boundary():
     path = BACKEND_DIR / "runtime_common.py"
     assert path.exists(), "backend/runtime_common.py must exist"
     imported = _imported_top_level_modules(path)
-    allowed = set(sys.stdlib_module_names) | {"models", "storage"}
+    allowed = set(sys.stdlib_module_names) | {"models", "primitives"}
     disallowed = sorted(imported - allowed)
     assert not disallowed, (
-        f"runtime_common.py may only import stdlib, models, and storage; found: {disallowed}"
+        f"runtime_common.py may only import stdlib, models, and primitives; found: {disallowed}"
     )
 
 
@@ -157,12 +159,12 @@ def test_telegram_views_dependency_boundary():
     allowed = set(sys.stdlib_module_names) | {
         "aiogram",
         "models",
+        "primitives",
         "runtime_common",
-        "storage",
     }
     disallowed = sorted(imported - allowed)
     assert not disallowed, (
-        f"telegram_views.py may only import stdlib, aiogram, models, runtime_common, and storage; found: {disallowed}"
+        f"telegram_views.py may only import stdlib, aiogram, models, primitives, and runtime_common; found: {disallowed}"
     )
 
 
@@ -306,17 +308,25 @@ def test_shared_routes_defined_canonically_in_api_common():
         )
 
 
+STORAGE_MODULES = frozenset({"database", "storage", "storage_queries"})
+SQLITE3_ALLOWLIST = frozenset({"backup"})
+
+
 def test_no_raw_sql_calls_outside_storage():
     violations: list[str] = []
     for name, path in _backend_modules().items():
-        if name == "storage":
+        if name in STORAGE_MODULES:
             continue
         violations.extend(
-            _find_raw_sql_calls_in_source(path.read_text(encoding="utf-8"), path.name)
+            _find_storage_encapsulation_violations(
+                path.read_text(encoding="utf-8"),
+                path.name,
+                allow_sqlite3=name in SQLITE3_ALLOWLIST,
+            )
         )
     assert not violations, (
-        "Raw .sql()/_sql() calls are only allowed inside backend/storage.py; found: "
-        + ", ".join(violations)
+        "Database internals (.sql/_sql/exec_driver_sql/.conn/sqlalchemy/sqlite3) "
+        "are only allowed inside storage modules; found: " + ", ".join(violations)
     )
 
 
@@ -416,16 +426,30 @@ def _find_layer_violations(
     return unclassified, stale, upward
 
 
-def _find_raw_sql_calls_in_source(source: str, filename: str) -> list[str]:
+def _find_storage_encapsulation_violations(
+    source: str, filename: str, *, allow_sqlite3: bool = False
+) -> list[str]:
     tree = ast.parse(source, filename=filename)
     violations: list[str] = []
+    forbidden_imports = {"sqlalchemy"} if allow_sqlite3 else {"sqlalchemy", "sqlite3"}
     for node in ast.walk(tree):
-        if (
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                top = alias.name.split(".")[0]
+                if top in forbidden_imports:
+                    violations.append(f"{filename}:{node.lineno} imports {top}")
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            top = node.module.split(".")[0]
+            if top in forbidden_imports:
+                violations.append(f"{filename}:{node.lineno} imports {top}")
+        elif (
             isinstance(node, ast.Call)
             and isinstance(node.func, ast.Attribute)
-            and node.func.attr in {"sql", "_sql"}
+            and node.func.attr in {"sql", "_sql", "exec_driver_sql"}
         ):
             violations.append(f"{filename}:{node.lineno} calls .{node.func.attr}()")
+        elif isinstance(node, ast.Attribute) and node.attr in {"conn", "_conn"}:
+            violations.append(f"{filename}:{node.lineno} accesses .{node.attr}")
     return violations
 
 
@@ -572,14 +596,60 @@ def test_synthetic_negative_layer_guardrails():
 
 def test_synthetic_negative_raw_sql_guardrail():
     bad_source = "def query(store):\n    return store.sql('SELECT 1')\n"
-    violations = _find_raw_sql_calls_in_source(bad_source, "synthetic_domain.py")
-    assert violations == ["synthetic_domain.py:2 calls .sql()"]
+    assert _find_storage_encapsulation_violations(
+        bad_source, "synthetic_domain.py"
+    ) == ["synthetic_domain.py:2 calls .sql()"]
 
     bad_private = "def query(store):\n    return store._sql('SELECT 1')\n"
-    private_violations = _find_raw_sql_calls_in_source(
+    assert _find_storage_encapsulation_violations(
         bad_private, "synthetic_domain.py"
+    ) == ["synthetic_domain.py:2 calls ._sql()"]
+
+    bad_conn = "def nested(store):\n    return store.conn.begin_nested()\n"
+    assert _find_storage_encapsulation_violations(bad_conn, "synthetic_domain.py") == [
+        "synthetic_domain.py:2 accesses .conn"
+    ]
+
+    bad_private_conn = "def nested(store):\n    return store._conn.begin_nested()\n"
+    assert _find_storage_encapsulation_violations(
+        bad_private_conn, "synthetic_domain.py"
+    ) == ["synthetic_domain.py:2 accesses ._conn"]
+
+    bad_driver = (
+        "def raw(conn):\n    return conn.exec_driver_sql('PRAGMA user_version')\n"
     )
-    assert private_violations == ["synthetic_domain.py:2 calls ._sql()"]
+    assert _find_storage_encapsulation_violations(
+        bad_driver, "synthetic_domain.py"
+    ) == ["synthetic_domain.py:2 calls .exec_driver_sql()"]
+
+    bad_sqlalchemy = "from sqlalchemy import text\n"
+    assert _find_storage_encapsulation_violations(
+        bad_sqlalchemy, "synthetic_domain.py"
+    ) == ["synthetic_domain.py:1 imports sqlalchemy"]
+
+    bad_sqlite = "import sqlite3\n"
+    assert _find_storage_encapsulation_violations(
+        bad_sqlite, "synthetic_domain.py"
+    ) == ["synthetic_domain.py:1 imports sqlite3"]
+
+    # backend/backup.py is allowlisted for sqlite3 only, not sqlalchemy or .conn.
+    backup_src = (BACKEND_DIR / "backup.py").read_text(encoding="utf-8")
+    assert (
+        _find_storage_encapsulation_violations(
+            backup_src, "backup.py", allow_sqlite3=True
+        )
+        == []
+    )
+    assert _find_storage_encapsulation_violations(
+        "import sqlite3\nfrom sqlalchemy import text\n",
+        "backup.py",
+        allow_sqlite3=True,
+    ) == ["backup.py:2 imports sqlalchemy"]
+    assert _find_storage_encapsulation_violations(
+        "import sqlite3\ndef leak(store):\n    return store.conn\n",
+        "backup.py",
+        allow_sqlite3=True,
+    ) == ["backup.py:3 accesses .conn"]
 
 
 def test_synthetic_negative_size_ratchet_guardrails():

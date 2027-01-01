@@ -21,7 +21,7 @@ from pydantic import BaseModel, ValidationError
 import runtime_common
 from colab_exec import parse_region
 from models import Account, Gpu, Hardware, OAuth, Rate, Session
-from storage import Problem, now
+from primitives import Problem, now
 
 SCOPES = [
     s

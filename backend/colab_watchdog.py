@@ -4,7 +4,7 @@ import asyncio
 
 import colab_exec
 import deployments
-import storage
+import primitives
 from colab_transport import (
     KEEPALIVE_INTERVAL_SECONDS,
     KEEPALIVE_RETRY_SECONDS,
@@ -81,10 +81,10 @@ class ColabWatchdogProbe:
                     if ok:
                         fresh.watchdog_extend = False
                         fresh.next_probe_at = add_seconds(
-                            storage.now(), KEEPALIVE_INTERVAL_SECONDS
+                            primitives.now(), KEEPALIVE_INTERVAL_SECONDS
                         )
                     fresh.watchdog_retry_at = (
-                        None if ok else add_seconds(storage.now(), 15)
+                        None if ok else add_seconds(primitives.now(), 15)
                     )
                     store.save(fresh)
                     current.watchdog = "armed" if ok else "failed"
@@ -117,7 +117,7 @@ class ColabWatchdogProbe:
             try:
                 with self.db.transaction() as store:
                     if not self.can_probe(
-                        store, session_id, expected_task_id, storage.now()
+                        store, session_id, expected_task_id, primitives.now()
                     ):
                         return
                 try:
@@ -127,7 +127,7 @@ class ColabWatchdogProbe:
                 else:
                     with self.db.transaction() as store:
                         if not self.can_probe(
-                            store, session_id, expected_task_id, storage.now()
+                            store, session_id, expected_task_id, primitives.now()
                         ):
                             return
                     try:
@@ -137,7 +137,7 @@ class ColabWatchdogProbe:
                 with self.db.transaction(True) as store:
                     current = store.get(Session, session_id, False)
                     fresh = store.get(OwnedEndpoint, session_id, False)
-                    at = storage.now()
+                    at = primitives.now()
                     if (
                         not current
                         or not fresh

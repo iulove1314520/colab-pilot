@@ -4,7 +4,7 @@ from datetime import timedelta
 
 import colab_exec
 import colab_runtime as cr
-from storage import now
+from primitives import now
 from test_colab_live import TASK, authorize, fake_live_google, live_alloc_client, send
 
 

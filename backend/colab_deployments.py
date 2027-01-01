@@ -6,10 +6,10 @@ from uuid import uuid4
 
 import colab_exec
 import deployments
-import storage
+import primitives
 from colab_transport import OwnedEndpoint, SessionReleaser, TransportClient
 from models import Deployment, Session, Stage, StageName, Template
-from storage import Problem
+from primitives import Problem
 
 
 class ColabDeploymentRunner:
@@ -62,7 +62,7 @@ class ColabDeploymentRunner:
                 raise Problem("invalid_request", 422)
             config = deployments.configuration(store.get(Template, template_id))
         deployments.validate(config)
-        at = storage.now()
+        at = primitives.now()
         stages = [Stage(name=name, status="pending") for name in StageName]
         item = Deployment(
             id=uuid4().hex,
@@ -115,7 +115,7 @@ class ColabDeploymentRunner:
             current = store.get(Deployment, dep_id, False)
             if not current or current.status != "running":
                 return False
-            at = storage.now()
+            at = primitives.now()
             for stage in current.stages:
                 if stage.name == stage_name:
                     stage.status = status
@@ -140,7 +140,7 @@ class ColabDeploymentRunner:
             current = store.get(Deployment, dep_id, False)
             if not current or current.status != "running":
                 return False
-            current.finished_at = storage.now()
+            current.finished_at = primitives.now()
             if failed_reason:
                 current.status = "failed"
                 current.error = "deployment_failed"

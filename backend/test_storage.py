@@ -12,6 +12,7 @@ from alembic.config import Config
 from sqlalchemy import URL, create_engine, event, text
 
 from auth_store import WebSession
+from database import Database
 from models import (
     Ack,
     AttemptRecord,
@@ -23,7 +24,8 @@ from models import (
     Task,
     TaskState,
 )
-from storage import CommandContext, Database, Problem, Warning
+from primitives import CommandContext, Problem
+from storage import Warning
 
 
 def test_command_context_is_immutable_and_has_internal_constructor():
@@ -180,7 +182,7 @@ def test_typed_store_queries_and_deletions(tmp_path):
         after = store.events_after(1, limit=10)
         assert [e.sequence for e in after] == [2]
 
-        store.delete_expired_web_sessions()
+        store.delete(WebSession, "expired-sess")
         assert store.get(WebSession, "expired-sess", False) is None
         assert store.get(WebSession, "fresh-sess", False) is not None
 
@@ -189,6 +191,25 @@ def test_typed_store_queries_and_deletions(tmp_path):
 
         store.delete_by_kind(AttemptRecord)
         assert store.all(AttemptRecord) == []
+
+
+def test_store_savepoint_isolates_rollback_inside_transaction(tmp_path):
+    db = Database(tmp_path / "savepoint.sqlite")
+    t0 = datetime(2026, 12, 31, 8, 0, 0, tzinfo=UTC)
+
+    with db.transaction(True) as store:
+        store.save(Warning(id="outer", deadline=t0))
+        with pytest.raises(RuntimeError, match="boom"):
+            with store.savepoint():
+                store.save(Warning(id="inner-rb", deadline=t0))
+                raise RuntimeError("boom")
+        with store.savepoint():
+            store.save(Warning(id="inner-ok", deadline=t0))
+
+    with db.transaction() as store:
+        assert store.get(Warning, "outer", False) is not None
+        assert store.get(Warning, "inner-rb", False) is None
+        assert store.get(Warning, "inner-ok", False) is not None
 
 
 def test_store_get_many_handles_empty_duplicates_missing_and_multiple(tmp_path):
@@ -304,7 +325,7 @@ def test_store_query_plans_use_records_indexes(tmp_path):
             total, items = store.logs_for_resource("sess-1", limit=10, offset=0)
         assert total == 1 and [item.id for item in items] == ["log-1"]
         assert len(log_queries) == 2
-        _assert_index_plan(store.conn, log_queries, "ix_records_log_resource_id")
+        _assert_index_plan(store._conn, log_queries, "ix_records_log_resource_id")
 
         with _capture_sql(db.engine) as bounded_log_queries:
             total, items = store.logs_for_resource(
@@ -317,14 +338,14 @@ def test_store_query_plans_use_records_indexes(tmp_path):
         assert total == 1 and [item.id for item in items] == ["log-1"]
         assert len(bounded_log_queries) == 2
         _assert_index_plan(
-            store.conn, bounded_log_queries, "ix_records_log_resource_id"
+            store._conn, bounded_log_queries, "ix_records_log_resource_id"
         )
 
         with _capture_sql(db.engine) as attempt_queries:
             total, items = store.attempts_for_task("task-1", limit=10, offset=0)
         assert total == 1 and [item.id for item in items] == ["att-1"]
         assert len(attempt_queries) == 2
-        _assert_index_plan(store.conn, attempt_queries, "ix_records_attempt_task_id")
+        _assert_index_plan(store._conn, attempt_queries, "ix_records_attempt_task_id")
 
         with _capture_sql(db.engine) as emit_queries:
             store.emit("log.created", "sess-1")
@@ -334,7 +355,7 @@ def test_store_query_plans_use_records_indexes(tmp_path):
             if stmt.lstrip().upper().startswith("DELETE FROM RECORDS")
         ]
         assert len(prune_queries) == 1
-        prune_details = _explain_details(store.conn, *prune_queries[0])
+        prune_details = _explain_details(store._conn, *prune_queries[0])
         joined_prune = "\n".join(prune_details)
         assert joined_prune.count("COVERING INDEX ix_records_kind") >= 2, (
             f"Expected COVERING INDEX ix_records_kind for both subquery and DELETE:\n{joined_prune}"

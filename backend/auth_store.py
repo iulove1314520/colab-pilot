@@ -6,7 +6,7 @@ from typing import Any
 
 from pydantic import AwareDatetime, BaseModel
 
-from storage import Problem, now
+from primitives import Problem, now
 
 
 class SessionRevocationRegistry:
@@ -65,11 +65,13 @@ class AuthStore:
             return self._mem_sessions.get(sid)
 
     def save_session(self, session: WebSession, *, current_time=None) -> WebSession:
+        at = current_time or now()
         if self.db:
             with self.db.transaction(True) as store:
-                store.delete_expired_web_sessions()
+                for existing in store.all(WebSession):
+                    if existing.expires_at <= at:
+                        store.delete(WebSession, existing.id)
                 return store.save(session)
-        at = current_time or now()
         with self._lock:
             self._mem_sessions = {
                 k: v for k, v in self._mem_sessions.items() if v.expires_at > at

@@ -1,7 +1,9 @@
-"""Pure SQL query builders and row parsers shared by ``storage.Store``."""
+"""Domain read-model query mixin and row types for ``storage.Store``."""
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+
+from models import AttemptRecord, Log, Task
 
 _SQL_TIME_MARGIN = timedelta(seconds=1)
 
@@ -30,132 +32,222 @@ class AnalyticsSession:
     rate_source: str | None
 
 
-def build_tasks_page_query(
-    *,
-    limit: int,
-    offset: int,
-    status: str | None = None,
-    gpu: str | None = None,
-    start: datetime | None = None,
-    end: datetime | None = None,
-) -> tuple[str, dict[str, object]]:
-    where = "WHERE kind='Task'"
-    params: dict[str, object] = {"limit": limit, "offset": offset}
-    if status:
-        where += " AND json_extract(payload,'$.status')=:status"
-        params["status"] = str(status)
-    if gpu:
-        where += " AND json_extract(payload,'$.policy.priority[0].gpu')=:gpu"
-        params["gpu"] = str(gpu)
-    for op, key, value in ((">=", "start", start), ("<", "end", end)):
-        if value:
-            where += f" AND julianday(json_extract(payload,'$.created_at')) {op} julianday(:{key})"
-            params[key] = value.isoformat()
-    query = (
-        f"WITH matched AS (SELECT rowid, payload FROM records {where}),"
-        " page AS (SELECT rowid, payload FROM matched ORDER BY rowid DESC LIMIT :limit OFFSET :offset)"
-        " SELECT (SELECT count(*) FROM matched) AS total, page.payload"
-        " FROM (SELECT 1) AS _one"
-        " LEFT JOIN page ON 1=1"
-        " ORDER BY page.rowid DESC"
-    )
-    return query, params
+class StoreQueriesMixin:
+    """Domain query helpers mixed into ``storage.Store``."""
 
-
-def build_analytics_request_query(
-    *,
-    kind: str,
-    time_path: str,
-    gpu_path: str,
-    predicate: str,
-    start: datetime | None,
-    end: datetime | None,
-    gpu: str | None,
-) -> tuple[str, dict[str, object]]:
-    where = (
-        f" FROM records WHERE kind=:kind AND {predicate}"
-        " AND json_extract(payload,'$.finished_at') IS NOT NULL"
-    )
-    params: dict[str, object] = {"kind": kind}
-    if gpu:
-        where += f" AND json_extract(payload,'{gpu_path}')=:gpu"
-        params["gpu"] = str(gpu)
-    if start:
-        where += (
-            f" AND julianday(json_extract(payload,'{time_path}'))>=julianday(:start)"
+    def attempts_for_task(
+        self, task_id: str, *, limit: int, offset: int
+    ) -> tuple[int, list[AttemptRecord]]:
+        clause = "FROM records WHERE kind='AttemptRecord' AND json_extract(payload,'$.task_id')=:id"
+        total = self._sql("SELECT count(*) " + clause, id=task_id).scalar()
+        rows = self._sql(
+            f"SELECT payload {clause} ORDER BY rowid DESC LIMIT :limit OFFSET :offset",
+            id=task_id,
+            limit=limit,
+            offset=offset,
         )
-        params["start"] = _sql_time_bound(start, margin=-_SQL_TIME_MARGIN)
-    if end:
-        where += f" AND julianday(json_extract(payload,'{time_path}'))<=julianday(:end)"
-        params["end"] = _sql_time_bound(end, margin=_SQL_TIME_MARGIN)
-    query = (
-        f"SELECT json_extract(payload,'{time_path}'),"
-        " json_extract(payload,'$.finished_at'),"
-        " json_extract(payload,'$.status'),"
-        f" json_extract(payload,'{gpu_path}')" + where
-    )
-    return query, params
+        return total, [AttemptRecord.model_validate_json(raw) for raw in rows.scalars()]
 
+    def logs_for_resource(
+        self,
+        resource_id: str,
+        *,
+        limit: int,
+        offset: int,
+        start: datetime | None = None,
+        end: datetime | None = None,
+    ) -> tuple[int, list[Log]]:
+        where = " FROM records WHERE kind='Log' AND json_extract(payload,'$.resource_id')=:id"
+        params = {"id": resource_id}
+        for op, key, value in [(">=", "start", start), ("<", "end", end)]:
+            if value:
+                where += f" AND julianday(json_extract(payload,'$.at')) {op} julianday(:{key})"
+                params[key] = value.isoformat()
+        total = self._sql("SELECT count(*)" + where, **params).scalar()
+        rows = self._sql(
+            "SELECT payload"
+            + where
+            + " ORDER BY rowid DESC LIMIT :limit OFFSET :offset",
+            **params,
+            limit=limit,
+            offset=offset,
+        ).scalars()
+        return total, [Log.model_validate_json(row) for row in rows]
 
-def parse_analytics_request_rows(rows) -> list[AnalyticsRequest]:
-    return [
-        AnalyticsRequest(
-            started_at=datetime.fromisoformat(started_raw),
-            finished_at=datetime.fromisoformat(finished_raw),
-            status=status,
-            gpu=row_gpu,
+    def tasks_page(
+        self,
+        *,
+        limit: int,
+        offset: int,
+        status: str | None = None,
+        gpu: str | None = None,
+        start: datetime | None = None,
+        end: datetime | None = None,
+    ) -> tuple[int, list[Task]]:
+        where = "WHERE kind='Task'"
+        params: dict[str, object] = {"limit": limit, "offset": offset}
+        if status:
+            where += " AND json_extract(payload,'$.status')=:status"
+            params["status"] = str(status)
+        if gpu:
+            where += " AND json_extract(payload,'$.policy.priority[0].gpu')=:gpu"
+            params["gpu"] = str(gpu)
+        for op, key, value in ((">=", "start", start), ("<", "end", end)):
+            if value:
+                where += f" AND julianday(json_extract(payload,'$.created_at')) {op} julianday(:{key})"
+                params[key] = value.isoformat()
+        query = (
+            f"WITH matched AS (SELECT rowid, payload FROM records {where}),"
+            " page AS (SELECT rowid, payload FROM matched ORDER BY rowid DESC LIMIT :limit OFFSET :offset)"
+            " SELECT (SELECT count(*) FROM matched) AS total, page.payload"
+            " FROM (SELECT 1) AS _one"
+            " LEFT JOIN page ON 1=1"
+            " ORDER BY page.rowid DESC"
         )
-        for started_raw, finished_raw, status, row_gpu in rows
-    ]
+        rows = self._sql(query, **params).fetchall()
+        total = int(rows[0][0]) if rows else 0
+        items = [Task.model_validate_json(raw) for _, raw in rows if raw is not None]
+        return total, items
 
+    def recent_logs(self, limit: int = 8) -> list[Log]:
+        rows = self._sql(
+            "SELECT payload FROM records WHERE kind='Log' ORDER BY rowid DESC LIMIT :limit",
+            limit=limit,
+        ).scalars()
+        return [Log.model_validate_json(raw) for raw in rows]
 
-def build_analytics_sessions_query(
-    *,
-    start: datetime | None = None,
-    end: datetime | None = None,
-    gpu: str | None = None,
-    require_gpu: bool = False,
-) -> tuple[str, dict[str, object]]:
-    where = (
-        " FROM records WHERE kind='Session'"
-        " AND json_extract(payload,'$.started_at') IS NOT NULL"
-    )
-    params: dict[str, object] = {}
-    if gpu:
-        where += " AND json_extract(payload,'$.gpu')=:gpu"
-        params["gpu"] = str(gpu)
-    elif require_gpu:
-        where += (
-            " AND json_extract(payload,'$.gpu') IS NOT NULL"
-            " AND json_extract(payload,'$.gpu')!=''"
+    def _analytics_request_rows(
+        self,
+        *,
+        kind: str,
+        time_path: str,
+        gpu_path: str,
+        predicate: str,
+        start: datetime | None,
+        end: datetime | None,
+        gpu: str | None,
+    ) -> list[AnalyticsRequest]:
+        where = (
+            f" FROM records WHERE kind=:kind AND {predicate}"
+            " AND json_extract(payload,'$.finished_at') IS NOT NULL"
         )
-    if end:
-        where += " AND julianday(json_extract(payload,'$.started_at'))<=julianday(:end)"
-        params["end"] = _sql_time_bound(end, margin=_SQL_TIME_MARGIN)
-    if start:
-        where += (
-            " AND (json_extract(payload,'$.ended_at') IS NULL"
-            " OR julianday(json_extract(payload,'$.ended_at'))>=julianday(:start))"
+        params: dict[str, object] = {"kind": kind}
+        if gpu:
+            where += f" AND json_extract(payload,'{gpu_path}')=:gpu"
+            params["gpu"] = str(gpu)
+        if start:
+            where += f" AND julianday(json_extract(payload,'{time_path}'))>=julianday(:start)"
+            params["start"] = _sql_time_bound(start, margin=-_SQL_TIME_MARGIN)
+        if end:
+            where += (
+                f" AND julianday(json_extract(payload,'{time_path}'))<=julianday(:end)"
+            )
+            params["end"] = _sql_time_bound(end, margin=_SQL_TIME_MARGIN)
+        query = (
+            f"SELECT json_extract(payload,'{time_path}'),"
+            " json_extract(payload,'$.finished_at'),"
+            " json_extract(payload,'$.status'),"
+            f" json_extract(payload,'{gpu_path}')" + where
         )
-        params["start"] = _sql_time_bound(start, margin=-_SQL_TIME_MARGIN)
-    query = (
-        "SELECT json_extract(payload,'$.started_at'),"
-        " json_extract(payload,'$.ended_at'),"
-        " json_extract(payload,'$.gpu'),"
-        " json_extract(payload,'$.rate.cu_per_hour'),"
-        " json_extract(payload,'$.rate.source')" + where
-    )
-    return query, params
+        return [
+            AnalyticsRequest(
+                started_at=datetime.fromisoformat(started_raw),
+                finished_at=datetime.fromisoformat(finished_raw),
+                status=status,
+                gpu=row_gpu,
+            )
+            for started_raw, finished_raw, status, row_gpu in self._sql(query, **params)
+        ]
 
-
-def parse_analytics_session_rows(rows) -> list[AnalyticsSession]:
-    return [
-        AnalyticsSession(
-            started_at=datetime.fromisoformat(started_raw),
-            ended_at=datetime.fromisoformat(ended_raw) if ended_raw else None,
-            gpu=row_gpu,
-            cu_per_hour=float(cu_per_hour) if cu_per_hour is not None else None,
-            rate_source=rate_source,
+    def analytics_tasks(
+        self,
+        *,
+        start: datetime | None = None,
+        end: datetime | None = None,
+        gpu: str | None = None,
+    ) -> list[AnalyticsRequest]:
+        return self._analytics_request_rows(
+            kind="Task",
+            time_path="$.created_at",
+            gpu_path="$.policy.priority[0].gpu",
+            predicate="json_extract(payload,'$.status') IN ('succeeded','failed','timed_out')",
+            start=start,
+            end=end,
+            gpu=gpu,
         )
-        for started_raw, ended_raw, row_gpu, cu_per_hour, rate_source in rows
-    ]
+
+    def analytics_attempts(
+        self,
+        *,
+        start: datetime | None = None,
+        end: datetime | None = None,
+        gpu: str | None = None,
+    ) -> list[AnalyticsRequest]:
+        predicate = (
+            "(json_extract(payload,'$.status')='succeeded'"
+            " OR json_extract(payload,'$.error')='capacity_exhausted'"
+            " OR (json_extract(payload,'$.status')='waiting'"
+            " AND json_extract(payload,'$.error')='provider_unavailable'"
+            " AND json_extract(payload,'$.allocated_gpu') IS NULL))"
+        )
+        return self._analytics_request_rows(
+            kind="AttemptRecord",
+            time_path="$.started_at",
+            gpu_path="$.gpu",
+            predicate=predicate,
+            start=start,
+            end=end,
+            gpu=gpu,
+        )
+
+    def analytics_sessions(
+        self,
+        *,
+        start: datetime | None = None,
+        end: datetime | None = None,
+        gpu: str | None = None,
+        require_gpu: bool = False,
+    ) -> list[AnalyticsSession]:
+        where = (
+            " FROM records WHERE kind='Session'"
+            " AND json_extract(payload,'$.started_at') IS NOT NULL"
+        )
+        params: dict[str, object] = {}
+        if gpu:
+            where += " AND json_extract(payload,'$.gpu')=:gpu"
+            params["gpu"] = str(gpu)
+        elif require_gpu:
+            where += (
+                " AND json_extract(payload,'$.gpu') IS NOT NULL"
+                " AND json_extract(payload,'$.gpu')!=''"
+            )
+        if end:
+            where += (
+                " AND julianday(json_extract(payload,'$.started_at'))<=julianday(:end)"
+            )
+            params["end"] = _sql_time_bound(end, margin=_SQL_TIME_MARGIN)
+        if start:
+            where += (
+                " AND (json_extract(payload,'$.ended_at') IS NULL"
+                " OR julianday(json_extract(payload,'$.ended_at'))>=julianday(:start))"
+            )
+            params["start"] = _sql_time_bound(start, margin=-_SQL_TIME_MARGIN)
+        query = (
+            "SELECT json_extract(payload,'$.started_at'),"
+            " json_extract(payload,'$.ended_at'),"
+            " json_extract(payload,'$.gpu'),"
+            " json_extract(payload,'$.rate.cu_per_hour'),"
+            " json_extract(payload,'$.rate.source')" + where
+        )
+        return [
+            AnalyticsSession(
+                started_at=datetime.fromisoformat(started_raw),
+                ended_at=datetime.fromisoformat(ended_raw) if ended_raw else None,
+                gpu=row_gpu,
+                cu_per_hour=float(cu_per_hour) if cu_per_hour is not None else None,
+                rate_source=rate_source,
+            )
+            for started_raw, ended_raw, row_gpu, cu_per_hour, rate_source in self._sql(
+                query, **params
+            )
+        ]

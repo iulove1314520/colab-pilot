@@ -5,7 +5,7 @@ from typing import Literal
 from pydantic import Field, ValidationError
 
 from models import Kind, Model, PluginSchema
-from storage import Problem
+from primitives import Problem
 
 
 class Clean(Model):

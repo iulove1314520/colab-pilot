@@ -4,7 +4,7 @@ import pytest
 
 from launch_plan import service
 from models import Session, TemplateInput
-from storage import now
+from primitives import now
 from test_contract import check
 from test_runtime import TASK, client, send, tick
 

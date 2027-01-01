@@ -17,7 +17,7 @@ from models import (
     TemplateInput,
 )
 from plugin_schemas import validate_form
-from storage import Problem, now
+from primitives import Problem, now
 
 
 def _save_template(store, data, id=None):

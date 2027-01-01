@@ -10,7 +10,6 @@
     "google_access.py": 384,
     "models.py": 411,
     "runtime.py": 366,
-    "storage.py": 506,
     "telegram_bot.py": 404,
     "telegram_views.py": 451,
     "web_auth.py": 357

@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock
 from aiogram.types import ForceReply, InlineKeyboardMarkup, ReplyKeyboardMarkup
 
 import telegram_bot
-from storage import Problem
+from primitives import Problem
 from telegram_commands import process_live_colab
 from telegram_views import zh_error
 from test_colab_live import authorize, fake_live_google, live_alloc_client

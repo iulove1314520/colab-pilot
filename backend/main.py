@@ -13,7 +13,7 @@ import runtime
 import stream
 import web_auth
 from contract import paths
-from storage import Database
+from database import Database
 
 
 def _validate_config(token: str | None, mode: str | None) -> tuple[str, str]:
