@@ -1,7 +1,7 @@
 import { InlineErrorBanner, PageLoadingSkeleton } from '@/components/ui/StateViews'
 import { useSettings } from '@/hooks'
 import { getErrorMessage } from '@/lib/utils'
-import type { Policy, Template } from '@/types/api'
+import type { Policy } from '@/types/api'
 import { DailySchedulePolicyPanel } from './DailySchedulePolicyPanel'
 import { DailyScheduleStatusPanel } from './DailyScheduleStatusPanel'
 import { DailyScheduleWindowForm } from './DailyScheduleWindowForm'
@@ -10,13 +10,11 @@ import { useDailyScheduleForm } from './useDailyScheduleForm'
 
 interface DailyAutoScheduleViewProps {
   draftPolicy: Policy
-  templates: Template[]
   initialPrefill: DailySchedulePrefill | null
 }
 
 export function DailyAutoScheduleView({
   draftPolicy,
-  templates,
   initialPrefill,
 }: DailyAutoScheduleViewProps) {
   const settingsQuery = useSettings()
@@ -27,6 +25,10 @@ export function DailyAutoScheduleView({
     error,
     refetch,
     form,
+    deployableTemplates,
+    draftTemplateCount,
+    templateIssue,
+    isTemplateBlockingSave,
     isDirty,
     activePrefill,
     validation,
@@ -91,7 +93,10 @@ export function DailyAutoScheduleView({
           defaultPolicyLoading={settingsQuery.isLoading}
           defaultPolicyError={settingsQuery.isError}
           templateId={form.template_id}
-          templates={templates}
+          deployableTemplates={deployableTemplates}
+          draftTemplateCount={draftTemplateCount}
+          templateIssue={templateIssue}
+          isTemplateBlockingSave={isTemplateBlockingSave}
           isDirty={isDirty}
           isSaving={isSaving}
           submitError={submitError}

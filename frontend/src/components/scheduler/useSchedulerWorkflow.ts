@@ -8,6 +8,7 @@ import {
   useCreateTask,
   useGpus,
   usePauseTask,
+  usePluginSchemas,
   usePreflightScheduler,
   useResumeTask,
   useTasks,
@@ -17,6 +18,11 @@ import { formatApiError, formatErrorCode } from '@/lib/domainLabels'
 import { formatDateTime } from '@/lib/utils'
 import { useDraftStore } from '@/stores/draftStore'
 import type { Bucket, Gpu, Hardware, Page, Preflight, Task, TaskState } from '@/types/api'
+import {
+  buildSchemaByKind,
+  partitionTemplatesByDeployability,
+  resolveBoundTemplateIssue,
+} from './templateSelectionUtils'
 
 const IN_FLIGHT_TASK_STATUSES: ReadonlySet<TaskState> = new Set([
   'queued',
@@ -69,10 +75,31 @@ export function useSchedulerWorkflow(activeTab: 'immediate' | 'daily' = 'immedia
     },
   )
 
-  const { data: templatesPage } = useTemplates()
+  const templatesQuery = useTemplates()
+  const schemasQuery = usePluginSchemas()
 
   const hardwareList = React.useMemo(() => gpusPage?.items ?? [], [gpusPage])
-  const templates = React.useMemo(() => templatesPage?.items ?? [], [templatesPage])
+  const templates = React.useMemo(() => templatesQuery.data?.items ?? [], [templatesQuery.data])
+  const schemaByKind = React.useMemo(
+    () => buildSchemaByKind(schemasQuery.data?.items ?? []),
+    [schemasQuery.data],
+  )
+  const { deployableTemplates, draftTemplates } = React.useMemo(
+    () => partitionTemplatesByDeployability(templates, schemaByKind),
+    [templates, schemaByKind],
+  )
+  const draftTemplateCount = draftTemplates.length
+  const templateCatalogReady = templatesQuery.isSuccess && schemasQuery.isSuccess
+  const templateIssue = React.useMemo(
+    () =>
+      resolveBoundTemplateIssue({
+        templateId: draft.templateId,
+        templates,
+        schemaByKind,
+        ready: templateCatalogReady,
+      }),
+    [draft.templateId, templates, schemaByKind, templateCatalogReady],
+  )
 
   const statsByGpu = React.useMemo(
     () => new Map<string, Bucket>((gpuAnalytics?.items ?? []).map((b) => [b.key, b])),
@@ -112,6 +139,10 @@ export function useSchedulerWorkflow(activeTab: 'immediate' | 'daily' = 'immedia
         toast.error('请先选择或授权 Google 账号')
         return
       }
+      if (templateIssue) {
+        toast.warning('当前绑定的自动部署模板已失效或为草稿，请先重置或重新选择可用模板')
+        return
+      }
       preflightBase.mutate({
         account_id: activeAccountId,
         policy: draft.policy,
@@ -133,6 +164,10 @@ export function useSchedulerWorkflow(activeTab: 'immediate' | 'daily' = 'immedia
     mutate: () => {
       if (!activeAccountId) {
         toast.error('请先在账号管理页面完成 Google OAuth 授权')
+        return
+      }
+      if (templateIssue) {
+        toast.warning('当前绑定的自动部署模板已失效或为草稿，请先重置或重新选择可用模板')
         return
       }
       startBase.mutate({
@@ -279,6 +314,9 @@ export function useSchedulerWorkflow(activeTab: 'immediate' | 'daily' = 'immedia
     statsByGpu,
     hwByGpu,
     templates,
+    deployableTemplates,
+    draftTemplateCount,
+    templateIssue,
     activeTask,
     isTaskInFlight,
     preflightResult,

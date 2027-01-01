@@ -1,6 +1,11 @@
 import * as React from 'react'
 import { toast } from 'sonner'
-import { useAutoSchedule, useUpdateAutoSchedule } from '@/hooks'
+import {
+  useAutoSchedule,
+  usePluginSchemas,
+  useTemplates,
+  useUpdateAutoSchedule,
+} from '@/hooks'
 import { getErrorMessage } from '@/lib/utils'
 import type { AutoScheduleInput, Policy } from '@/types/api'
 import {
@@ -13,6 +18,11 @@ import {
   type DailyScheduleFormState,
   type DailySchedulePrefill,
 } from './dailyScheduleUtils'
+import {
+  buildSchemaByKind,
+  partitionTemplatesByDeployability,
+  resolveBoundTemplateIssue,
+} from './templateSelectionUtils'
 
 const FALLBACK_FORM: DailyScheduleFormState = {
   enabled: false,
@@ -41,6 +51,8 @@ export function useDailyScheduleForm(
   initialPrefill: DailySchedulePrefill | null,
 ) {
   const scheduleQuery = useAutoSchedule()
+  const templatesQuery = useTemplates()
+  const schemasQuery = usePluginSchemas()
   const [draftOverride, setDraftOverride] = React.useState<DailyScheduleFormState | null>(null)
   const [dismissedPrefill, setDismissedPrefill] = React.useState<DailySchedulePrefill | null>(null)
   const [bannerDismissedFor, setBannerDismissedFor] = React.useState<DailySchedulePrefill | null>(
@@ -71,6 +83,29 @@ export function useDailyScheduleForm(
 
   const form = draftOverride ?? prefilledForm
   const isDirty = draftOverride !== null || prefillForForm !== null
+
+  const templates = React.useMemo(() => templatesQuery.data?.items ?? [], [templatesQuery.data])
+  const schemaByKind = React.useMemo(
+    () => buildSchemaByKind(schemasQuery.data?.items ?? []),
+    [schemasQuery.data],
+  )
+  const { deployableTemplates, draftTemplates } = React.useMemo(
+    () => partitionTemplatesByDeployability(templates, schemaByKind),
+    [templates, schemaByKind],
+  )
+  const draftTemplateCount = draftTemplates.length
+  const templateCatalogReady = templatesQuery.isSuccess && schemasQuery.isSuccess
+  const templateIssue = React.useMemo(
+    () =>
+      resolveBoundTemplateIssue({
+        templateId: form.template_id,
+        templates,
+        schemaByKind,
+        ready: templateCatalogReady,
+      }),
+    [form.template_id, templates, schemaByKind, templateCatalogReady],
+  )
+  const isTemplateBlockingSave = form.enabled && templateIssue !== null
 
   const updateMutation = useUpdateAutoSchedule({
     onSuccess: (updated) => {
@@ -157,6 +192,13 @@ export function useDailyScheduleForm(
     if (!validation.valid) {
       return
     }
+    if (isTemplateBlockingSave) {
+      setSubmitError({
+        message: '当前绑定的自动部署模板已失效或为草稿，请先重置为「不自动部署」或重新选择可用模板后再启用保存。',
+        isReadOnly: false,
+      })
+      return
+    }
     const payload: AutoScheduleInput = {
       enabled: form.enabled,
       timezone: form.timezone.trim(),
@@ -167,7 +209,7 @@ export function useDailyScheduleForm(
       template_id: form.template_id,
     }
     updateMutation.mutate(payload)
-  }, [form, updateMutation, validation.valid])
+  }, [form, isTemplateBlockingSave, updateMutation, validation.valid])
 
   return {
     schedule: scheduleQuery.data ?? null,
@@ -176,6 +218,10 @@ export function useDailyScheduleForm(
     error: scheduleQuery.error,
     refetch: scheduleQuery.refetch,
     form,
+    deployableTemplates,
+    draftTemplateCount,
+    templateIssue,
+    isTemplateBlockingSave,
     isDirty,
     activePrefill,
     validation,

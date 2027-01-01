@@ -87,7 +87,9 @@ function ImmediateTaskWorkspace({
     hardwareList,
     statsByGpu,
     hwByGpu,
-    templates,
+    deployableTemplates,
+    draftTemplateCount,
+    templateIssue,
     activeTask,
     isTaskInFlight,
     preflightResult,
@@ -195,7 +197,9 @@ function ImmediateTaskWorkspace({
             hasLastSubmitted={Boolean(lastSubmitted)}
             accounts={accounts}
             activeAccountId={activeAccountId}
-            templates={templates}
+            deployableTemplates={deployableTemplates}
+            draftTemplateCount={draftTemplateCount}
+            templateIssue={templateIssue}
             preflightResult={preflightResult}
             isTaskInFlight={isTaskInFlight}
             isPreflighting={preflightMutation.isPending}
@@ -249,7 +253,6 @@ export function SchedulerPage() {
         <div role="tabpanel" id="scheduler-panel-daily" aria-labelledby="scheduler-tab-daily">
           <DailyAutoScheduleView
             draftPolicy={workflow.draft.policy}
-            templates={workflow.templates}
             initialPrefill={locationPrefill}
           />
         </div>

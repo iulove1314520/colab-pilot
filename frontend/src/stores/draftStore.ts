@@ -61,6 +61,7 @@ interface DraftState {
   setSchedulerDraft: (draft: SchedulerFormDraft) => void
   recordLastSubmittedScheduler: (draft: SchedulerFormDraft) => void
   setDeploySelection: (patch: { sessionId?: string; templateId?: string; kind?: Kind | '' }) => void
+  clearDeletedTemplate: (templateId: string) => void
 }
 
 export const useDraftStore = create<DraftState>()(
@@ -100,6 +101,25 @@ export const useDraftStore = create<DraftState>()(
           deploySelectedKind:
             patch.kind !== undefined ? patch.kind : state.deploySelectedKind,
         })),
+      clearDeletedTemplate: (templateId) =>
+        set((state) => {
+          const matchesScheduler = state.schedulerDraft.templateId === templateId
+          const matchesLastSubmitted = state.lastSubmittedScheduler?.templateId === templateId
+          const matchesDeploy = state.deploySelectedTemplateId === templateId
+          if (!matchesScheduler && !matchesLastSubmitted && !matchesDeploy) {
+            return state
+          }
+          return {
+            schedulerDraft: matchesScheduler
+              ? { ...state.schedulerDraft, templateId: null }
+              : state.schedulerDraft,
+            lastSubmittedScheduler:
+              matchesLastSubmitted && state.lastSubmittedScheduler
+                ? { ...state.lastSubmittedScheduler, templateId: null }
+                : state.lastSubmittedScheduler,
+            deploySelectedTemplateId: matchesDeploy ? '' : state.deploySelectedTemplateId,
+          }
+        }),
     }),
     {
       name: 'colab-pilot-non-sensitive-drafts-v3',
