@@ -555,6 +555,19 @@ export function installApiFetchMock(options: ApiFetchMockOptions = {}): ApiFetch
       return jsonResponse(updated)
     }
 
+    if (method === 'DELETE' && updateTplMatch) {
+      const idx = templates.findIndex((t) => t.id === updateTplMatch[1])
+      if (idx === -1) {
+        return jsonResponse(
+          { code: 'not_found', message: 'Template not found', request_id: 'req_test_404', retry_after_seconds: null },
+          404,
+        )
+      }
+      const [removed] = templates.splice(idx, 1)
+      const ack: Ack = { id: removed.id, ok: true }
+      return jsonResponse(ack)
+    }
+
     const planMatch = path.match(/^\/templates\/([^/]+)\/plan$/)
     if (method === 'GET' && planMatch) {
       const plan = templatePlans[planMatch[1]] ?? templatePlans.tpl_clean

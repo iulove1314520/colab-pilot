@@ -1,14 +1,14 @@
 import { AlertTriangle, RefreshCw, RotateCcw, Save } from 'lucide-react'
 import { Link } from 'react-router'
+import { AutoDeployTemplateField } from '@/components/scheduler/AutoDeployTemplateField'
 import {
   PolicyAdvancedFieldsSection,
   PolicyTimingBudgetFields,
 } from '@/components/scheduler/PolicyNumericFields'
 import { mibToGb, secondsToMinutes } from '@/components/scheduler/schedulerUnits'
+import type { BoundTemplateIssue } from '@/components/scheduler/templateSelectionUtils'
 import { Button } from '@/components/ui/Button'
 import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
-import { Label, SelectField } from '@/components/ui/Input'
-import { KIND_LABELS } from '@/lib/domainLabels'
 import { cn } from '@/lib/utils'
 import type { Policy, Template } from '@/types/api'
 import { formatGpuChain, formatGpuChainWithVram } from './dailyScheduleUtils'
@@ -29,7 +29,10 @@ interface DailySchedulePolicyPanelProps {
   defaultPolicyLoading?: boolean
   defaultPolicyError?: boolean
   templateId: string | null
-  templates: Template[]
+  deployableTemplates: Template[]
+  draftTemplateCount: number
+  templateIssue: BoundTemplateIssue | null
+  isTemplateBlockingSave: boolean
   isDirty: boolean
   isSaving: boolean
   submitError: { message: string; isReadOnly: boolean } | null
@@ -183,7 +186,10 @@ export function DailySchedulePolicyPanel({
   defaultPolicyLoading = false,
   defaultPolicyError = false,
   templateId,
-  templates,
+  deployableTemplates,
+  draftTemplateCount,
+  templateIssue,
+  isTemplateBlockingSave,
   isDirty,
   isSaving,
   submitError,
@@ -203,21 +209,15 @@ export function DailySchedulePolicyPanel({
         description="可覆盖每日定时专用策略，或留空以继承系统默认设置"
       />
       <PanelBody className="space-y-4">
-        <div>
-          <Label htmlFor="daily-deploy-template">申请成功后自动部署模板</Label>
-          <SelectField
-            id="daily-deploy-template"
-            value={templateId ?? ''}
-            onChange={(e) => onTemplateChange(e.target.value || null)}
-          >
-            <option value="">不自动部署</option>
-            {templates.map((tpl) => (
-              <option key={tpl.id} value={tpl.id}>
-                {tpl.name}（{KIND_LABELS[tpl.kind]}）
-              </option>
-            ))}
-          </SelectField>
-        </div>
+        <AutoDeployTemplateField
+          id="daily-deploy-template"
+          templateId={templateId}
+          deployableTemplates={deployableTemplates}
+          draftTemplateCount={draftTemplateCount}
+          templateIssue={templateIssue}
+          isBlocking={isTemplateBlockingSave}
+          onChange={onTemplateChange}
+        />
 
         <div className="space-y-3">
           <label
@@ -287,6 +287,7 @@ export function DailySchedulePolicyPanel({
             type="button"
             variant="primary"
             size="lg"
+            disabled={isTemplateBlockingSave}
             loading={isSaving}
             onClick={onSave}
           >

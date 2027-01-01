@@ -66,6 +66,7 @@ export function TemplatesPage() {
   const navigate = useNavigate()
   const updateSchedulerDraft = useDraftStore((s) => s.updateSchedulerDraft)
   const setDeploySelection = useDraftStore((s) => s.setDeploySelection)
+  const clearDeletedTemplate = useDraftStore((s) => s.clearDeletedTemplate)
 
   const [editorOpen, setEditorOpen] = React.useState(false)
   const [editor, setEditor] = React.useState<EditorState>(EMPTY_EDITOR)
@@ -106,7 +107,8 @@ export function TemplatesPage() {
   })
 
   const deleteMutation = useDeleteTemplate({
-    onSuccess: () => {
+    onSuccess: (_ack, deletedId) => {
+      clearDeletedTemplate(deletedId)
       toast.info('模板已删除')
       setDeleteTarget(null)
     },
@@ -163,6 +165,11 @@ export function TemplatesPage() {
   }
 
   const handleUseTemplate = (tpl: Template) => {
+    const schema = schemaByKind.get(tpl.kind)
+    if (schema && !schema.deployable) {
+      toast.warning(`模板「${tpl.name}」为草稿状态，暂不支持直接部署`)
+      return
+    }
     updateSchedulerDraft({ templateId: tpl.id })
     setDeploySelection({ templateId: tpl.id, kind: tpl.kind })
     toast.success(`已绑定模板「${tpl.name}」`)
@@ -237,6 +244,7 @@ export function TemplatesPage() {
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           {templates.map((tpl) => {
             const schema = schemaByKind.get(tpl.kind)
+            const isDraftTemplate = Boolean(schema && !schema.deployable)
             return (
               <Panel
                 key={tpl.id}
@@ -247,9 +255,7 @@ export function TemplatesPage() {
                     <div className="flex flex-wrap items-center gap-2">
                       <span>{tpl.name}</span>
                       {tpl.is_default ? <Badge tone="active">默认模板</Badge> : null}
-                      {schema && !schema.deployable ? (
-                        <Badge tone="warn">草稿</Badge>
-                      ) : null}
+                      {isDraftTemplate ? <Badge tone="warn">草稿</Badge> : null}
                     </div>
                   }
                   description={`类型：${KIND_LABELS[tpl.kind]} · 更新于 ${formatDateTime(tpl.updated_at)}`}
@@ -257,6 +263,12 @@ export function TemplatesPage() {
                     <Button
                       variant="primary"
                       size="sm"
+                      disabled={isDraftTemplate}
+                      title={
+                        isDraftTemplate
+                          ? '草稿模板暂不支持直接部署，您仍可编辑、复制、导出或删除'
+                          : undefined
+                      }
                       onClick={() => handleUseTemplate(tpl)}
                     >
                       <Rocket className="h-3.5 w-3.5" />
@@ -265,6 +277,11 @@ export function TemplatesPage() {
                   }
                 />
                 <PanelBody className="space-y-3">
+                  {isDraftTemplate ? (
+                    <p className="rounded-md border border-status-warn/30 bg-status-warn-bg px-2.5 py-1.5 text-[11px] leading-relaxed text-status-warn">
+                      草稿模板暂不支持直接部署，您仍可编辑、复制、导出或删除此模板。
+                    </p>
+                  ) : null}
                   <div className="rounded-md border border-border-subtle bg-bg-inset px-3 py-2 font-mono text-[11px] text-text-secondary overflow-x-auto">
                     {Object.keys(tpl.parameters).length === 0
                       ? '{}'

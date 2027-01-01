@@ -1,13 +1,15 @@
 import { Play, RotateCcw, ShieldCheck } from 'lucide-react'
+import { AutoDeployTemplateField } from '@/components/scheduler/AutoDeployTemplateField'
 import {
   PolicyAdvancedFieldsSection,
   PolicyTimingBudgetFields,
 } from '@/components/scheduler/PolicyNumericFields'
 import { PreflightResultCard } from '@/components/scheduler/PreflightResultCard'
+import type { BoundTemplateIssue } from '@/components/scheduler/templateSelectionUtils'
 import { Button } from '@/components/ui/Button'
 import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
 import { Label, SelectField } from '@/components/ui/Input'
-import { ACCOUNT_STATUS_BADGE, KIND_LABELS } from '@/lib/domainLabels'
+import { ACCOUNT_STATUS_BADGE } from '@/lib/domainLabels'
 import type { SchedulerFormDraft } from '@/stores/draftStore'
 import type { Account, Policy, Preflight, Template } from '@/types/api'
 
@@ -24,7 +26,9 @@ interface SchedulerPolicyPanelProps {
   hasLastSubmitted: boolean
   accounts: Account[]
   activeAccountId: string
-  templates: Template[]
+  deployableTemplates: Template[]
+  draftTemplateCount: number
+  templateIssue: BoundTemplateIssue | null
   preflightResult: Preflight | null
   isTaskInFlight: boolean
   isPreflighting: boolean
@@ -41,7 +45,9 @@ export function SchedulerPolicyPanel({
   hasLastSubmitted,
   accounts,
   activeAccountId,
-  templates,
+  deployableTemplates,
+  draftTemplateCount,
+  templateIssue,
   preflightResult,
   isTaskInFlight,
   isPreflighting,
@@ -95,21 +101,15 @@ export function SchedulerPolicyPanel({
           showWaitPresets
         />
 
-        <div>
-          <Label htmlFor="sched-tpl">申请成功后自动部署模板</Label>
-          <SelectField
-            id="sched-tpl"
-            value={draft.templateId ?? ''}
-            onChange={(e) => onUpdateDraft({ templateId: e.target.value || null })}
-          >
-            <option value="">不自动部署</option>
-            {templates.map((tpl) => (
-              <option key={tpl.id} value={tpl.id}>
-                {tpl.name}（{KIND_LABELS[tpl.kind]}）
-              </option>
-            ))}
-          </SelectField>
-        </div>
+        <AutoDeployTemplateField
+          id="sched-tpl"
+          templateId={draft.templateId}
+          deployableTemplates={deployableTemplates}
+          draftTemplateCount={draftTemplateCount}
+          templateIssue={templateIssue}
+          isBlocking
+          onChange={(templateId) => onUpdateDraft({ templateId })}
+        />
 
         <PolicyAdvancedFieldsSection
           policy={draft.policy}
@@ -127,7 +127,9 @@ export function SchedulerPolicyPanel({
           <Button
             variant="secondary"
             size="lg"
-            disabled={draft.policy.priority.length === 0 || !activeAccountId}
+            disabled={
+              draft.policy.priority.length === 0 || !activeAccountId || Boolean(templateIssue)
+            }
             loading={isPreflighting}
             onClick={onPreflight}
           >
@@ -138,7 +140,10 @@ export function SchedulerPolicyPanel({
             variant="primary"
             size="lg"
             disabled={
-              isTaskInFlight || draft.policy.priority.length === 0 || !activeAccountId
+              isTaskInFlight ||
+              draft.policy.priority.length === 0 ||
+              !activeAccountId ||
+              Boolean(templateIssue)
             }
             loading={isStarting}
             onClick={onStart}
