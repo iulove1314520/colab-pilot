@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { AlertTriangle, LogIn, RefreshCw } from 'lucide-react'
+import { LogIn, RefreshCw, TriangleAlert } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { getWsConnectionDisplay } from '@/lib/domainLabels'
 import { cn } from '@/lib/utils'
@@ -59,7 +59,7 @@ export function ConnectionBanner({ onReconnect }: ConnectionBannerProps) {
     >
       <div className="mx-auto flex w-full max-w-[1440px] flex-wrap items-center justify-between gap-2.5">
         <div className="flex min-w-0 items-start gap-2">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           <div className="min-w-0 space-y-0.5">
             <p className="font-medium leading-5 text-text-primary">{display.bannerTitle}</p>
             <p className="leading-relaxed text-text-secondary">

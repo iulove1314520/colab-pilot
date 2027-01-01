@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { CheckCircle2, Clock, Gauge, Lock, Power } from 'lucide-react'
+import { CircleCheck, Clock, Gauge, Lock, Power } from 'lucide-react'
 import { Link } from 'react-router'
 import { SessionExtendControl } from '@/components/sessions/SessionExtendControl'
 import { StopSessionConfirmDialog } from '@/components/sessions/StopSessionConfirmDialog'
@@ -59,7 +59,7 @@ function SessionDeadlineCallout({
       </div>
       {isUnclaimed ? (
         <Button variant="primary" size="sm" loading={isClaiming} onClick={onClaim}>
-          <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+          <CircleCheck className="h-3.5 w-3.5" aria-hidden="true" />
           确认接管
         </Button>
       ) : null}

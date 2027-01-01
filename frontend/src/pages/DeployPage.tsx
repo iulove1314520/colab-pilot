@@ -1,4 +1,4 @@
-import { AlertTriangle } from 'lucide-react'
+import { TriangleAlert } from 'lucide-react'
 import { DeployConfigPanel } from '@/components/deploy/DeployConfigPanel'
 import { DeploymentProgressPanel } from '@/components/deploy/DeploymentProgressPanel'
 import { PluginSchemaCatalog } from '@/components/deploy/PluginSchemaCatalog'
@@ -53,7 +53,7 @@ export function DeployPage() {
     <div className="space-y-4">
       {isMockProvider ? (
         <div className="flex items-center gap-2 rounded-md border border-status-warn/30 bg-status-warn-bg px-3.5 py-2 text-xs text-status-warn">
-          <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+          <TriangleAlert className="h-3.5 w-3.5 shrink-0" />
           <span>
             当前为 <strong>仅模拟模式</strong>：纯净 GPU、ComfyUI、llama.cpp 与 Jupyter 均执行后台模拟阶段推进，不会下载真实模型或启动真实公网服务；MiniMax H3 仅支持保存草稿。
           </span>

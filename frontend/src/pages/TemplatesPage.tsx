@@ -2,11 +2,11 @@ import * as React from 'react'
 import {
   Copy,
   Download,
-  Edit3,
+  PenLine,
   Plus,
   Rocket,
   Star,
-  Trash2,
+  Trash,
   Upload,
 } from 'lucide-react'
 import { useNavigate } from 'react-router'
@@ -318,7 +318,7 @@ export function TemplatesPage() {
                         setEditorOpen(true)
                       }}
                     >
-                      <Edit3 className="h-3.5 w-3.5" />
+                      <PenLine className="h-3.5 w-3.5" />
                       编辑
                     </Button>
                     <Button
@@ -345,7 +345,7 @@ export function TemplatesPage() {
                       className="text-status-danger hover:text-status-danger"
                       onClick={() => setDeleteTarget(tpl)}
                     >
-                      <Trash2 className="h-3.5 w-3.5" />
+                      <Trash className="h-3.5 w-3.5" />
                       删除
                     </Button>
                   </div>

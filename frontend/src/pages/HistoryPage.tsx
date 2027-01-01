@@ -1,8 +1,8 @@
 import * as React from 'react'
 import {
-  AlertCircle,
   ChevronLeft,
   ChevronRight,
+  CircleAlert,
   Download,
   FileText,
   RotateCcw,
@@ -578,7 +578,7 @@ function HistoryFilterBar({
             role="alert"
             className="flex items-center gap-1.5 text-xs text-status-danger"
           >
-            <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <CircleAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             <span>起始日期不能晚于结束日期</span>
           </p>
         ) : null}

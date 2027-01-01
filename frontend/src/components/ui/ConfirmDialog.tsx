@@ -1,4 +1,4 @@
-import { AlertTriangle } from 'lucide-react'
+import { TriangleAlert } from 'lucide-react'
 import { Button } from './Button'
 import { Dialog, DialogContent } from './Dialog'
 
@@ -32,7 +32,7 @@ export function ConfirmDialog({
       <DialogContent title={title} description={description}>
         {warningNote ? (
           <div className="mb-4 flex items-start gap-2.5 rounded-md border border-status-danger/30 bg-status-danger-bg px-3 py-2.5 text-xs text-status-danger">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
             <span>{warningNote}</span>
           </div>
         ) : null}

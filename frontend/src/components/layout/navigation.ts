@@ -1,5 +1,6 @@
 import {
-  BarChart3,
+  ChartColumn,
+  CircleUserRound,
   Cpu,
   History,
   Layers,
@@ -8,7 +9,6 @@ import {
   Send,
   Server,
   Settings,
-  UserCircle2,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -27,9 +27,9 @@ export const NAV_ITEMS: NavItem[] = [
   { path: '/deploy', label: '应用部署', shortLabel: '部署', icon: Rocket, group: 'primary' },
   { path: '/templates', label: '部署模板', shortLabel: '模板', icon: Layers, group: 'primary' },
   { path: '/history', label: '历史记录', shortLabel: '历史', icon: History, group: 'primary' },
-  { path: '/analytics', label: '数据分析', shortLabel: '分析', icon: BarChart3, group: 'primary' },
+  { path: '/analytics', label: '数据分析', shortLabel: '分析', icon: ChartColumn, group: 'primary' },
   { path: '/telegram', label: 'Telegram', icon: Send, group: 'bottom' },
-  { path: '/account', label: '账号管理', icon: UserCircle2, group: 'bottom' },
+  { path: '/account', label: '账号管理', icon: CircleUserRound, group: 'bottom' },
   { path: '/settings', label: '系统设置', icon: Settings, group: 'bottom' },
 ]
 

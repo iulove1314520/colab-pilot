@@ -1,4 +1,4 @@
-import { AlertTriangle, RefreshCw, RotateCcw, Save } from 'lucide-react'
+import { RefreshCw, RotateCcw, Save, TriangleAlert } from 'lucide-react'
 import { Link } from 'react-router'
 import { AutoDeployTemplateField } from '@/components/scheduler/AutoDeployTemplateField'
 import {
@@ -262,7 +262,7 @@ export function DailySchedulePolicyPanel({
                 : 'border-status-danger/35 bg-status-danger-bg text-status-danger',
             )}
           >
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
             <div>
               {submitError.isReadOnly ? (
                 <div className="mb-0.5 font-semibold">后端只读模式限制</div>

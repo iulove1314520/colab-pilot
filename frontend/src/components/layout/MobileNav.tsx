@@ -1,6 +1,6 @@
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { NavLink } from 'react-router'
-import { MoreHorizontal, X } from 'lucide-react'
+import { Ellipsis, X } from 'lucide-react'
 import { Badge } from '@/components/ui/Badge'
 import { useHealth } from '@/hooks'
 import { useDialogFocusRestore } from '@/hooks/useDialogFocusRestore'
@@ -64,7 +64,7 @@ export function MobileBottomNav() {
           onClick={() => setDrawerOpen(true)}
           className="flex min-h-[54px] flex-col items-center justify-center gap-1 text-[10px] font-medium text-text-tertiary hover:text-text-primary"
         >
-          <MoreHorizontal className="h-4.5 w-4.5" aria-hidden="true" />
+          <Ellipsis className="h-4.5 w-4.5" aria-hidden="true" />
           <span>更多</span>
         </button>
       </div>

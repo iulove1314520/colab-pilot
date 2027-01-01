@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { AlertTriangle, ChevronLeft, ChevronRight, Timer } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Timer, TriangleAlert } from 'lucide-react'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { EMPTY_LOGS } from '@/components/ui/logConstants'
@@ -196,7 +196,7 @@ export function TaskDiagnosticsBody({ task, isTaskInFlight }: TaskDiagnosticsBod
 
       {task.error ? (
         <div className="flex items-start gap-2 rounded-md border border-status-warn/30 bg-status-warn-bg px-3 py-2 text-xs text-status-warn">
-          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <div>
             <span className="font-medium">最近一次错误：</span>
             <span>{formatErrorCode(task.error)}</span>

@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { AlertCircle, Clock, Inbox, RefreshCw } from 'lucide-react'
+import { CircleAlert, Clock, Inbox, RefreshCw } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from './Button'
 import { Skeleton } from './Skeleton'
@@ -41,7 +41,7 @@ export function ErrorState({
       role="alert"
       className="flex flex-col items-center justify-center rounded-lg border border-status-danger/30 bg-status-danger-bg px-6 py-10 text-center"
     >
-      <AlertCircle className="mb-2.5 h-5 w-5 text-status-danger" aria-hidden="true" />
+      <CircleAlert className="mb-2.5 h-5 w-5 text-status-danger" aria-hidden="true" />
       <p className="text-sm font-medium text-text-primary">{title}</p>
       <p className="mt-1 max-w-md text-xs text-text-secondary">
         {message || '无法连接后端服务或请求超时，请检查后端状态后重试。'}
@@ -78,7 +78,7 @@ export function InlineErrorBanner({
       )}
     >
       <div className="flex min-w-0 items-start gap-2">
-        <AlertCircle
+        <CircleAlert
           className="mt-0.5 h-3.5 w-3.5 shrink-0 text-status-danger"
           aria-hidden="true"
         />

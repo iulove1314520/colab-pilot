@@ -1,11 +1,11 @@
 import * as React from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import {
-  AlertCircle,
+  CircleAlert,
   Fingerprint,
   Info,
   KeyRound,
-  Loader2,
+  LoaderCircle,
   LogOut,
   RefreshCw,
   ServerOff,
@@ -132,7 +132,7 @@ function AuthCredentialsForm({
           role="alert"
           className="flex items-start gap-2 rounded-md border border-status-danger/30 bg-status-danger-bg px-3 py-2 text-xs text-status-danger"
         >
-          <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
           <span>{displayError}</span>
         </div>
       ) : null}
@@ -380,7 +380,7 @@ export function AuthGate({
     return (
       <div className="flex min-h-dvh w-full items-center justify-center bg-bg-base text-text-secondary">
         <div className="flex items-center gap-2 text-xs">
-          <Loader2 className="h-4 w-4 animate-spin text-accent" />
+          <LoaderCircle className="h-4 w-4 animate-spin text-accent" />
           <span>正在验证会话状态...</span>
         </div>
       </div>

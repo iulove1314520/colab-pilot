@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { ArrowRight, Cpu, Link2, Pause, Play, Rocket, Square } from 'lucide-react'
+import { ArrowRight, Cpu, LinkHorizontal, Pause, Play, Rocket, Square } from 'lucide-react'
 import { Link } from 'react-router'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/Badge'
@@ -33,7 +33,7 @@ function DisconnectedHero({ account }: { account: Account | null }) {
     >
       <div className="flex min-w-0 items-start gap-3">
         <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-accent/15 text-accent">
-          <Link2 className="h-4 w-4" aria-hidden="true" />
+          <LinkHorizontal className="h-4 w-4" aria-hidden="true" />
         </span>
         <div className="min-w-0">
           <h2 className="text-sm font-semibold text-text-primary">
