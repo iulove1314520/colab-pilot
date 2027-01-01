@@ -1,14 +1,14 @@
 import * as React from 'react'
 import {
-  AlertTriangle,
   Ban,
-  CheckCircle2,
   Circle,
-  Loader2,
-  MinusCircle,
+  CircleCheck,
+  CircleMinus,
+  CircleX,
+  LoaderCircle,
   RefreshCw,
   Square,
-  XCircle,
+  TriangleAlert,
 } from 'lucide-react'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
@@ -33,10 +33,10 @@ function formatDeploymentError(err: Deployment['error']): string | null {
 }
 
 function StageStatusIcon({ status }: { status: Stage['status'] }) {
-  if (status === 'succeeded') return <CheckCircle2 className="h-3.5 w-3.5 text-accent" />
-  if (status === 'running') return <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" />
-  if (status === 'failed') return <XCircle className="h-3.5 w-3.5 text-status-danger" />
-  if (status === 'skipped') return <MinusCircle className="h-3.5 w-3.5 text-text-tertiary" />
+  if (status === 'succeeded') return <CircleCheck className="h-3.5 w-3.5 text-accent" />
+  if (status === 'running') return <LoaderCircle className="h-3.5 w-3.5 animate-spin text-accent" />
+  if (status === 'failed') return <CircleX className="h-3.5 w-3.5 text-status-danger" />
+  if (status === 'skipped') return <CircleMinus className="h-3.5 w-3.5 text-text-tertiary" />
   if (status === 'cancelled') return <Ban className="h-3.5 w-3.5 text-status-warn" />
   return <Circle className="h-3.5 w-3.5 text-text-tertiary" />
 }
@@ -236,7 +236,7 @@ function DeploymentMetaBanner({
           role="status"
           className="flex items-start gap-2 rounded-md border border-status-warn/30 bg-status-warn-bg px-3 py-2 text-xs text-status-warn"
         >
-          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <span>{unavailableReason}</span>
         </div>
       ) : null}

@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { AlertTriangle, FileCode2, Rocket, RotateCcw, Save } from 'lucide-react'
+import { FileCodeCorner, Rocket, RotateCcw, Save, TriangleAlert } from 'lucide-react'
 import { Link } from 'react-router'
 import { SchemaForm } from '@/components/deploy/SchemaForm'
 import { Badge } from '@/components/ui/Badge'
@@ -94,7 +94,7 @@ function UnclaimedSessionBanner({
       className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-status-warn/30 bg-status-warn-bg px-3 py-2 text-xs text-status-warn"
     >
       <div className="flex items-center gap-2">
-        <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        <TriangleAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
         <span>当前实例处于待接管状态，需先接管后才能部署{deadlineSuffix}</span>
       </div>
       <Button
@@ -124,7 +124,7 @@ function DeployPlanPreview({
     <div className="rounded-md border border-border-default bg-bg-inset p-3.5 text-xs space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 font-semibold text-text-primary">
-          <FileCode2 className="h-3.5 w-3.5 text-accent" />
+          <FileCodeCorner className="h-3.5 w-3.5 text-accent" />
           <span>部署计划预览</span>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
@@ -356,7 +356,7 @@ export function DeployConfigPanel({
       <PanelBody className="space-y-4">
         {!activeSchema.deployable ? (
           <div className="flex items-start gap-2 rounded-md border border-status-warn/30 bg-status-warn-bg px-3 py-2 text-xs text-status-warn">
-            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
             <span>
               <strong>{KIND_LABELS[activeSchema.kind]}</strong> 当前暂不支持直接部署：仅支持校验并保存为模板草稿。
             </span>
@@ -368,7 +368,7 @@ export function DeployConfigPanel({
             role="status"
             className="flex items-start gap-2 rounded-md border border-status-warn/30 bg-status-warn-bg px-3 py-2 text-xs text-status-warn"
           >
-            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             <span>{sessionFallbackNotice}</span>
           </div>
         ) : null}

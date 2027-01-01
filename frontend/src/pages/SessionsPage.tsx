@@ -1,12 +1,12 @@
 import * as React from 'react'
 import {
-  AlertTriangle,
-  CheckCircle2,
+  CircleCheck,
   Lock,
   Power,
   RefreshCw,
   Shield,
   Terminal,
+  TriangleAlert,
 } from 'lucide-react'
 import { Link } from 'react-router'
 import { SessionExtendControl } from '@/components/sessions/SessionExtendControl'
@@ -114,7 +114,7 @@ const MetricsStaleBanner = React.memo(function MetricsStaleBanner({
       role="status"
       className="flex items-start gap-2 rounded-md border border-status-warn/30 bg-status-warn-bg px-3 py-2 text-xs text-status-warn"
     >
-      <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+      <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
       <span>
         {isError
           ? '监控刷新失败，以下读数为历史快照（已过期，非实时值）。'
@@ -369,7 +369,7 @@ export function SessionsPage() {
                             loading={claimMutation.isPending}
                             onClick={() => claimMutation.mutate(activeSession.id)}
                           >
-                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            <CircleCheck className="h-3.5 w-3.5" />
                             确认接管
                           </Button>
                         ) : null}

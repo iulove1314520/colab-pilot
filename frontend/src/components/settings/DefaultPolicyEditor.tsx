@@ -1,4 +1,4 @@
-import { AlertTriangle, ChevronDown, ChevronUp } from 'lucide-react'
+import { ChevronDown, ChevronUp, TriangleAlert } from 'lucide-react'
 import {
   gbToMib,
   mibToGb,
@@ -125,7 +125,7 @@ export function DefaultPolicyEditor({
             role="alert"
             className="flex items-center gap-2 rounded-md border border-status-danger/35 bg-status-danger-bg px-3 py-2 text-xs text-status-danger"
           >
-            <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <TriangleAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             <span>
               {isEmptyPriority
                 ? '请至少选择 1 个默认 GPU（最多 5 个）后再保存系统设置。'

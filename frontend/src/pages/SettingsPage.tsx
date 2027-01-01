@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { AlertTriangle, Fingerprint, RotateCcw, Save, Server, Trash2 } from 'lucide-react'
+import { Fingerprint, RotateCcw, Save, Server, Trash, TriangleAlert } from 'lucide-react'
 import { useLocation } from 'react-router'
 import { toast } from 'sonner'
 import { ApiError } from '@/api/client'
@@ -345,7 +345,7 @@ export function SettingsPage() {
               role="status"
               className="flex items-center gap-2 rounded-md border border-status-warn/30 bg-status-warn-bg px-3.5 py-2.5 text-xs text-status-warn"
             >
-              <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <TriangleAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>{lockBannerMessage}</span>
             </div>
           ) : null}
@@ -475,7 +475,7 @@ export function SettingsPage() {
               role="status"
               className="flex items-start gap-2 rounded-md border border-status-warn/30 bg-status-warn-bg px-3.5 py-2.5 text-xs text-status-warn"
             >
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
               <span>{passkeyCapability.notice}</span>
             </div>
           ) : null}
@@ -532,7 +532,7 @@ export function SettingsPage() {
                     className="text-status-danger hover:text-status-danger"
                     onClick={() => setDeletePasskeyTarget(pk)}
                   >
-                    <Trash2 className="h-3.5 w-3.5" />
+                    <Trash className="h-3.5 w-3.5" />
                     删除
                   </Button>
                 </div>

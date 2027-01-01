@@ -1,11 +1,11 @@
 import * as React from 'react'
 import {
-  AlertTriangle,
   ExternalLink,
   LogIn,
   LogOut,
   RefreshCw,
   ShieldCheck,
+  TriangleAlert,
   Zap,
 } from 'lucide-react'
 import { toast } from 'sonner'
@@ -80,7 +80,7 @@ function AccountCard({
             className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-status-danger/30 bg-status-danger-bg px-3 py-2 text-xs text-status-danger"
           >
             <div className="flex items-center gap-2">
-              <AlertTriangle className="h-4 w-4 shrink-0" />
+              <TriangleAlert className="h-4 w-4 shrink-0" />
               <span>Google 授权已失效，请重新完成 OAuth 授权。</span>
             </div>
             <Button
@@ -211,7 +211,7 @@ export function AccountPage() {
           role="status"
           className="flex items-start gap-2.5 rounded-lg border border-status-warn/30 bg-status-warn-bg px-4 py-3 text-xs text-status-warn"
         >
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           <span>{nonColabNotice}</span>
         </div>
       ) : null}

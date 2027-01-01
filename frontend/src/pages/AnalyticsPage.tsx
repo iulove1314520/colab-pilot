@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { BarChart3, CalendarClock, Clock, Cpu, TrendingUp } from 'lucide-react'
+import { CalendarClock, ChartColumn, Clock, Cpu, TrendingUp } from 'lucide-react'
 import { useNavigate } from 'react-router'
 import { MetricChart } from '@/components/charts/MetricChart'
 import {
@@ -629,7 +629,7 @@ export function AnalyticsPage() {
           <MetricCard
             label="平均等待时间"
             value={weightedAvgWait !== null ? formatDurationSeconds(weightedAvgWait) : '--'}
-            icon={<BarChart3 className="h-4 w-4" />}
+            icon={<ChartColumn className="h-4 w-4" />}
             subtext="仅统计成功分配任务"
           />
         </div>

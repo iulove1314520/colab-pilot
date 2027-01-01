@@ -1,4 +1,4 @@
-import { AlertTriangle, RotateCcw } from 'lucide-react'
+import { RotateCcw, TriangleAlert } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { Label, SelectField } from '@/components/ui/Input'
 import { KIND_LABELS } from '@/lib/domainLabels'
@@ -67,7 +67,7 @@ export function AutoDeployTemplateField({
           data-testid="stale-template-notice"
           className="mt-2 flex items-start gap-2.5 rounded-lg border border-status-warn/35 bg-status-warn-bg px-3 py-2.5 text-xs leading-relaxed text-status-warn"
         >
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           <div className="min-w-0 flex-1 space-y-1.5">
             <div className="font-semibold">
               {templateIssue.reason === 'non_deployable'
