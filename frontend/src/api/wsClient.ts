@@ -262,7 +262,6 @@ class RealtimeClient {
       // ignore close errors on stale socket
     }
     useUiStore.getState().setWsState('reconnecting', {
-      closeCode: null,
       closeReason: 'heartbeat_timeout',
       nextRetryAt: null,
     })
@@ -343,7 +342,6 @@ class RealtimeClient {
         if (ev.code === 4401) {
           this.clearReconnectTimer()
           useUiStore.getState().setWsState('auth_failed', {
-            closeCode: 4401,
             closeReason: 'auth_expired',
             nextRetryAt: null,
           })
@@ -355,14 +353,12 @@ class RealtimeClient {
         if (ev.code === 4403) {
           this.clearReconnectTimer()
           useUiStore.getState().setWsState('disconnected', {
-            closeCode: 4403,
             closeReason: 'origin_rejected',
             nextRetryAt: null,
           })
           return
         }
         useUiStore.getState().setWsState('reconnecting', {
-          closeCode: ev.code || null,
           closeReason: 'connection_lost',
           nextRetryAt: null,
         })
@@ -378,7 +374,6 @@ class RealtimeClient {
       this.clearWatchdogTimer()
       this.lastFrameAt = null
       useUiStore.getState().setWsState('disconnected', {
-        closeCode: null,
         closeReason: 'connection_lost',
         nextRetryAt: null,
       })

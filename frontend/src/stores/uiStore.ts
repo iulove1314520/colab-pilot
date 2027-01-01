@@ -5,7 +5,6 @@ import type { AppNotification, ConnectionState, WsCloseReason } from '@/types/ap
 export type ThemeMode = 'dark' | 'light' | 'system'
 
 export interface WsStateMeta {
-  closeCode?: number | null
   closeReason?: WsCloseReason | null
   nextRetryAt?: number | null
 }
@@ -15,7 +14,6 @@ interface UiState {
   sidebarCollapsed: boolean
   mobileDrawerOpen: boolean
   wsState: ConnectionState
-  wsCloseCode: number | null
   wsCloseReason: WsCloseReason | null
   wsNextRetryAt: number | null
   notifications: AppNotification[]
@@ -47,7 +45,6 @@ export const useUiStore = create<UiState>()(
       sidebarCollapsed: false,
       mobileDrawerOpen: false,
       wsState: 'disconnected',
-      wsCloseCode: null,
       wsCloseReason: null,
       wsNextRetryAt: null,
       notifications: [],
@@ -67,14 +64,11 @@ export const useUiStore = create<UiState>()(
           wsState === 'connected'
             ? {
                 wsState,
-                wsCloseCode: null,
                 wsCloseReason: null,
                 wsNextRetryAt: null,
               }
             : {
                 wsState,
-                wsCloseCode:
-                  meta && 'closeCode' in meta ? (meta.closeCode ?? null) : s.wsCloseCode,
                 wsCloseReason:
                   meta && 'closeReason' in meta ? (meta.closeReason ?? null) : s.wsCloseReason,
                 wsNextRetryAt:
