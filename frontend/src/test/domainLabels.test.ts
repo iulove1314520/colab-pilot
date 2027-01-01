@@ -3,14 +3,12 @@ import contractEnumsRaw from '../../../contracts/enums.json?raw'
 import openApiRaw from '../../../contracts/openapi.json?raw'
 import {
   ACCOUNT_STATUS_BADGE,
-  API_ERROR_CODE_LABELS,
   AUTO_SCHEDULE_OUTCOME_BADGE,
   DEFAULT_ERROR_LABEL,
   DEPLOY_STATUS_BADGE,
   ERROR_CODE_LABELS,
   formatApiError,
   formatErrorCode,
-  formatWsEventLabel,
   getHistoryStatusBadge,
   getMetricsSourceBadge,
   getPluginSourceLabel,
@@ -34,7 +32,7 @@ import {
   WS_STATE_BADGE,
 } from '@/lib/domainLabels'
 import { ApiError } from '@/api/client'
-import type { ConnectionState, ErrorCode } from '@/types/api'
+import type { ConnectionState, ErrorCode, EventType } from '@/types/api'
 
 const contractEnums = JSON.parse(contractEnumsRaw) as Record<string, string[]>
 const openApi = JSON.parse(openApiRaw) as {
@@ -215,7 +213,6 @@ describe('domainLabels completeness against contracts/enums.json', () => {
     const openApiEventTypes = [...openApi.components.schemas.EventType.enum].sort()
 
     expect(Object.keys(ERROR_CODE_LABELS).sort()).toEqual(openApiErrorCodes)
-    expect(API_ERROR_CODE_LABELS).toBe(ERROR_CODE_LABELS)
     expect(Object.keys(WS_EVENT_LABELS).sort()).toEqual(openApiEventTypes)
 
     for (const code of openApiErrorCodes) {
@@ -226,7 +223,7 @@ describe('domainLabels completeness against contracts/enums.json', () => {
     }
 
     for (const eventType of openApiEventTypes) {
-      const label = formatWsEventLabel(eventType)
+      const label = WS_EVENT_LABELS[eventType as EventType]
       expect(label, `WS_EVENT_LABELS["${eventType}"] should contain Chinese text`).toMatch(/[\u4e00-\u9fff]/)
       expect(label).not.toBe(eventType)
       expect(label).not.toMatch(/[a-z]+\.[a-z]+/)
@@ -236,7 +233,6 @@ describe('domainLabels completeness against contracts/enums.json', () => {
     expect(formatErrorCode('rate_limited', { retryAfterSeconds: 45 })).toContain('45 秒')
     expect(formatErrorCode('future_unmapped_error_code')).toBe(DEFAULT_ERROR_LABEL)
     expect(formatErrorCode('future_unmapped_error_code')).not.toContain('future_unmapped_error_code')
-    expect(formatWsEventLabel('future.unknown')).toBe('状态已更新')
   })
 
   it('formats ApiError codes into localized Simplified Chinese messages', () => {
@@ -253,9 +249,9 @@ describe('domainLabels completeness against contracts/enums.json', () => {
       'plugin_untrusted',
     ]
     for (const code of requiredCodes) {
-      expect(API_ERROR_CODE_LABELS[code]).toBeTruthy()
+      expect(ERROR_CODE_LABELS[code]).toBeTruthy()
       const formatted = formatApiError(new ApiError(code, 409, code), '操作失败')
-      expect(formatted).toBe(API_ERROR_CODE_LABELS[code])
+      expect(formatted).toBe(ERROR_CODE_LABELS[code])
       expect(formatted).not.toBe(code)
     }
 

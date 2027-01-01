@@ -354,8 +354,6 @@ export const ERROR_CODE_LABELS: Record<ErrorCode, string> = {
   internal_error: '服务端发生内部错误，请稍后重试',
 }
 
-export const API_ERROR_CODE_LABELS: Record<ErrorCode, string> = ERROR_CODE_LABELS
-
 export const WS_EVENT_LABELS: Record<EventType, string> = {
   'task.started': '调度已开始',
   'task.updated': '调度状态已更新',
@@ -378,13 +376,6 @@ export const WS_EVENT_LABELS: Record<EventType, string> = {
   'auto_schedule.updated': '每日定时调度已更新',
   'template.updated': '部署模板已更新',
   resync_required: '需要重新同步状态',
-}
-
-export function formatWsEventLabel(type: EventType | string): string {
-  if (type in WS_EVENT_LABELS) {
-    return WS_EVENT_LABELS[type as EventType]
-  }
-  return '状态已更新'
 }
 
 function appendRetryAfter(label: string, retryAfterSeconds?: number | null): string {
