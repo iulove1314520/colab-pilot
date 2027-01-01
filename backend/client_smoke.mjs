@@ -36,7 +36,7 @@ const bundle = await rolldown({
       resolveId: id => (id === 'pilot-client' ? '\0pilot-client' : null),
       load: id =>
         id === '\0pilot-client'
-          ? "export {api} from '@/api/endpoints'; export {useAuthStore} from '@/stores/authStore'"
+          ? "export {api} from '@/api/endpoints'; export {configureApiAuth} from '@/api/client'; export {useAuthStore} from '@/stores/authStore'"
           : null,
     },
   ],
@@ -44,7 +44,13 @@ const bundle = await rolldown({
 const { output } = await bundle.generate({ format: 'es' })
 await bundle.close()
 const code = Buffer.from(output[0].code).toString('base64')
-const { api, useAuthStore } = await import('data:text/javascript;base64,' + code)
+const { api, configureApiAuth, useAuthStore } = await import('data:text/javascript;base64,' + code)
+configureApiAuth({
+  getOperatorToken: () => useAuthStore.getState().operatorToken,
+  onSessionExpired: reason => {
+    useAuthStore.getState().markSessionExpired(reason)
+  },
+})
 
 await assert.rejects(api.getHealth(), e => e.status === 401 && !!e.requestId)
 useAuthStore.getState().setOperatorToken(process.env.SMOKE_TOKEN)
