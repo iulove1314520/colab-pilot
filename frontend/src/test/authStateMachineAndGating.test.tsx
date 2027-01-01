@@ -286,6 +286,230 @@ describe('Auth state machine, startup outage retry, and non-destructive re-auth 
       screen.queryByRole('button', { name: /使用 Passkey \/ 1Password 登录/ }),
     ).not.toBeInTheDocument()
   })
+
+  it('shows invalid Operator Token copy on LoginScreen HTTP 401 without marking session expired', async () => {
+    const user = userEvent.setup()
+    fetchHandle = installApiFetchMock()
+    resetAuthStore({
+      authStatus: 'unauthenticated',
+      authenticated: false,
+      authMethod: 'none',
+      passkeyRegistered: false,
+      passkeySupported: false,
+    })
+
+    fetchHandle.fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ code: 'unauthorized', message: 'invalid token' }), {
+        status: 401,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    )
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter>
+          <LoginScreen />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+
+    await user.type(screen.getByLabelText('Operator Token'), 'wrong-token')
+    await user.click(screen.getByRole('button', { name: /登录管理面板/ }))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Operator Token 无效，请检查后重试。')
+    expect(alert).not.toHaveTextContent('登录状态已失效')
+    expect(useAuthStore.getState().authStatus).toBe('unauthenticated')
+    expect(useAuthStore.getState().lastAuthError).toBeNull()
+  })
+
+  it('shows invalid Operator Token copy in ReauthModal when re-auth token fails with HTTP 401', async () => {
+    const user = userEvent.setup()
+    fetchHandle = installApiFetchMock()
+    resetAuthStore({
+      authStatus: 'session_expired',
+      authenticated: false,
+      authMethod: 'none',
+      lastAuthError: '管理端登录状态已失效，请重新登录。',
+      passkeyRegistered: false,
+      passkeySupported: false,
+    })
+
+    fetchHandle.fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ code: 'unauthorized', message: 'invalid token' }), {
+        status: 401,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    )
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter>
+          <AuthGate enforceGate>
+            <div>Protected workspace</div>
+          </AuthGate>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+
+    expect(screen.getByRole('alert')).toHaveTextContent('管理端登录状态已失效，请重新登录。')
+
+    await user.type(screen.getByLabelText('Operator Token'), 'bad-reauth-token')
+    await user.click(screen.getByRole('button', { name: /重新验证并继续/ }))
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent('Operator Token 无效，请检查后重试。')
+    })
+    expect(useAuthStore.getState().authStatus).toBe('session_expired')
+  })
+
+  it('shows Passkey failure copy on LoginScreen when passkey verify returns HTTP 401', async () => {
+    const user = userEvent.setup()
+    fetchHandle = installApiFetchMock()
+    vi.spyOn(webauthn, 'isWebAuthnSupported').mockReturnValue(true)
+    vi.spyOn(webauthn, 'parseRequestOptionsFromJSON').mockReturnValue({
+      challenge: new Uint8Array([1, 2, 3]),
+    })
+    vi.spyOn(webauthn, 'serializeAssertionCredential').mockReturnValue({
+      id: 'cred-1',
+      rawId: 'cred-1',
+      type: 'public-key',
+      response: {},
+    })
+
+    const originalCredentials = Object.getOwnPropertyDescriptor(navigator, 'credentials')
+    Object.defineProperty(navigator, 'credentials', {
+      configurable: true,
+      value: {
+        get: vi.fn().mockResolvedValue({ id: 'cred-1' } as unknown as PublicKeyCredential),
+      },
+    })
+
+    try {
+      resetAuthStore({
+        authStatus: 'unauthenticated',
+        authenticated: false,
+        authMethod: 'none',
+        passkeyRegistered: true,
+        passkeySupported: true,
+      })
+
+      fetchHandle.fetchMock
+        .mockResolvedValueOnce(
+          new Response(JSON.stringify({ challenge: 'AQID' }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        )
+        .mockResolvedValueOnce(
+          new Response(JSON.stringify({ code: 'unauthorized', message: 'passkey verify failed' }), {
+            status: 401,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        )
+
+      const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      render(
+        <QueryClientProvider client={queryClient}>
+          <MemoryRouter>
+            <LoginScreen />
+          </MemoryRouter>
+        </QueryClientProvider>,
+      )
+
+      await user.click(screen.getByRole('button', { name: /使用 Passkey \/ 1Password 登录/ }))
+
+      const alert = await screen.findByRole('alert')
+      expect(alert).toHaveTextContent('Passkey 验证失败，请重试。')
+      expect(alert).not.toHaveTextContent('登录状态已失效')
+      expect(useAuthStore.getState().authStatus).toBe('unauthenticated')
+    } finally {
+      if (originalCredentials) {
+        Object.defineProperty(navigator, 'credentials', originalCredentials)
+      } else {
+        delete (navigator as unknown as { credentials?: unknown }).credentials
+      }
+    }
+  })
+
+  it('preserves login HTTP 429 rate-limit copy with Retry-After and non-401 error formatting', async () => {
+    const user = userEvent.setup()
+    fetchHandle = installApiFetchMock()
+    resetAuthStore({
+      authStatus: 'unauthenticated',
+      authenticated: false,
+      authMethod: 'none',
+      passkeyRegistered: false,
+      passkeySupported: false,
+    })
+
+    fetchHandle.fetchMock
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ code: 'rate_limited', message: 'too many requests' }), {
+          status: 429,
+          headers: {
+            'Content-Type': 'application/json',
+            'Retry-After': '45',
+          },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ code: 'internal_error', message: 'internal_error' }), {
+          status: 500,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      )
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter>
+          <LoginScreen />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+
+    await user.type(screen.getByLabelText('Operator Token'), 'some-token')
+    await user.click(screen.getByRole('button', { name: /登录管理面板/ }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '请求过于频繁，请稍后再试（约 45 秒后可重试）',
+    )
+
+    await user.click(screen.getByRole('button', { name: /登录管理面板/ }))
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent('服务端发生内部错误，请稍后重试')
+    })
+  })
+
+  it('preserves unauthorized session-expiry copy and markSessionExpired on authenticated routes', async () => {
+    fetchHandle = installApiFetchMock()
+    resetAuthStore()
+
+    fetchHandle.fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ code: 'unauthorized', message: 'session expired' }), {
+        status: 401,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    )
+
+    let caughtError: unknown = null
+    try {
+      await apiRequest('/dashboard')
+    } catch (err) {
+      caughtError = err
+    }
+
+    expect(caughtError).toBeInstanceOf(ApiError)
+    expect((caughtError as ApiError).status).toBe(401)
+    expect((caughtError as ApiError).code).toBe('unauthorized')
+    expect((caughtError as ApiError).message).toBe('登录状态已失效，请重新登录')
+    expect(useAuthStore.getState().authStatus).toBe('session_expired')
+    expect(useAuthStore.getState().lastAuthError).toBe('管理端登录状态已失效，请重新登录。')
+  })
 })
 
 describe('Capability gating in SettingsPage and AccountPage', () => {

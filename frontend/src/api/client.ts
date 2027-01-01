@@ -69,19 +69,28 @@ async function parseApiErrorResponse(
     // ignore non-JSON error body
   }
 
-  const fallbackMessage = `请求失败 (${res.status})`
-  const message = formatErrorCode(rawCode ?? rawMessage ?? code, {
-    retryAfterSeconds,
-    fallback: fallbackMessage,
-  })
-
   const isPublicAuthAttempt =
     cleanPath === '/auth/session' ||
     cleanPath === '/auth/session/login' ||
     cleanPath === '/auth/passkey/login/verify' ||
     cleanPath === '/auth/passkey/login/options'
 
-  if ((res.status === 401 || code === 'unauthorized') && !isPublicAuthAttempt) {
+  const isUnauthorized = res.status === 401 || code === 'unauthorized'
+
+  let message: string
+  if (isPublicAuthAttempt && isUnauthorized && cleanPath === '/auth/session/login') {
+    message = 'Operator Token 无效，请检查后重试。'
+  } else if (isPublicAuthAttempt && isUnauthorized && cleanPath === '/auth/passkey/login/verify') {
+    message = 'Passkey 验证失败，请重试。'
+  } else {
+    const fallbackMessage = `请求失败 (${res.status})`
+    message = formatErrorCode(rawCode ?? rawMessage ?? code, {
+      retryAfterSeconds,
+      fallback: fallbackMessage,
+    })
+  }
+
+  if (isUnauthorized && !isPublicAuthAttempt) {
     useAuthStore
       .getState()
       .markSessionExpired('管理端登录状态已失效，请重新登录。')
