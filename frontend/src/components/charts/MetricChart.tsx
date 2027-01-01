@@ -37,7 +37,7 @@ export interface MetricChartProps {
   heightClass?: string
   margin?: { top?: number; right?: number; left?: number; bottom?: number }
   yAxisUnit?: string
-  yAxisWidth?: number
+  yAxisWidth?: number | 'auto'
   isLoading?: boolean
   loadingLabel?: string
   isRefreshing?: boolean
@@ -74,7 +74,7 @@ function MetricChartCanvas({
   heightClass: string
   margin: { top?: number; right?: number; left?: number; bottom?: number }
   yAxisUnit?: string
-  yAxisWidth?: number
+  yAxisWidth?: number | 'auto'
   isRefreshing?: boolean
 }) {
   const ChartComponent = variant === 'line' ? LineChart : BarChart

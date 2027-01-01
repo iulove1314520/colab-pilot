@@ -39,7 +39,7 @@ import {
 import type { HistoryItem } from '@/types/api'
 
 const DASHBOARD_CHART_MARGIN = { top: 14, right: 12, left: 4, bottom: 0 }
-const DASHBOARD_CHART_Y_AXIS_WIDTH = 72
+const DASHBOARD_CHART_Y_AXIS_WIDTH = 'auto' as const
 
 const DASHBOARD_TOOLTIP_FORMATTER = (value: unknown): [string, string] => [
   value != null ? `${Number(value).toFixed(2)} CU` : '不可用',

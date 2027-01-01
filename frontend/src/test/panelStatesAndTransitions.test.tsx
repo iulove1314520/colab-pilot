@@ -372,7 +372,7 @@ describe('DashboardPage CU trend Y-axis configuration', () => {
       )
       expect(dashCharts.length).toBeGreaterThan(0)
       const latest = dashCharts[dashCharts.length - 1]
-      expect(latest.yAxisWidth).toBeGreaterThanOrEqual(68)
+      expect(latest.yAxisWidth).toBe('auto')
       expect(latest.margin?.top).toBeGreaterThanOrEqual(12)
       expect(latest.margin?.left).toBeGreaterThanOrEqual(0)
       expect(latest.tooltipFormatter(0.06)).toEqual(['0.06 CU', '日消费'])
