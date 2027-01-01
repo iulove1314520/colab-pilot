@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '@/api/client'
 import { api, queryKeys } from '@/api/endpoints'
 import { realtimeClient } from '@/api/wsClient'
+import { createRealtimeAdapter } from '@/hooks/useRealtimeConnection'
 import {
   computeDefaultEndTime,
   detectBrowserTimezone,
@@ -353,7 +354,7 @@ describe('Daily Auto-Schedule UI & Analytics heatmap handoff', () => {
     qc.setQueryData(queryKeys.sessions, { items: [], total: 0 })
 
     try {
-      realtimeClient.connect(qc)
+      realtimeClient.connect(createRealtimeAdapter(qc))
       const ws = MockWebSocket.instances[0]
       expect(ws).toBeDefined()
       ws.onopen?.()
@@ -419,7 +420,7 @@ describe('Daily Auto-Schedule UI & Analytics heatmap handoff', () => {
       seedQueries(qc1)
       const invalidateSpy1 = vi.spyOn(qc1, 'invalidateQueries')
 
-      realtimeClient.connect(qc1)
+      realtimeClient.connect(createRealtimeAdapter(qc1))
       const ws1 = MockWebSocket.instances[0]
       ws1.onopen?.()
       expect(JSON.parse(ws1.sent[0])).toEqual({ type: 'authenticate', token: 'test-token' })
@@ -432,7 +433,7 @@ describe('Daily Auto-Schedule UI & Analytics heatmap handoff', () => {
       realtimeClient.disconnect()
 
       // Reconnecting after disconnect starts fresh without `after` and does not invalidate even if latest < previous 20
-      realtimeClient.connect(qc1)
+      realtimeClient.connect(createRealtimeAdapter(qc1))
       const ws2 = MockWebSocket.instances[1]
       ws2.onopen?.()
       expect(JSON.parse(ws2.sent[0])).toEqual({ type: 'authenticate', token: 'test-token' })
@@ -462,7 +463,7 @@ describe('Daily Auto-Schedule UI & Analytics heatmap handoff', () => {
       seedQueries(qc2)
       const invalidateSpy2 = vi.spyOn(qc2, 'invalidateQueries')
 
-      realtimeClient.connect(qc2)
+      realtimeClient.connect(createRealtimeAdapter(qc2))
       const ws4 = MockWebSocket.instances[3]
       ws4.onopen?.()
       ws4.onmessage?.({ data: JSON.stringify({ type: 'ready', latest: 10 }) })
@@ -490,7 +491,7 @@ describe('Daily Auto-Schedule UI & Analytics heatmap handoff', () => {
       seedQueries(qc3)
       const invalidateSpy3 = vi.spyOn(qc3, 'invalidateQueries')
 
-      realtimeClient.connect(qc3)
+      realtimeClient.connect(createRealtimeAdapter(qc3))
       const ws5 = MockWebSocket.instances[4]
       ws5.onopen?.()
       ws5.onmessage?.({ data: JSON.stringify({ type: 'ready', latest: 30 }) })

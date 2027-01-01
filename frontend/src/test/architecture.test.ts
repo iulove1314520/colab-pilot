@@ -13,6 +13,8 @@ interface ParsedImport {
   line: number
 }
 
+const LAYER_NAMES = new Set(['types', 'lib', 'stores', 'api', 'hooks', 'components', 'pages'])
+
 const RAW_MODULES = import.meta.glob('/src/**/*.{ts,tsx}', {
   query: '?raw',
   import: 'default',
@@ -35,6 +37,13 @@ const PRODUCTION_FILES: Record<string, string> = Object.fromEntries(
 
 function getScriptKind(filePath: string): ts.ScriptKind {
   return filePath.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS
+}
+
+function getLayerOf(filePath: string): string | null {
+  const slashIdx = filePath.indexOf('/')
+  if (slashIdx === -1) return null
+  const prefix = filePath.slice(0, slashIdx)
+  return LAYER_NAMES.has(prefix) ? prefix : null
 }
 
 function parseImports(filePath: string, source: string): ParsedImport[] {
@@ -182,25 +191,87 @@ function findCycles(graph: Map<string, Set<string>>): string[][] {
   return cycles
 }
 
-function findLayerCrossings(graph: Map<string, Set<string>>): {
+function findLayerCycles(graph: Map<string, Set<string>>): string[][] {
+  const layerGraph = new Map<string, Set<string>>()
+  for (const [from, deps] of graph.entries()) {
+    const fromLayer = getLayerOf(from)
+    if (!fromLayer) continue
+    let targets = layerGraph.get(fromLayer)
+    if (!targets) {
+      targets = new Set<string>()
+      layerGraph.set(fromLayer, targets)
+    }
+    for (const to of deps) {
+      const toLayer = getLayerOf(to)
+      if (toLayer && toLayer !== fromLayer) {
+        targets.add(toLayer)
+      }
+    }
+  }
+  return findCycles(layerGraph)
+}
+
+interface LayerCrossings {
   apiToStoresOrComponents: string[]
+  apiToForbidden: string[]
+  hooksToForbidden: string[]
+  storesToForbidden: string[]
+  libToForbidden: string[]
   componentsToApi: string[]
-} {
-  const apiToStoresOrComponents: string[] = []
-  const componentsToApi: string[] = []
+  componentsToForbidden: string[]
+  pagesToApi: string[]
+}
+
+const FORBIDDEN_TARGETS_BY_LAYER: Record<string, Set<string>> = {
+  api: new Set(['hooks', 'stores', 'components', 'pages']),
+  hooks: new Set(['components', 'pages']),
+  stores: new Set(['api', 'hooks', 'components', 'pages']),
+  lib: new Set(['stores', 'api', 'hooks', 'components', 'pages']),
+  components: new Set(['api', 'pages']),
+  pages: new Set(['api']),
+}
+
+function findLayerCrossings(graph: Map<string, Set<string>>): LayerCrossings {
+  const crossings: LayerCrossings = {
+    apiToStoresOrComponents: [],
+    apiToForbidden: [],
+    hooksToForbidden: [],
+    storesToForbidden: [],
+    libToForbidden: [],
+    componentsToApi: [],
+    componentsToForbidden: [],
+    pagesToApi: [],
+  }
+  const bucketByLayer: Record<string, string[]> = {
+    api: crossings.apiToForbidden,
+    hooks: crossings.hooksToForbidden,
+    stores: crossings.storesToForbidden,
+    lib: crossings.libToForbidden,
+    components: crossings.componentsToForbidden,
+    pages: crossings.pagesToApi,
+  }
 
   for (const [from, deps] of [...graph.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+    const fromLayer = getLayerOf(from)
+    if (!fromLayer) continue
+    const forbidden = FORBIDDEN_TARGETS_BY_LAYER[fromLayer]
     for (const to of [...deps].sort()) {
-      if (from.startsWith('api/') && (to.startsWith('stores/') || to.startsWith('components/'))) {
-        apiToStoresOrComponents.push(`${from} -> ${to}`)
+      const toLayer = getLayerOf(to)
+      if (!toLayer) continue
+      const edge = `${from} -> ${to}`
+      if (fromLayer === 'api' && (toLayer === 'stores' || toLayer === 'components')) {
+        crossings.apiToStoresOrComponents.push(edge)
       }
-      if (from.startsWith('components/') && to.startsWith('api/')) {
-        componentsToApi.push(`${from} -> ${to}`)
+      if (fromLayer === 'components' && toLayer === 'api') {
+        crossings.componentsToApi.push(edge)
+      }
+      if (forbidden?.has(toLayer)) {
+        bucketByLayer[fromLayer]?.push(edge)
       }
     }
   }
 
-  return { apiToStoresOrComponents, componentsToApi }
+  return crossings
 }
 
 function checkEdgeRatchet(
@@ -229,7 +300,7 @@ function findCanonicalHookViolations(files: Record<string, string>): string[] {
   const known = new Set(Object.keys(files))
 
   for (const [rel, source] of Object.entries(files)) {
-    const isGuarded = rel.startsWith('pages/') || rel === 'components/layout/TopHeader.tsx'
+    const isGuarded = rel.startsWith('pages/') || rel.startsWith('components/')
     if (!isGuarded) continue
 
     for (const imp of parseImports(rel, source)) {
@@ -311,6 +382,14 @@ function findRawQueryKeyLiterals(filePath: string, source: string): string[] {
   return violations
 }
 
+function findAllRawQueryKeyLiterals(files: Record<string, string>): string[] {
+  const violations: string[] = []
+  for (const [rel, source] of Object.entries(files)) {
+    violations.push(...findRawQueryKeyLiterals(rel, source))
+  }
+  return violations
+}
+
 const FORBIDDEN_MOCK_TOKENS = [
   ['api', 'mock'].join('/'),
   ['mock', 'Engine'].join(''),
@@ -340,19 +419,25 @@ describe('Frontend architecture guardrails', () => {
     expect(Object.keys(PRODUCTION_FILES).length).toBeGreaterThan(20)
   })
 
-  it('enforces acyclic imports across frontend/src/', () => {
-    const cycles = findCycles(prodGraph)
+  it('enforces acyclic file-level and layer-level imports across frontend/src/', () => {
+    const fileCycles = findCycles(prodGraph)
     expect(
-      cycles,
-      `Circular frontend imports detected: ${cycles.map((c) => c.join(' -> ')).join('; ')}`,
+      fileCycles,
+      `Circular frontend file imports detected: ${fileCycles.map((c) => c.join(' -> ')).join('; ')}`,
+    ).toEqual([])
+
+    const layerCycles = findLayerCycles(prodGraph)
+    expect(
+      layerCycles,
+      `Circular frontend layer dependencies detected: ${layerCycles.map((c) => c.join(' -> ')).join('; ')}`,
     ).toEqual([])
   })
 
-  it('enforces api/ and components/ layer boundaries with ratcheting baseline', () => {
-    const { apiToStoresOrComponents, componentsToApi } = findLayerCrossings(prodGraph)
+  it('enforces all unidirectional layer boundaries with empty ratcheted baseline', () => {
+    const crossings = findLayerCrossings(prodGraph)
 
     const apiCheck = checkEdgeRatchet(
-      apiToStoresOrComponents,
+      crossings.apiToStoresOrComponents,
       baseline.api_to_stores_or_components,
       'api -> stores|components',
     )
@@ -360,23 +445,29 @@ describe('Frontend architecture guardrails', () => {
     expect(apiCheck.staleBaseline).toEqual([])
 
     const compCheck = checkEdgeRatchet(
-      componentsToApi,
+      crossings.componentsToApi,
       baseline.components_to_api,
       'components -> api',
     )
     expect(compCheck.newViolations).toEqual([])
     expect(compCheck.staleBaseline).toEqual([])
+
+    expect(crossings.apiToForbidden).toEqual([])
+    expect(crossings.hooksToForbidden).toEqual([])
+    expect(crossings.storesToForbidden).toEqual([])
+    expect(crossings.libToForbidden).toEqual([])
+    expect(crossings.componentsToForbidden).toEqual([])
+    expect(crossings.pagesToApi).toEqual([])
   })
 
-  it('enforces canonical hook layer in pages/ and TopHeader.tsx', () => {
+  it('enforces canonical hook layer across all components/ and pages/', () => {
     const violations = findCanonicalHookViolations(PRODUCTION_FILES)
     expect(violations).toEqual([])
   })
 
-  it('forbids raw string-array queryKey literals in api/wsClient.ts', () => {
-    const wsSource = PRODUCTION_FILES['api/wsClient.ts']
-    expect(wsSource).toBeDefined()
-    expect(findRawQueryKeyLiterals('api/wsClient.ts', wsSource)).toEqual([])
+  it('forbids raw string-array queryKey literals across all production files in frontend/src/', () => {
+    const violations = findAllRawQueryKeyLiterals(PRODUCTION_FILES)
+    expect(violations).toEqual([])
   })
 
   it('forbids re-introduction of retired frontend mock engine anywhere in frontend/src/', () => {
@@ -386,7 +477,7 @@ describe('Frontend architecture guardrails', () => {
 })
 
 describe('Frontend architecture guardrails — synthetic negative tests', () => {
-  it('catches synthetic import cycles', () => {
+  it('catches synthetic file-level import cycles', () => {
     const cyclic = new Map<string, Set<string>>([
       ['a.ts', new Set(['b.ts'])],
       ['b.ts', new Set(['c.ts'])],
@@ -401,21 +492,97 @@ describe('Frontend architecture guardrails — synthetic negative tests', () => 
     expect(findCycles(acyclic)).toEqual([])
   })
 
-  it('catches new layer violations and stale baseline entries', () => {
+  it('catches synthetic layer-level cycles even when the file-level graph is acyclic', () => {
     const syntheticFiles: Record<string, string> = {
-      'api/newClient.ts': `import { useUiStore } from '@/stores/uiStore'\nimport { Button } from '@/components/ui/Button'\nexport { useUiStore, Button }\n`,
-      'components/NewCard.tsx': `import { api } from '@/api/endpoints'\nexport { api }\n`,
-      'stores/uiStore.ts': `export const useUiStore = () => ({})\n`,
-      'components/ui/Button.tsx': `export const Button = () => null\n`,
-      'api/endpoints.ts': `export const api = {}\n`,
+      'api/wsClient.ts': `import { invalidate } from '@/hooks/invalidation'\nexport { invalidate }\n`,
+      'api/endpoints.ts': `export const queryKeys = { tasks: ['tasks'] }\n`,
+      'hooks/invalidation.ts': `import { queryKeys } from '@/api/endpoints'\nexport const invalidate = () => queryKeys\n`,
     }
     const graph = buildImportGraph(syntheticFiles)
+    expect(findCycles(graph)).toEqual([])
+    expect(findLayerCycles(graph)).toEqual([['api', 'hooks', 'api']])
+
+    const acyclicLayers = buildImportGraph({
+      'api/endpoints.ts': `export const api = {}\n`,
+      'hooks/useSystem.ts': `import { api } from '@/api/endpoints'\nexport { api }\n`,
+    })
+    expect(findLayerCycles(acyclicLayers)).toEqual([])
+  })
+
+  it('catches layer violations across every unidirectional boundary and stale baseline entries', () => {
+    const syntheticFiles: Record<string, string> = {
+      'lib/badLib.ts': [
+        `import { useUiStore } from '@/stores/uiStore'`,
+        `import { api } from '@/api/endpoints'`,
+        `import { useHealth } from '@/hooks/useSystem'`,
+        `import { Button } from '@/components/ui/Button'`,
+        `import { SettingsPage } from '@/pages/SettingsPage'`,
+        `export { useUiStore, api, useHealth, Button, SettingsPage }`,
+      ].join('\n'),
+      'stores/badStore.ts': [
+        `import { api } from '@/api/endpoints'`,
+        `import { useHealth } from '@/hooks/useSystem'`,
+        `import { Button } from '@/components/ui/Button'`,
+        `import { SettingsPage } from '@/pages/SettingsPage'`,
+        `export { api, useHealth, Button, SettingsPage }`,
+      ].join('\n'),
+      'api/badApi.ts': [
+        `import { useHealth } from '@/hooks/useSystem'`,
+        `import { useUiStore } from '@/stores/uiStore'`,
+        `import { Button } from '@/components/ui/Button'`,
+        `import { SettingsPage } from '@/pages/SettingsPage'`,
+        `export { useHealth, useUiStore, Button, SettingsPage }`,
+      ].join('\n'),
+      'hooks/badHook.ts': [
+        `import { Button } from '@/components/ui/Button'`,
+        `import { SettingsPage } from '@/pages/SettingsPage'`,
+        `export { Button, SettingsPage }`,
+      ].join('\n'),
+      'components/BadCard.tsx': [
+        `import { api } from '@/api/endpoints'`,
+        `import { SettingsPage } from '@/pages/SettingsPage'`,
+        `export { api, SettingsPage }`,
+      ].join('\n'),
+      'pages/BadPage.tsx': `import { ApiError } from '@/api/client'\nexport { ApiError }\n`,
+      'stores/uiStore.ts': `export const useUiStore = () => ({})\n`,
+      'api/client.ts': `export class ApiError extends Error {}\n`,
+      'api/endpoints.ts': `export const api = {}\n`,
+      'hooks/useSystem.ts': `export const useHealth = () => ({})\n`,
+      'components/ui/Button.tsx': `export const Button = () => null\n`,
+      'pages/SettingsPage.tsx': `export const SettingsPage = () => null\n`,
+    }
+
+    const graph = buildImportGraph(syntheticFiles)
     const crossings = findLayerCrossings(graph)
-    expect(crossings.apiToStoresOrComponents).toEqual([
-      'api/newClient.ts -> components/ui/Button.tsx',
-      'api/newClient.ts -> stores/uiStore.ts',
+
+    expect(crossings.libToForbidden).toEqual([
+      'lib/badLib.ts -> api/endpoints.ts',
+      'lib/badLib.ts -> components/ui/Button.tsx',
+      'lib/badLib.ts -> hooks/useSystem.ts',
+      'lib/badLib.ts -> pages/SettingsPage.tsx',
+      'lib/badLib.ts -> stores/uiStore.ts',
     ])
-    expect(crossings.componentsToApi).toEqual(['components/NewCard.tsx -> api/endpoints.ts'])
+    expect(crossings.storesToForbidden).toEqual([
+      'stores/badStore.ts -> api/endpoints.ts',
+      'stores/badStore.ts -> components/ui/Button.tsx',
+      'stores/badStore.ts -> hooks/useSystem.ts',
+      'stores/badStore.ts -> pages/SettingsPage.tsx',
+    ])
+    expect(crossings.apiToForbidden).toEqual([
+      'api/badApi.ts -> components/ui/Button.tsx',
+      'api/badApi.ts -> hooks/useSystem.ts',
+      'api/badApi.ts -> pages/SettingsPage.tsx',
+      'api/badApi.ts -> stores/uiStore.ts',
+    ])
+    expect(crossings.hooksToForbidden).toEqual([
+      'hooks/badHook.ts -> components/ui/Button.tsx',
+      'hooks/badHook.ts -> pages/SettingsPage.tsx',
+    ])
+    expect(crossings.componentsToForbidden).toEqual([
+      'components/BadCard.tsx -> api/endpoints.ts',
+      'components/BadCard.tsx -> pages/SettingsPage.tsx',
+    ])
+    expect(crossings.pagesToApi).toEqual(['pages/BadPage.tsx -> api/client.ts'])
 
     const ratchet = checkEdgeRatchet(
       crossings.componentsToApi,
@@ -423,35 +590,48 @@ describe('Frontend architecture guardrails — synthetic negative tests', () => 
       'components -> api',
     )
     expect(ratchet.newViolations).toHaveLength(1)
-    expect(ratchet.newViolations[0]).toContain('components/NewCard.tsx -> api/endpoints.ts')
+    expect(ratchet.newViolations[0]).toContain('components/BadCard.tsx -> api/endpoints.ts')
     expect(ratchet.staleBaseline).toHaveLength(1)
     expect(ratchet.staleBaseline[0]).toContain('tighten frontend/architecture_baseline.json')
   })
 
-  it('catches direct useQuery/useMutation/api imports in pages/ and TopHeader.tsx', () => {
+  it('catches direct useQuery/useMutation/api imports across all components/ and pages/', () => {
     const syntheticFiles: Record<string, string> = {
       'pages/BadPage.tsx': `import { useQuery, useMutation } from '@tanstack/react-query'\nimport { api } from '@/api/endpoints'\nexport { useQuery, useMutation, api }\n`,
       'components/layout/TopHeader.tsx': `import { useQuery } from '@tanstack/react-query'\nexport { useQuery }\n`,
+      'components/dashboard/AnyWidget.tsx': `import { useMutation } from '@tanstack/react-query'\nimport { api } from '@/api/endpoints'\nexport { useMutation, api }\n`,
       'api/endpoints.ts': `export const api = {}\n`,
     }
     const violations = findCanonicalHookViolations(syntheticFiles)
-    expect(violations).toHaveLength(3)
-    expect(violations[0]).toContain('pages/BadPage.tsx')
-    expect(violations[1]).toContain("import 'api'")
-    expect(violations[2]).toContain('components/layout/TopHeader.tsx')
+    expect(violations).toHaveLength(5)
+    expect(violations.some((v) => v.includes('pages/BadPage.tsx') && v.includes('useQuery'))).toBe(true)
+    expect(violations.some((v) => v.includes('pages/BadPage.tsx') && v.includes("import 'api'"))).toBe(true)
+    expect(violations.some((v) => v.includes('components/layout/TopHeader.tsx'))).toBe(true)
+    expect(violations.some((v) => v.includes('components/dashboard/AnyWidget.tsx') && v.includes('useMutation'))).toBe(true)
+    expect(violations.some((v) => v.includes('components/dashboard/AnyWidget.tsx') && v.includes("import 'api'"))).toBe(true)
   })
 
-  it('catches raw string-array queryKey literals in wsClient.ts', () => {
-    const badWs = `
-      export function handle(qc: any) {
-        qc.invalidateQueries({ queryKey: ['tasks'] })
-        qc.setQueryData(['sessions', '1'], {})
-      }
-    `
-    const violations = findRawQueryKeyLiterals('api/wsClient.ts', badWs)
-    expect(violations).toHaveLength(2)
+  it('catches raw string-array queryKey literals across any production file', () => {
+    const syntheticFiles: Record<string, string> = {
+      'hooks/useBad.ts': `
+        export function handle(qc: unknown) {
+          ;(qc as { invalidateQueries: (o: unknown) => void }).invalidateQueries({ queryKey: ['tasks'] })
+          ;(qc as { setQueryData: (k: unknown, v: unknown) => void }).setQueryData(['sessions', '1'], {})
+        }
+      `,
+      'components/BadWidget.tsx': `
+        export function reset(qc: unknown) {
+          ;(qc as { refetchQueries: (o: unknown) => void }).refetchQueries({ queryKey: ['dashboard'] })
+        }
+      `,
+    }
+    const violations = findAllRawQueryKeyLiterals(syntheticFiles)
+    expect(violations).toHaveLength(3)
+    expect(violations[0]).toContain('hooks/useBad.ts')
     expect(violations[0]).toContain('raw string-array queryKey literal')
+    expect(violations[1]).toContain('hooks/useBad.ts')
     expect(violations[1]).toContain('setQueryData()')
+    expect(violations[2]).toContain('components/BadWidget.tsx')
   })
 
   it('catches retired mock engine references', () => {

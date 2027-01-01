@@ -16,20 +16,42 @@ const FORBIDDEN_MOCK_AND_FIXTURE_PATTERNS = [
   },
 ]
 
-const API_FORBIDDEN_COMPONENTS_PATTERN = {
-  group: ['@/components', '@/components/*', '../components', '../components/*'],
-  message: 'api/ modules must not import UI components.',
+function makeLayerForbiddenPattern(layer, message) {
+  return {
+    group: [
+      `@/${layer}`,
+      `@/${layer}/*`,
+      `../${layer}`,
+      `../${layer}/*`,
+      `../../${layer}`,
+      `../../${layer}/*`,
+      `../../../${layer}`,
+      `../../../${layer}/*`,
+    ],
+    message,
+  }
 }
 
-const API_FORBIDDEN_STORES_PATTERN = {
-  group: ['@/stores', '@/stores/*', '../stores', '../stores/*'],
-  message: 'api/ modules must not import UI stores (pass state or callbacks at call sites).',
-}
-
-const COMPONENTS_FORBIDDEN_API_PATTERN = {
-  group: ['@/api', '@/api/*', '../api', '../api/*', '../../api', '../../api/*'],
-  message: 'components/ must not import api/ directly; use @/hooks instead.',
-}
+const FORBIDDEN_API_PATTERN = makeLayerForbiddenPattern(
+  'api',
+  'This layer must not import api/ directly; use @/hooks or pass callbacks instead.',
+)
+const FORBIDDEN_HOOKS_PATTERN = makeLayerForbiddenPattern(
+  'hooks',
+  'This layer must not import hooks/ (prevents layer inversion and api <-> hooks cycles).',
+)
+const FORBIDDEN_STORES_PATTERN = makeLayerForbiddenPattern(
+  'stores',
+  'This layer must not import stores/ directly (pass state or callbacks at call sites).',
+)
+const FORBIDDEN_COMPONENTS_PATTERN = makeLayerForbiddenPattern(
+  'components',
+  'This layer must not import UI components/.',
+)
+const FORBIDDEN_PAGES_PATTERN = makeLayerForbiddenPattern(
+  'pages',
+  'This layer must not import pages/.',
+)
 
 const CANONICAL_HOOKS_PATHS = [
   {
@@ -75,7 +97,44 @@ export default defineConfig([
       'no-restricted-imports': ['error', { patterns: FORBIDDEN_MOCK_AND_FIXTURE_PATTERNS }],
     },
   },
-  // api/ layer boundary: forbid stores/ and components/ imports.
+  // lib/ layer boundary: forbid stores/, api/, hooks/, components/, and pages/.
+  {
+    files: ['src/lib/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            ...FORBIDDEN_MOCK_AND_FIXTURE_PATTERNS,
+            FORBIDDEN_STORES_PATTERN,
+            FORBIDDEN_API_PATTERN,
+            FORBIDDEN_HOOKS_PATTERN,
+            FORBIDDEN_COMPONENTS_PATTERN,
+            FORBIDDEN_PAGES_PATTERN,
+          ],
+        },
+      ],
+    },
+  },
+  // stores/ layer boundary: forbid api/, hooks/, components/, and pages/.
+  {
+    files: ['src/stores/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            ...FORBIDDEN_MOCK_AND_FIXTURE_PATTERNS,
+            FORBIDDEN_API_PATTERN,
+            FORBIDDEN_HOOKS_PATTERN,
+            FORBIDDEN_COMPONENTS_PATTERN,
+            FORBIDDEN_PAGES_PATTERN,
+          ],
+        },
+      ],
+    },
+  },
+  // api/ layer boundary: forbid hooks/, stores/, components/, and pages/.
   {
     files: ['src/api/**/*.{ts,tsx}'],
     rules: {
@@ -84,64 +143,49 @@ export default defineConfig([
         {
           patterns: [
             ...FORBIDDEN_MOCK_AND_FIXTURE_PATTERNS,
-            API_FORBIDDEN_COMPONENTS_PATTERN,
-            API_FORBIDDEN_STORES_PATTERN,
+            FORBIDDEN_HOOKS_PATTERN,
+            FORBIDDEN_STORES_PATTERN,
+            FORBIDDEN_COMPONENTS_PATTERN,
+            FORBIDDEN_PAGES_PATTERN,
           ],
         },
       ],
     },
   },
-  // Tracked legacy api -> stores crossings (ratcheted per-edge in architecture.test.ts).
+  // hooks/ layer boundary: forbid components/ and pages/.
   {
-    files: ['src/api/client.ts', 'src/api/wsClient.ts'],
+    files: ['src/hooks/**/*.{ts,tsx}'],
     rules: {
       'no-restricted-imports': [
         'error',
         {
           patterns: [
             ...FORBIDDEN_MOCK_AND_FIXTURE_PATTERNS,
-            API_FORBIDDEN_COMPONENTS_PATTERN,
+            FORBIDDEN_COMPONENTS_PATTERN,
+            FORBIDDEN_PAGES_PATTERN,
           ],
         },
       ],
     },
   },
-  // components/ layer boundary: forbid api/ imports.
+  // components/ layer boundary: forbid api/ and pages/, and enforce canonical @/hooks.
   {
     files: ['src/components/**/*.{ts,tsx}'],
     rules: {
       'no-restricted-imports': [
         'error',
         {
+          paths: CANONICAL_HOOKS_PATHS,
           patterns: [
             ...FORBIDDEN_MOCK_AND_FIXTURE_PATTERNS,
-            COMPONENTS_FORBIDDEN_API_PATTERN,
+            FORBIDDEN_API_PATTERN,
+            FORBIDDEN_PAGES_PATTERN,
           ],
         },
       ],
     },
   },
-  // Tracked legacy components -> api crossings (ratcheted per-edge in architecture.test.ts).
-  {
-    files: ['src/components/auth/LoginGate.tsx', 'src/components/layout/AppShell.tsx'],
-    rules: {
-      'no-restricted-imports': ['error', { patterns: FORBIDDEN_MOCK_AND_FIXTURE_PATTERNS }],
-    },
-  },
-  // TopHeader.tsx: tracked legacy wsClient import, but must use @/hooks for queries/mutations.
-  {
-    files: ['src/components/layout/TopHeader.tsx'],
-    rules: {
-      'no-restricted-imports': [
-        'error',
-        {
-          paths: CANONICAL_HOOKS_PATHS,
-          patterns: FORBIDDEN_MOCK_AND_FIXTURE_PATTERNS,
-        },
-      ],
-    },
-  },
-  // pages/ must use canonical hooks from @/hooks.
+  // pages/ layer boundary: forbid api/, and enforce canonical @/hooks.
   {
     files: ['src/pages/**/*.{ts,tsx}'],
     rules: {
@@ -149,7 +193,10 @@ export default defineConfig([
         'error',
         {
           paths: CANONICAL_HOOKS_PATHS,
-          patterns: FORBIDDEN_MOCK_AND_FIXTURE_PATTERNS,
+          patterns: [
+            ...FORBIDDEN_MOCK_AND_FIXTURE_PATTERNS,
+            FORBIDDEN_API_PATTERN,
+          ],
         },
       ],
     },

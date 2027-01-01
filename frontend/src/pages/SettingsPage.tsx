@@ -2,7 +2,6 @@ import * as React from 'react'
 import { Fingerprint, RotateCcw, Save, Server, Trash, TriangleAlert } from 'lucide-react'
 import { useLocation } from 'react-router'
 import { toast } from 'sonner'
-import { ApiError } from '@/api/client'
 import { DefaultPolicyEditor } from '@/components/settings/DefaultPolicyEditor'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
@@ -25,6 +24,7 @@ import {
 import {
   HEALTH_PROVIDER_BADGE,
   HEALTH_STATUS_LABEL,
+  isConflictError,
   WS_STATE_BADGE,
   type BadgeTone,
 } from '@/lib/domainLabels'
@@ -185,10 +185,6 @@ function getPasskeyCapabilityState(
   }
 }
 
-function isSettingsConflictError(err: unknown): boolean {
-  return err instanceof ApiError && (err.status === 409 || err.code === 'conflict')
-}
-
 export function SettingsPage() {
   const location = useLocation()
   const wsState = useUiStore((s) => s.wsState)
@@ -265,7 +261,7 @@ export function SettingsPage() {
       toast.success('后端系统设置已保存')
     },
     onError: (err) => {
-      if (isSettingsConflictError(err)) {
+      if (isConflictError(err)) {
         toast.error(
           '当前存在进行中的任务或运行实例，系统已拒绝本次保存。运行中仅允许调高「单次消费上限（CU）」，其余配置请等待结束后重试。',
         )

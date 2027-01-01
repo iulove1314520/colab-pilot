@@ -431,6 +431,13 @@ function getApiErrorMeta(error: unknown): {
   return { code: null, retryAfterSeconds: null }
 }
 
+export function isConflictError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false
+  const status = 'status' in error ? (error as { status?: unknown }).status : null
+  const code = 'code' in error ? (error as { code?: unknown }).code : null
+  return status === 409 || code === 'conflict'
+}
+
 export function formatApiError(
   error: unknown,
   fallback: string,

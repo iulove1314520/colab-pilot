@@ -11,10 +11,15 @@ import {
   ServerOff,
 } from 'lucide-react'
 import { toast } from 'sonner'
-import { api } from '@/api/endpoints'
 import { Button } from '@/components/ui/Button'
 import { Dialog, DialogContent } from '@/components/ui/Dialog'
 import { Input, Label } from '@/components/ui/Input'
+import {
+  useAuthSessionCheck,
+  useLoginWithToken,
+  usePasskeyLoginOptions,
+  useVerifyPasskeyLogin,
+} from '@/hooks'
 import {
   isWebAuthnSupported,
   parseRequestOptionsFromJSON,
@@ -77,6 +82,10 @@ function AuthCredentialsForm({
   const [tokenLoading, setTokenLoading] = React.useState(false)
   const [passkeyLoading, setPasskeyLoading] = React.useState(false)
 
+  const passkeyLoginOptionsMutation = usePasskeyLoginOptions()
+  const verifyPasskeyLoginMutation = useVerifyPasskeyLogin()
+  const loginWithTokenMutation = useLoginWithToken()
+
   const webAuthnSupported = isWebAuthnSupported()
   const canUsePasskey = passkeyRegistered && webAuthnSupported
   const showPasskeyHttpsHint = passkeyRegistered && !webAuthnSupported
@@ -86,7 +95,7 @@ function AuthCredentialsForm({
     setErrorMsg(null)
     setPasskeyLoading(true)
     try {
-      const optionsJson = await api.getPasskeyLoginOptions()
+      const optionsJson = await passkeyLoginOptionsMutation.mutateAsync()
       const publicKey = parseRequestOptionsFromJSON(optionsJson)
       const cred = (await navigator.credentials.get({
         publicKey,
@@ -96,7 +105,7 @@ function AuthCredentialsForm({
         return
       }
       const serialized = serializeAssertionCredential(cred)
-      const status = await api.verifyPasskeyLogin(serialized)
+      const status = await verifyPasskeyLoginMutation.mutateAsync(serialized)
       onAuthenticated(status, 'passkey')
     } catch (err) {
       if (err instanceof DOMException && err.name === 'NotAllowedError') {
@@ -115,7 +124,7 @@ function AuthCredentialsForm({
     setErrorMsg(null)
     setTokenLoading(true)
     try {
-      const status = await api.loginWithToken(token.trim())
+      const status = await loginWithTokenMutation.mutateAsync(token.trim())
       setToken('')
       onAuthenticated(status, 'token')
     } catch (err) {
@@ -351,26 +360,28 @@ export function AuthGate({
   const needsStartupCheck =
     enforceGate && authStatus === 'checking' && !authenticated && !operatorToken
 
-  React.useEffect(() => {
-    if (!needsStartupCheck) return
-    let cancelled = false
-    api
-      .getAuthSession()
-      .then((status) => {
-        if (!cancelled) applySessionStatus(status)
-      })
-      .catch((err: unknown) => {
-        if (cancelled) return
-        if (isBackendOutageError(err)) {
-          markBackendUnreachable(getOutageErrorSummary(err))
-        } else {
-          markLoggedOut()
-        }
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [needsStartupCheck, applySessionStatus, markBackendUnreachable, markLoggedOut])
+  const handleSessionCheckSuccess = React.useCallback(
+    (status: AuthSessionStatus) => {
+      applySessionStatus(status)
+    },
+    [applySessionStatus],
+  )
+
+  const handleSessionCheckError = React.useCallback(
+    (err: unknown) => {
+      if (isBackendOutageError(err)) {
+        markBackendUnreachable(getOutageErrorSummary(err))
+      } else {
+        markLoggedOut()
+      }
+    },
+    [markBackendUnreachable, markLoggedOut],
+  )
+
+  useAuthSessionCheck(needsStartupCheck, {
+    onSuccess: handleSessionCheckSuccess,
+    onError: handleSessionCheckError,
+  })
 
   if (!enforceGate) {
     return <>{children}</>

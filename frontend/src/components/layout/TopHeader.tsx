@@ -16,10 +16,9 @@ import {
 } from 'lucide-react'
 import { Link, useLocation } from 'react-router'
 import { toast } from 'sonner'
-import { realtimeClient } from '@/api/wsClient'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
-import { useAccounts, useHealth, useLogoutSession } from '@/hooks'
+import { useAccounts, useHealth, useLogoutSession, useRealtimeControls } from '@/hooks'
 import { getWsConnectionDisplay, HEALTH_PROVIDER_BADGE } from '@/lib/domainLabels'
 import { cn, formatRelativeTime } from '@/lib/utils'
 import { useAuthStore } from '@/stores/authStore'
@@ -98,6 +97,7 @@ export function TopHeader() {
   const [sessionMenuOpen, setSessionMenuOpen] = React.useState(false)
   const [loggingOut, setLoggingOut] = React.useState(false)
   const logoutSessionMutation = useLogoutSession()
+  const { disconnect: disconnectRealtime, reconnect: reconnectRealtime } = useRealtimeControls()
 
   const handleLogout = async () => {
     setSessionMenuOpen(false)
@@ -107,7 +107,7 @@ export function TopHeader() {
     } catch {
       // ignore network error on logout; still clear local session
     } finally {
-      realtimeClient.disconnect()
+      disconnectRealtime()
       queryClient.clear()
       markLoggedOut()
       setLoggingOut(false)
@@ -168,7 +168,7 @@ export function TopHeader() {
           ) : (
             <button
               type="button"
-              onClick={() => realtimeClient.reconnectNow()}
+              onClick={reconnectRealtime}
               aria-label={`${wsDisplay.headerLabel}，点击立即重连`}
               title={`${wsDisplay.headerLabel}，点击立即重连`}
               className={cn(
