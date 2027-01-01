@@ -100,6 +100,8 @@ umask 077 && read -rs -p "Bot Token: " T && printf '%s\n' "$T" > /opt/colab-pilo
 用户写完后，由 AI 再次运行 `./deploy/install.sh --non-interactive`（会自动修正 `secrets/` 的 UID/GID `10001` 权限、跑完 `preflight.py`、构建并启动容器、校验健康接口）。
 
 > 说明：`deploy/install.sh` 会在 `.env` 中写入 `COMPOSE_FILE=docker-compose.yml:deploy/integrations.yml:deploy/web.yml`，后续所有运维只需在仓库根目录直接执行 `docker compose up -d` / `docker compose ps` / `docker compose logs`，无需手写多个 `-f`。
+>
+> **反向代理与 `PILOT_TRUSTED_PROXIES`**：默认 `PILOT_TRUSTED_PROXIES` 为空，后端仅信任回环地址（`127.0.0.1`、`::1`）传入的 `X-Forwarded-For`。如果通过 `deploy/web.yml` 的内置 Nginx 容器（经由 Docker 网桥访问后端）或外层反向代理对外提供服务，建议在 `deploy/install.sh` 中传入 `--trusted-proxies`（或在 `.env` 中设置 `PILOT_TRUSTED_PROXIES`，例如 `127.0.0.1,::1,172.16.0.0/12` 或实际的 Docker 网桥 / 反向代理网段），以便登录限流按真实客户端 IP 独立计数，避免所有客户端共用同一个限流桶。
 
 ---
 

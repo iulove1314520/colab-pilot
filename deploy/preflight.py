@@ -7,7 +7,14 @@ import socket
 import subprocess
 import sys
 from pathlib import Path
-from urllib.parse import urlsplit
+
+try:
+    from validation import valid_origin, valid_trusted_proxies
+except ModuleNotFoundError:
+    _deploy_dir = str(Path(__file__).resolve().parent)
+    if _deploy_dir not in sys.path:
+        sys.path.insert(0, _deploy_dir)
+    from validation import valid_origin, valid_trusted_proxies
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -45,24 +52,18 @@ def _check_web_service(web, backend_port, require):
 
 def _check_origin(origin, mode, errors, require):
     if origin:
-        url = urlsplit(origin)
-        require(
-            bool(url.hostname)
-            and not url.username
-            and not url.password
-            and not url.path
-            and not url.query
-            and not url.fragment
-            and (
-                url.scheme == "https"
-                or (url.scheme == "http" and url.hostname in {"localhost", "127.0.0.1"})
-            ),
-            "invalid exact management origin",
-        )
-        if url.port == 0:
-            errors.append("invalid origin port")
+        require(valid_origin(origin), "invalid exact management origin")
     elif mode != "disabled":
         errors.append("PILOT_ORIGIN missing")
+
+
+def _check_trusted_proxies(env, require):
+    trusted_proxies = env.get("PILOT_TRUSTED_PROXIES")
+    if trusted_proxies is not None:
+        require(
+            valid_trusted_proxies(str(trusted_proxies)),
+            "invalid PILOT_TRUSTED_PROXIES",
+        )
 
 
 def _check_mounts_and_secrets(app, env, mode, require):
@@ -184,6 +185,7 @@ def inspect_config(config):
     mode = env.get("PILOT_PROVIDER")
     require(mode in {"disabled", "mock", "colab"}, "invalid provider")
     _check_origin(env.get("PILOT_ORIGIN") or "", mode, errors, require)
+    _check_trusted_proxies(env, require)
     _check_mounts_and_secrets(app, env, mode, require)
     return errors, port
 

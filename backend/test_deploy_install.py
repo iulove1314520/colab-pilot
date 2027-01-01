@@ -10,6 +10,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 INSTALL_SH = ROOT / "deploy" / "install.sh"
 BOOTSTRAP_PY = ROOT / "deploy" / "bootstrap.py"
+VALIDATION_PY = ROOT / "deploy" / "validation.py"
 
 pytestmark = pytest.mark.skipif(
     os.name != "posix" or shutil.which("bash") is None,
@@ -28,6 +29,7 @@ def _setup_workspace(tmp_path: Path) -> tuple[Path, Path, Path]:
     deploy_dir.mkdir(parents=True)
     shutil.copy2(INSTALL_SH, deploy_dir / "install.sh")
     shutil.copy2(BOOTSTRAP_PY, deploy_dir / "bootstrap.py")
+    shutil.copy2(VALIDATION_PY, deploy_dir / "validation.py")
     (deploy_dir / "preflight.py").write_text(
         "import os, sys\n"
         "cur = os.umask(0o022)\n"
@@ -331,3 +333,45 @@ def test_install_interactive_rejects_dangling_symlinked_telegram_key(tmp_path: P
     assert result.returncode != 0
     assert "symlink" in result.stderr.lower()
     assert not target_file.exists()
+
+
+def test_install_writes_trusted_proxies_to_env(tmp_path: Path):
+    workdir, bin_dir, _ = _setup_workspace(tmp_path)
+    result = _run_install(
+        workdir,
+        bin_dir,
+        [
+            "--provider",
+            "mock",
+            "--origin",
+            "https://pilot.example.invalid",
+            "--trusted-proxies",
+            "127.0.0.1,172.16.0.0/12",
+            "--non-interactive",
+            "--skip-start",
+        ],
+    )
+    assert result.returncode == 0, result.stderr
+    env_text = (workdir / ".env").read_text(encoding="ascii")
+    assert "PILOT_TRUSTED_PROXIES=127.0.0.1,172.16.0.0/12" in env_text
+
+
+def test_install_rejects_invalid_trusted_proxies(tmp_path: Path):
+    workdir, bin_dir, _ = _setup_workspace(tmp_path)
+    result = _run_install(
+        workdir,
+        bin_dir,
+        [
+            "--provider",
+            "mock",
+            "--origin",
+            "https://pilot.example.invalid",
+            "--trusted-proxies",
+            "172.16.0.0/99",
+            "--non-interactive",
+            "--skip-start",
+        ],
+    )
+    assert result.returncode != 0
+    assert "PILOT_TRUSTED_PROXIES" in result.stderr
+    assert not (workdir / ".env").exists()

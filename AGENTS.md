@@ -9,11 +9,20 @@ Ruff configuration lives at the repository root in `ruff.toml` and covers both `
 From the repository root:
 
 ```bash
-# 1. Check Python formatting (strict, no modifications)
+# 1. Verify backend lockfile parity against backend/requirements.txt
+diff -u <(grep -v '^#    uv pip compile' backend/requirements.lock) <(uv pip compile --generate-hashes --universal --python-version 3.12 backend/requirements.txt | grep -v '^#    uv pip compile')
+
+# 2. Check Python formatting (strict, no modifications)
 ruff format --check backend deploy
 
-# 2. Check Python lint rules (includes McCabe complexity <= 12)
+# 3. Check Python lint rules (includes McCabe complexity <= 12)
 ruff check backend deploy
+```
+
+To regenerate `backend/requirements.lock` after editing `backend/requirements.txt`:
+
+```bash
+uv pip compile --generate-hashes --universal --python-version 3.12 --output-file backend/requirements.lock backend/requirements.txt
 ```
 
 To auto-format Python files locally:

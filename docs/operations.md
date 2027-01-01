@@ -69,6 +69,10 @@ To rehearse recovery, restore a snapshot to a separate directory with `python3 b
 
 HTTPS is required in production so the browser can use HttpOnly `Secure` session cookies, exact-origin WebSocket checks, and WebAuthn Passkeys. Set `PILOT_ORIGIN` in `.env` to the exact `https://...` origin serving the UI.
 
+### Trusted proxies (`PILOT_TRUSTED_PROXIES`)
+
+By default (`PILOT_TRUSTED_PROXIES` left empty), the backend only trusts loopback peers (`127.0.0.1` and `::1`) when reading `X-Forwarded-For` for login rate limiting. When running with `deploy/web.yml` (where the bundled Nginx container proxies `/api/v1/` over the Docker bridge) or behind an outer reverse proxy, set `PILOT_TRUSTED_PROXIES` in `.env`—or pass `--trusted-proxies` to `deploy/bootstrap.py` / `deploy/install.sh`—to a comma-separated allowlist of trusted proxy IPs or CIDRs (for example `127.0.0.1,::1,172.16.0.0/12` or your specific Docker bridge/reverse-proxy subnet) so each client IP gets its own login rate-limit bucket instead of sharing one bucket.
+
 ### Option A: Caddy (simplest automatic Let's Encrypt HTTPS)
 
 See `deploy/Caddyfile.example`:

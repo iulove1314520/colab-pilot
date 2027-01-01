@@ -19,6 +19,7 @@ def load_deploy_module(name):
     return module
 
 
+validation_mod = load_deploy_module("validation")
 bootstrap_mod = load_deploy_module("bootstrap")
 preflight_mod = load_deploy_module("preflight")
 
@@ -103,6 +104,26 @@ def test_bootstrap_creates_private_files_without_echoing_secrets(tmp_path, capsy
             "provider": "mock",
             "origin": "http://127.0.0.1:18765",
             "telegram_user_id": "abc",
+        },
+        {
+            "provider": "mock",
+            "origin": "http://127.0.0.1:18765",
+            "trusted_proxies": "not-an-ip",
+        },
+        {
+            "provider": "mock",
+            "origin": "http://127.0.0.1:18765",
+            "trusted_proxies": "172.16.0.0/33",
+        },
+        {
+            "provider": "mock",
+            "origin": "http://127.0.0.1:18765",
+            "trusted_proxies": "127.0.0.1,",
+        },
+        {
+            "provider": "mock",
+            "origin": "http://127.0.0.1:18765",
+            "trusted_proxies": "127.0.0.1\nPILOT_TOKEN=evil",
         },
     ],
 )
@@ -258,3 +279,60 @@ def test_linux_preflight_permissions_for_secrets_and_probes(tmp_path, monkeypatc
         st_mode=stat.S_IFDIR | 0o2750, st_uid=1000, st_gid=10001, st_size=4096
     )
     assert preflight_mod.inspect_config(config)[0] == []
+
+
+def test_shared_validation_module_and_trusted_proxies(tmp_path, monkeypatch):
+    assert bootstrap_mod.valid_origin is preflight_mod.valid_origin
+    assert bootstrap_mod.valid_trusted_proxies is preflight_mod.valid_trusted_proxies
+
+    assert validation_mod.valid_origin("https://pilot.example.invalid")
+    assert validation_mod.valid_origin("http://127.0.0.1:18765")
+    assert not validation_mod.valid_origin("https://pilot.example.invalid:0")
+    assert not validation_mod.valid_origin("https://pilot.example.invalid:abc")
+    assert not validation_mod.valid_origin("http://pilot.example.invalid")
+    assert not validation_mod.valid_origin("https://pilot.example.invalid\nEVIL=1")
+
+    assert validation_mod.valid_trusted_proxies("")
+    assert validation_mod.valid_trusted_proxies("127.0.0.1,::1,172.16.0.0/12")
+    assert validation_mod.valid_trusted_proxies("10.0.0.1/24, fd00::/8")
+    assert not validation_mod.valid_trusted_proxies("   ")
+    assert not validation_mod.valid_trusted_proxies("127.0.0.1,")
+    assert not validation_mod.valid_trusted_proxies("172.16.0.0/33")
+    assert not validation_mod.valid_trusted_proxies("not-a-cidr")
+    assert not validation_mod.valid_trusted_proxies("127.0.0.1\n::1")
+
+    monkeypatch.setattr(preflight_mod, "ROOT", tmp_path)
+    bootstrap_mod.bootstrap(
+        tmp_path,
+        provider="colab",
+        origin="https://pilot.example.invalid",
+        trusted_proxies="127.0.0.1, 172.16.0.0/12",
+    )
+    env_text = (tmp_path / ".env").read_text(encoding="ascii")
+    assert "PILOT_TRUSTED_PROXIES=127.0.0.1,172.16.0.0/12" in env_text
+
+    config = valid_compose(tmp_path)
+    config["services"]["backend"]["environment"]["PILOT_TRUSTED_PROXIES"] = (
+        "127.0.0.1,172.16.0.0/12"
+    )
+    assert preflight_mod.inspect_config(config)[0] == expected_bootstrap_errors(
+        tmp_path
+    )
+
+    config["services"]["backend"]["environment"]["PILOT_TRUSTED_PROXIES"] = ""
+    assert preflight_mod.inspect_config(config)[0] == expected_bootstrap_errors(
+        tmp_path
+    )
+
+    bad_proxies = valid_compose(tmp_path)
+    bad_proxies["services"]["backend"]["environment"]["PILOT_TRUSTED_PROXIES"] = (
+        "172.16.0.0/99"
+    )
+    assert (
+        "invalid PILOT_TRUSTED_PROXIES" in preflight_mod.inspect_config(bad_proxies)[0]
+    )
+
+    bad_origin = valid_compose(tmp_path, origin="https://pilot.example.invalid:0")
+    assert (
+        "invalid exact management origin" in preflight_mod.inspect_config(bad_origin)[0]
+    )

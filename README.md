@@ -84,6 +84,7 @@ flowchart LR
 
 ```powershell
 py -3.12 -m venv .venv
+.\.venv\Scripts\python -m pip install --require-hashes -r backend/requirements.lock
 .\.venv\Scripts\python -m pip install -r backend/requirements-dev.txt
 $env:PILOT_PROVIDER = "mock"
 $env:PILOT_ORIGIN = "http://localhost:5173"
@@ -96,6 +97,7 @@ Write-Host "Operator Token: $env:PILOT_TOKEN"
 
 ```bash
 python3.12 -m venv .venv
+.venv/bin/python -m pip install --require-hashes -r backend/requirements.lock
 .venv/bin/python -m pip install -r backend/requirements-dev.txt
 export PILOT_PROVIDER=mock
 export PILOT_ORIGIN=http://localhost:5173

@@ -11,6 +11,7 @@ cd "${ROOT}"
 
 PROVIDER="colab"
 ORIGIN=""
+TRUSTED_PROXIES=""
 PORT="18765"
 WEB_PORT="18766"
 TELEGRAM_USER_ID=""
@@ -26,6 +27,7 @@ Usage: ./deploy/install.sh [options]
 
 Options:
   --origin URL                Exact browser origin (e.g. https://pilot.example.com)
+  --trusted-proxies CIDRS     Optional comma-separated trusted proxy IPs/CIDRs (PILOT_TRUSTED_PROXIES)
   --provider MODE             colab (default) | mock | disabled
   --allow-allocate            Set PILOT_COLAB_ALLOW_ALLOCATE=true (only for colab mode)
   --port PORT                 Loopback backend port (default: 18765)
@@ -42,6 +44,7 @@ EOF
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --origin) ORIGIN="${2:?missing value for --origin}"; shift 2 ;;
+    --trusted-proxies) TRUSTED_PROXIES="${2:?missing value for --trusted-proxies}"; shift 2 ;;
     --provider) PROVIDER="${2:?missing value for --provider}"; shift 2 ;;
     --allow-allocate) ALLOW_ALLOCATE="true"; shift ;;
     --port) PORT="${2:?missing value for --port}"; shift 2 ;;
@@ -95,6 +98,9 @@ else
     --web-port "${WEB_PORT}"
     --web
   )
+  if [[ -n "${TRUSTED_PROXIES}" ]]; then
+    BOOTSTRAP_ARGS+=(--trusted-proxies "${TRUSTED_PROXIES}")
+  fi
   if [[ "${ALLOW_ALLOCATE}" == "true" ]]; then
     BOOTSTRAP_ARGS+=(--allow-allocate)
   fi
