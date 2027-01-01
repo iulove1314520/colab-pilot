@@ -8,6 +8,7 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { Input } from '@/components/ui/Input'
 import { TASK_STATE_BADGE } from '@/lib/domainLabels'
 import type { Task, TaskState } from '@/types/api'
+import { detectBrowserTimezone } from './dailyScheduleUtils'
 
 const ADJUSTABLE_WAIT_STATES: ReadonlySet<TaskState> = new Set([
   'queued',
@@ -27,14 +28,6 @@ function isValidWaitInput(raw: string): boolean {
   if (WAIT_CLOCK_RE.test(trimmed)) return true
   const match = WAIT_DURATION_RE.exec(trimmed)
   return Boolean(match && Number(match[1]) > 0)
-}
-
-function getBrowserTimezone(): string | undefined {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined
-  } catch {
-    return undefined
-  }
 }
 
 interface ActiveTaskPanelProps {
@@ -87,7 +80,7 @@ export function ActiveTaskPanel({
     setLocalWaitError(null)
     onClearAdjustWaitError?.()
     setPendingWaitValue(value)
-    const tz = WAIT_CLOCK_RE.test(value) ? getBrowserTimezone() : undefined
+    const tz = WAIT_CLOCK_RE.test(value) ? detectBrowserTimezone() : undefined
     onAdjustWait(task.id, value, tz, () => {
       if (clearCustomOnSuccess) {
         setCustomWaitInput('')

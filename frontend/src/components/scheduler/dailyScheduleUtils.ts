@@ -51,7 +51,7 @@ export const COMMON_TIMEZONES: ReadonlyArray<{ value: string; label: string }> =
   { value: 'Europe/London', label: 'Europe/London (UK)' },
 ]
 
-export function getBrowserTimezone(): string {
+export function detectBrowserTimezone(): string | undefined {
   try {
     const tz = Intl.DateTimeFormat().resolvedOptions().timeZone
     if (tz && tz.length <= 64 && !tz.startsWith('/') && !tz.includes('..')) {
@@ -60,7 +60,11 @@ export function getBrowserTimezone(): string {
   } catch {
     // Ignore Intl errors and fall back
   }
-  return 'Asia/Shanghai'
+  return undefined
+}
+
+export function getBrowserTimezone(fallback = 'Asia/Shanghai'): string {
+  return detectBrowserTimezone() ?? fallback
 }
 
 export function buildTimezoneOptions(extraTimezones: Array<string | undefined | null>): Array<{
