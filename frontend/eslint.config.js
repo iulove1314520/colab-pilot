@@ -4,6 +4,7 @@ import globals from 'globals'
 import reactHooks from 'eslint-plugin-react-hooks'
 import reactRefresh from 'eslint-plugin-react-refresh'
 import tseslint from 'typescript-eslint'
+import architectureBaseline from './architecture_baseline.json' with { type: 'json' }
 
 const FORBIDDEN_MOCK_AND_FIXTURE_PATTERNS = [
   {
@@ -201,18 +202,22 @@ export default defineConfig([
       ],
     },
   },
+  // Production files must not exceed 400 lines (tracked legacy ceilings in architecture_baseline.json).
+  {
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: ['src/test/**', 'src/types/openapi.generated.ts'],
+    rules: {
+      'max-lines': ['error', 400],
+    },
+  },
   // Tracked legacy complexity ceilings; new functions anywhere must obey complexity <= 15.
-  { files: ['src/api/client.ts'], rules: { complexity: ['error', 32] } },
-  { files: ['src/api/wsClient.ts'], rules: { complexity: ['error', 51] } },
-  { files: ['src/components/deploy/SchemaForm.tsx'], rules: { complexity: ['error', 19] } },
-  { files: ['src/components/deploy/schemaUtils.ts'], rules: { complexity: ['error', 31] } },
-  { files: ['src/components/deploy/useDeployWorkflow.ts'], rules: { complexity: ['error', 17] } },
-  { files: ['src/components/layout/TopHeader.tsx'], rules: { complexity: ['error', 27] } },
-  { files: ['src/components/scheduler/ActiveTaskPanel.tsx'], rules: { complexity: ['error', 28] } },
-  { files: ['src/pages/AnalyticsPage.tsx'], rules: { complexity: ['error', 27] } },
-  { files: ['src/pages/DashboardPage.tsx'], rules: { complexity: ['error', 69] } },
-  { files: ['src/pages/HistoryPage.tsx'], rules: { complexity: ['error', 19] } },
-  { files: ['src/pages/SessionsPage.tsx'], rules: { complexity: ['error', 62] } },
-  { files: ['src/pages/SettingsPage.tsx'], rules: { complexity: ['error', 34] } },
-  { files: ['src/test/fixtures/apiFetchMock.ts'], rules: { complexity: ['error', 90] } },
+  ...Object.entries(architectureBaseline.complexity).map(([file, max]) => ({
+    files: [file],
+    rules: { complexity: ['error', max] },
+  })),
+  // Tracked legacy file-size ceilings; new production files must obey max-lines <= 400.
+  ...Object.entries(architectureBaseline.max_lines).map(([file, max]) => ({
+    files: [file],
+    rules: { 'max-lines': ['error', max] },
+  })),
 ])

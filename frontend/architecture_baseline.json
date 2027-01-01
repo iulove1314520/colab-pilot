@@ -1,4 +1,25 @@
 {
   "api_to_stores_or_components": [],
-  "components_to_api": []
+  "components_to_api": [],
+  "complexity": {
+    "src/api/client.ts": 23,
+    "src/components/deploy/schemaUtils.ts": 31,
+    "src/components/deploy/useDeployWorkflow.ts": 17,
+    "src/components/layout/TopHeader.tsx": 20,
+    "src/components/scheduler/ActiveTaskPanel.tsx": 21,
+    "src/pages/DashboardPage.tsx": 45,
+    "src/pages/SessionsPage.tsx": 33,
+    "src/pages/SettingsPage.tsx": 31,
+    "src/test/fixtures/apiFetchMock.ts": 89
+  },
+  "max_lines": {
+    "src/api/endpoints.ts": 410,
+    "src/components/auth/LoginGate.tsx": 420,
+    "src/components/deploy/DeployConfigPanel.tsx": 485,
+    "src/components/deploy/useDeployWorkflow.ts": 567,
+    "src/lib/domainLabels.ts": 463,
+    "src/pages/SessionsPage.tsx": 483,
+    "src/pages/SettingsPage.tsx": 621,
+    "src/pages/TemplatesPage.tsx": 504
+  }
 }

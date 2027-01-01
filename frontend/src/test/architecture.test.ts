@@ -5,7 +5,13 @@ import baselineRaw from '../../architecture_baseline.json?raw'
 interface FrontendBaseline {
   api_to_stores_or_components: string[]
   components_to_api: string[]
+  complexity: Record<string, number>
+  max_lines: Record<string, number>
 }
+
+const DEFAULT_MAX_COMPLEXITY = 15
+const DEFAULT_MAX_LINES = 400
+const MAX_LINES_IGNORED_PRODUCTION_FILES = new Set(['types/openapi.generated.ts'])
 
 interface ParsedImport {
   specifier: string
@@ -411,6 +417,148 @@ function findForbiddenMockReferences(files: Record<string, string>): string[] {
   return violations
 }
 
+const LOGICAL_COMPLEXITY_OPERATORS = new Set<ts.SyntaxKind>([
+  ts.SyntaxKind.AmpersandAmpersandToken,
+  ts.SyntaxKind.BarBarToken,
+  ts.SyntaxKind.QuestionQuestionToken,
+  ts.SyntaxKind.AmpersandAmpersandEqualsToken,
+  ts.SyntaxKind.BarBarEqualsToken,
+  ts.SyntaxKind.QuestionQuestionEqualsToken,
+])
+
+function countFileLines(source: string): number {
+  const lines = source.split(/\r\n|\r|\n/)
+  if (lines.length > 1 && lines[lines.length - 1] === '') {
+    lines.pop()
+  }
+  return lines.length
+}
+
+function isFunctionWithBody(node: ts.Node): boolean {
+  return (
+    (ts.isFunctionDeclaration(node) ||
+      ts.isFunctionExpression(node) ||
+      ts.isArrowFunction(node) ||
+      ts.isMethodDeclaration(node) ||
+      ts.isGetAccessorDeclaration(node) ||
+      ts.isSetAccessorDeclaration(node) ||
+      ts.isConstructorDeclaration(node)) &&
+    node.body !== undefined
+  )
+}
+
+const BRANCHING_COMPLEXITY_KINDS = new Set<ts.SyntaxKind>([
+  ts.SyntaxKind.IfStatement,
+  ts.SyntaxKind.ConditionalExpression,
+  ts.SyntaxKind.ForStatement,
+  ts.SyntaxKind.ForInStatement,
+  ts.SyntaxKind.ForOfStatement,
+  ts.SyntaxKind.WhileStatement,
+  ts.SyntaxKind.DoStatement,
+  ts.SyntaxKind.CatchClause,
+  ts.SyntaxKind.CaseClause,
+])
+
+function addsComplexity(node: ts.Node): boolean {
+  if (BRANCHING_COMPLEXITY_KINDS.has(node.kind)) return true
+  if (ts.isBinaryExpression(node) && LOGICAL_COMPLEXITY_OPERATORS.has(node.operatorToken.kind)) {
+    return true
+  }
+  if ((ts.isParameter(node) || ts.isBindingElement(node)) && node.initializer !== undefined) {
+    return true
+  }
+  return (
+    (ts.isPropertyAccessExpression(node) ||
+      ts.isElementAccessExpression(node) ||
+      ts.isCallExpression(node)) &&
+    node.questionDotToken !== undefined
+  )
+}
+
+function measureMaxFunctionComplexity(filePath: string, source: string): number {
+  const sf = ts.createSourceFile(
+    filePath,
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    getScriptKind(filePath),
+  )
+  const stack: number[] = []
+  let maxComplexity = 0
+
+  function visit(node: ts.Node): void {
+    const startsCodePath =
+      isFunctionWithBody(node) ||
+      ts.isClassStaticBlockDeclaration(node) ||
+      (ts.isPropertyDeclaration(node) && node.initializer !== undefined)
+
+    if (startsCodePath) {
+      stack.push(1)
+      ts.forEachChild(node, visit)
+      const completed = stack.pop() ?? 0
+      if (completed > maxComplexity) {
+        maxComplexity = completed
+      }
+      return
+    }
+
+    if (stack.length > 0 && addsComplexity(node)) {
+      stack[stack.length - 1] += 1
+    }
+
+    ts.forEachChild(node, visit)
+  }
+
+  visit(sf)
+  return maxComplexity
+}
+
+function checkMetricRatchet(
+  actualByFile: Record<string, number>,
+  baselineByFile: Record<string, number>,
+  defaultLimit: number,
+  ruleName: string,
+): { newViolations: string[]; staleBaseline: string[] } {
+  const newViolations: string[] = []
+  const staleBaseline: string[] = []
+
+  for (const [file, actual] of Object.entries(actualByFile).sort(([a], [b]) =>
+    a.localeCompare(b),
+  )) {
+    const ceiling = baselineByFile[file] ?? defaultLimit
+    if (actual > ceiling) {
+      newViolations.push(
+        `[${ruleName}] ${file} has ${actual}, exceeding allowed ceiling ${ceiling}.`,
+      )
+    }
+  }
+
+  for (const [file, ceiling] of Object.entries(baselineByFile).sort(([a], [b]) =>
+    a.localeCompare(b),
+  )) {
+    const actual = actualByFile[file]
+    if (actual === undefined) {
+      staleBaseline.push(
+        `[${ruleName}] baseline entry '${file}' no longer exists; remove it from frontend/architecture_baseline.json.`,
+      )
+    } else if (ceiling <= defaultLimit) {
+      staleBaseline.push(
+        `[${ruleName}] baseline entry '${file}' (${ceiling}) is <= default limit ${defaultLimit}; remove it from frontend/architecture_baseline.json.`,
+      )
+    } else if (actual <= defaultLimit) {
+      staleBaseline.push(
+        `[${ruleName}] '${file}' improved to ${actual} (<= default limit ${defaultLimit}); remove it from frontend/architecture_baseline.json.`,
+      )
+    } else if (actual < ceiling) {
+      staleBaseline.push(
+        `[${ruleName}] '${file}' improved from ${ceiling} to ${actual}; tighten frontend/architecture_baseline.json.`,
+      )
+    }
+  }
+
+  return { newViolations, staleBaseline }
+}
+
 describe('Frontend architecture guardrails', () => {
   const baseline = JSON.parse(baselineRaw) as FrontendBaseline
   const prodGraph = buildImportGraph(PRODUCTION_FILES)
@@ -473,6 +621,39 @@ describe('Frontend architecture guardrails', () => {
   it('forbids re-introduction of retired frontend mock engine anywhere in frontend/src/', () => {
     const violations = findForbiddenMockReferences(SOURCE_FILES)
     expect(violations).toEqual([])
+  })
+
+  it('enforces downward ratchet for production file line counts (default <= 400)', () => {
+    const actualLineCounts: Record<string, number> = {}
+    for (const [rel, source] of Object.entries(PRODUCTION_FILES)) {
+      if (MAX_LINES_IGNORED_PRODUCTION_FILES.has(rel)) continue
+      actualLineCounts[`src/${rel}`] = countFileLines(source)
+    }
+
+    const result = checkMetricRatchet(
+      actualLineCounts,
+      baseline.max_lines,
+      DEFAULT_MAX_LINES,
+      'max-lines',
+    )
+    expect(result.newViolations).toEqual([])
+    expect(result.staleBaseline).toEqual([])
+  })
+
+  it('enforces downward ratchet for function cyclomatic complexity (default <= 15)', () => {
+    const actualComplexity: Record<string, number> = {}
+    for (const [rel, source] of Object.entries(SOURCE_FILES)) {
+      actualComplexity[`src/${rel}`] = measureMaxFunctionComplexity(rel, source)
+    }
+
+    const result = checkMetricRatchet(
+      actualComplexity,
+      baseline.complexity,
+      DEFAULT_MAX_COMPLEXITY,
+      'complexity',
+    )
+    expect(result.newViolations).toEqual([])
+    expect(result.staleBaseline).toEqual([])
   })
 })
 
@@ -640,5 +821,88 @@ describe('Frontend architecture guardrails — synthetic negative tests', () => 
     }
     const violations = findForbiddenMockReferences(badFiles)
     expect(violations.length).toBeGreaterThanOrEqual(3)
+  })
+
+  it('catches new production files exceeding 400 lines and stale max_lines baseline entries', () => {
+    const oversizedSource = `${Array.from({ length: 401 }, (_, i) => `export const v${i} = ${i}`).join('\n')}\n`
+    const normalSource = `${Array.from({ length: 350 }, (_, i) => `export const v${i} = ${i}`).join('\n')}\n`
+    const legacyImprovedSource = `${Array.from({ length: 430 }, (_, i) => `export const v${i} = ${i}`).join('\n')}\n`
+
+    expect(countFileLines(oversizedSource)).toBe(401)
+    expect(countFileLines(normalSource)).toBe(350)
+
+    const ratchet = checkMetricRatchet(
+      {
+        'src/components/NewOversized.tsx': countFileLines(oversizedSource),
+        'src/pages/CleanedUpPage.tsx': countFileLines(normalSource),
+        'src/pages/PartiallyImproved.tsx': countFileLines(legacyImprovedSource),
+      },
+      {
+        'src/pages/CleanedUpPage.tsx': 520,
+        'src/pages/PartiallyImproved.tsx': 460,
+        'src/pages/DeletedLegacy.tsx': 450,
+      },
+      DEFAULT_MAX_LINES,
+      'max-lines',
+    )
+
+    expect(ratchet.newViolations).toEqual([
+      '[max-lines] src/components/NewOversized.tsx has 401, exceeding allowed ceiling 400.',
+    ])
+    expect(ratchet.staleBaseline).toHaveLength(3)
+    expect(ratchet.staleBaseline[0]).toContain("src/pages/CleanedUpPage.tsx' improved to 350")
+    expect(ratchet.staleBaseline[1]).toContain("src/pages/DeletedLegacy.tsx' no longer exists")
+    expect(ratchet.staleBaseline[2]).toContain(
+      "src/pages/PartiallyImproved.tsx' improved from 460 to 430",
+    )
+  })
+
+  it('catches functions exceeding complexity 15 and stale complexity baseline entries', () => {
+    const complexSource = `
+      export function tooComplex(x: number, y: number = 1, obj?: { a?: () => number }) {
+        let out = obj?.a?.() ?? y
+        if (x === 1) out += 1
+        if (x === 2) out += 2
+        if (x === 3) out += 3
+        if (x === 4) out += 4
+        if (x === 5) out += 5
+        if (x === 6) out += 6
+        if (x === 7) out += 7
+        if (x === 8) out += 8
+        if (x === 9) out += 9
+        if (x === 10) out += 10
+        return x > 0 && y > 0 ? out : 0
+      }
+    `
+    const simpleSource = `
+      export function simple(a: boolean) {
+        const inner = (b: boolean) => (b ? 1 : 0)
+        return a ? inner(true) : 0
+      }
+    `
+
+    const measuredComplex = measureMaxFunctionComplexity('pages/Complex.tsx', complexSource)
+    const measuredSimple = measureMaxFunctionComplexity('pages/Simple.tsx', simpleSource)
+    expect(measuredComplex).toBeGreaterThan(DEFAULT_MAX_COMPLEXITY)
+    expect(measuredSimple).toBe(2)
+
+    const ratchet = checkMetricRatchet(
+      {
+        'src/pages/Complex.tsx': measuredComplex,
+        'src/pages/Simple.tsx': measuredSimple,
+      },
+      {
+        'src/pages/Simple.tsx': 25,
+      },
+      DEFAULT_MAX_COMPLEXITY,
+      'complexity',
+    )
+
+    expect(ratchet.newViolations).toEqual([
+      `[complexity] src/pages/Complex.tsx has ${measuredComplex}, exceeding allowed ceiling 15.`,
+    ])
+    expect(ratchet.staleBaseline).toEqual([
+      "[complexity] 'src/pages/Simple.tsx' improved to 2 (<= default limit 15); remove it from frontend/architecture_baseline.json.",
+    ])
   })
 })
