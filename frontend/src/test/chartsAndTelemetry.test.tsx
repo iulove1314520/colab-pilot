@@ -138,6 +138,29 @@ describe('MetricChart', () => {
     expect(container.querySelector('.h-56')).toBeInTheDocument()
     expect(container.querySelector('.recharts-responsive-container')).toBeInTheDocument()
   })
+
+  it('renders line chart with automatic Y-axis width and CU unit', () => {
+    const { container } = render(
+      <MetricChart
+        variant="line"
+        data={[
+          { label: '05-01', cu: 0.004 },
+          { label: '05-02', cu: 0.008 },
+          { label: '05-03', cu: 0.045 },
+        ]}
+        xDataKey="label"
+        yDataKey="cu"
+        heightClass="h-60"
+        margin={{ top: 14, right: 12, left: 4, bottom: 0 }}
+        yAxisUnit=" CU"
+        yAxisWidth="auto"
+        tooltipFormatter={(v) => [`${Number(v).toFixed(2)} CU`, '日消费']}
+      />,
+    )
+
+    expect(container.querySelector('.h-60')).toBeInTheDocument()
+    expect(container.querySelector('.recharts-responsive-container')).toBeInTheDocument()
+  })
 })
 
 describe('telemetry helpers and bars', () => {
