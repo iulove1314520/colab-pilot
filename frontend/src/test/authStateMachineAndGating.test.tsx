@@ -61,7 +61,6 @@ describe('Auth state machine, startup outage retry, and non-destructive re-auth 
     globalThis.WebSocket = MockWebSocket as unknown as typeof WebSocket
     useUiStore.setState({
       wsState: 'disconnected',
-      wsCloseCode: null,
       wsCloseReason: null,
       wsNextRetryAt: null,
     })

@@ -53,7 +53,6 @@ describe('RealtimeClient heartbeats, watchdog, race guards, and 4403 handling', 
     })
     useUiStore.setState({
       wsState: 'disconnected',
-      wsCloseCode: null,
       wsCloseReason: null,
       wsNextRetryAt: null,
     })
@@ -214,7 +213,6 @@ describe('RealtimeClient heartbeats, watchdog, race guards, and 4403 handling', 
     ws1.onclose?.({ code: 4403 })
 
     expect(useUiStore.getState().wsState).toBe('disconnected')
-    expect(useUiStore.getState().wsCloseCode).toBe(4403)
     expect(useUiStore.getState().wsCloseReason).toBe('origin_rejected')
     expect(useUiStore.getState().wsNextRetryAt).toBeNull()
     // 4403 must NOT wipe operatorToken
@@ -226,7 +224,6 @@ describe('RealtimeClient heartbeats, watchdog, race guards, and 4403 handling', 
     ws2.onclose?.({ code: 4401 })
 
     expect(useUiStore.getState().wsState).toBe('auth_failed')
-    expect(useUiStore.getState().wsCloseCode).toBe(4401)
     expect(useUiStore.getState().wsCloseReason).toBe('auth_expired')
     expect(useAuthStore.getState().operatorToken).toBe('')
   })
@@ -308,7 +305,6 @@ describe('AppShell & TopHeader reconnect controls and 4403 UI guidance', () => {
     })
     useUiStore.setState({
       wsState: 'disconnected',
-      wsCloseCode: null,
       wsCloseReason: null,
       wsNextRetryAt: null,
     })
@@ -390,7 +386,6 @@ describe('AppShell & TopHeader reconnect controls and 4403 UI guidance', () => {
 
     useUiStore.setState({
       wsState: 'disconnected',
-      wsCloseCode: 4403,
       wsCloseReason: 'origin_rejected',
       wsNextRetryAt: null,
     })
