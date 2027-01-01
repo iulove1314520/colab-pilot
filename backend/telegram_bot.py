@@ -155,9 +155,7 @@ class TelegramService:
         key = ctx.idempotency_key
 
         # Reserve before network I/O. Ambiguous deliveries must never be repeated.
-        def reserve(store):
-            if not state(store).enabled:
-                raise Problem()
+        def reserve(_store):
             return Pending(id=delivery_id)
 
         receipt = await asyncio.to_thread(self.db.mutate, ctx, None, reserve)

@@ -99,18 +99,17 @@ def test_stages(tmp_path):
 
 def test_telegram_controls(tmp_path, monkeypatch):
     monkeypatch.delenv("PILOT_BOT_TOKEN_FILE", raising=False)
+    monkeypatch.delenv("PILOT_BOT_TOKEN", raising=False)
+    monkeypatch.delenv("PILOT_TELEGRAM_USER_ID", raising=False)
+    url = "/api/v1/telegram"
+    with client(tmp_path) as c:
+        send(c, url + "/test", status=503)
     monkeypatch.setenv("PILOT_BOT_TOKEN", "123:test")
     monkeypatch.setenv("PILOT_TELEGRAM_USER_ID", "123")
-    url = "/api/v1/telegram"
     with client(tmp_path) as c:
         bot = c.app.state.bot
         bot.send_test = AsyncMock()
-        send(c, url + "/test", status=409)
-        send(c, url, {"enabled": True, "events": {"task.started": False}}, method="PUT")
-        send(
-            c, url, {"enabled": True, "events": {"bad": True}}, method="PUT", status=422
-        )
-        send(c, url, {"enabled": True}, method="PUT")
+        assert not c.get(url).json()["enabled"]
         key = "demo-idempotency-key"
         ack = send(c, url + "/test", key=key)
         assert ack["ok"] and send(c, url + "/test", key=key) == ack
@@ -119,6 +118,11 @@ def test_telegram_controls(tmp_path, monkeypatch):
         send(c, url + "/test", key=key + "2", status=503)
         send(c, url + "/test", key=key + "2", status=409)
         assert bot.send_test.await_count == 2
+        send(c, url, {"enabled": True, "events": {"task.started": False}}, method="PUT")
+        send(
+            c, url, {"enabled": True, "events": {"bad": True}}, method="PUT", status=422
+        )
+        send(c, url, {"enabled": True}, method="PUT")
         send(c, TASK, {"account_id": "mock"})
         tick(c)
         fake = AsyncMock()

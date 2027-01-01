@@ -278,6 +278,46 @@ describe('Colab Pilot Frontend (Contract v0.2.0)', () => {
     updateSpy.mockRestore()
   })
 
+  it('allows manual Telegram test push when configured even if automatic notifications are paused, and disables when unconfigured', async () => {
+    const user = userEvent.setup()
+    const getSpy = vi.spyOn(api, 'getTelegram').mockResolvedValue({
+      configured: true,
+      enabled: false,
+      connected: false,
+      events: {},
+    })
+    const testSpy = vi
+      .spyOn(api, 'testTelegram')
+      .mockResolvedValue({ id: 'mock-paused-test', ok: true })
+
+    const { unmount } = renderAt('/telegram')
+    expect(await screen.findByText('已停用')).toBeInTheDocument()
+
+    const pausedTestBtn = screen.getByRole('button', { name: /发送测试消息/ })
+    expect(pausedTestBtn).toBeEnabled()
+    await user.click(pausedTestBtn)
+    await waitFor(() => {
+      expect(testSpy).toHaveBeenCalledTimes(1)
+    })
+
+    unmount()
+
+    getSpy.mockResolvedValue({
+      configured: false,
+      enabled: false,
+      connected: false,
+      events: {},
+    })
+
+    renderAt('/telegram')
+    expect(await screen.findByText('服务端未配置')).toBeInTheDocument()
+    const unconfiguredTestBtn = screen.getByRole('button', { name: /发送测试消息/ })
+    expect(unconfiguredTestBtn).toBeDisabled()
+
+    testSpy.mockRestore()
+    getSpy.mockRestore()
+  })
+
   it('enforces full-screen LoginGate without leaking sidebar or dashboard when unauthenticated', async () => {
     const user = userEvent.setup()
     useAuthStore.setState({
