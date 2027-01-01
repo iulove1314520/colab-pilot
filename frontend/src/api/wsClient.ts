@@ -12,7 +12,15 @@ import { WS_EVENT_LABELS } from '@/lib/domainLabels'
 import { getWsUrl } from '@/lib/env'
 import { useAuthStore } from '@/stores/authStore'
 import { useUiStore } from '@/stores/uiStore'
-import type { Log, Page, WsEventFrame, WsHeartbeatFrame, WsReadyFrame } from '@/types/api'
+import type {
+  AppNotification,
+  EventType,
+  Log,
+  Page,
+  WsEventFrame,
+  WsHeartbeatFrame,
+  WsReadyFrame,
+} from '@/types/api'
 import { queryKeys } from './endpoints'
 
 export const MAX_BUFFERED_LOGS = 500
@@ -53,6 +61,55 @@ export function appendUniqueLog(
   seenLogIdsByPage.delete(prev)
   seenLogIdsByPage.set(nextPage, seenIds)
   return nextPage
+}
+
+type EventNotificationDescriptor = {
+  title: string
+  severity: AppNotification['severity']
+  resourcePrefix?: string
+  formatBody?: (resourceId: WsEventFrame['resource_id']) => string
+}
+
+const WS_EVENT_NOTIFICATIONS: Partial<Record<EventType, EventNotificationDescriptor>> = {
+  'task.started': { title: 'GPU 调度已开始', severity: 'info', resourcePrefix: '任务' },
+  'task.succeeded': { title: 'GPU 调度申请成功', severity: 'info', resourcePrefix: '任务' },
+  'task.timed_out': { title: 'GPU 调度等待超时', severity: 'warn', resourcePrefix: '任务' },
+  'task.failed': { title: 'GPU 调度失败', severity: 'error', resourcePrefix: '任务' },
+  'session.stopping': { title: '运行实例正在停止', severity: 'info', resourcePrefix: '实例' },
+  'session.disconnected': { title: '运行实例连接断开', severity: 'warn', resourcePrefix: '实例' },
+  'session.released': { title: '运行实例已释放', severity: 'info', resourcePrefix: '实例' },
+  'deployment.started': { title: '应用部署已开始', severity: 'info', resourcePrefix: '部署' },
+  'deployment.succeeded': { title: '应用部署完成', severity: 'info', resourcePrefix: '部署' },
+  'deployment.cancelled': { title: '应用部署已取消', severity: 'warn', resourcePrefix: '部署' },
+  'deployment.failed': { title: '应用部署失败', severity: 'error', resourcePrefix: '部署' },
+  'account.low_balance': {
+    title: '账号 CU 余额偏低',
+    severity: 'warn',
+    formatBody: (id) => `账号 ${id ?? ''} 余额低于保护阈值`,
+  },
+  'account.auth_expired': {
+    title: 'Google 授权已过期',
+    severity: 'error',
+    formatBody: (id) => `账号 ${id ?? ''} 需要重新完成 Google OAuth 授权`,
+  },
+}
+
+function pushEventNotification(event: WsEventFrame) {
+  const descriptor = WS_EVENT_NOTIFICATIONS[event.type]
+  if (!descriptor) return
+  const body = descriptor.formatBody
+    ? descriptor.formatBody(event.resource_id)
+    : event.resource_id
+      ? `${descriptor.resourcePrefix} ${event.resource_id}：${WS_EVENT_LABELS[event.type]}`
+      : WS_EVENT_LABELS[event.type]
+  useUiStore.getState().pushNotification({
+    id: `ws-${event.sequence}`,
+    title: descriptor.title,
+    body,
+    severity: descriptor.severity,
+    createdAt: event.at,
+    read: false,
+  })
 }
 
 /**
@@ -102,7 +159,7 @@ class RealtimeClient {
     return authStatus === 'session_expired' && !authenticated && !operatorToken
   }
 
-  private pauseForReauth() {
+  private teardownSocket() {
     this.clearReconnectTimer()
     this.clearWatchdogTimer()
     this.lastFrameAt = null
@@ -111,6 +168,10 @@ class RealtimeClient {
     if (prev) {
       prev.close()
     }
+  }
+
+  private pauseForReauth() {
+    this.teardownSocket()
     useUiStore.getState().setWsNextRetryAt(null)
   }
 
@@ -127,15 +188,8 @@ class RealtimeClient {
       this.pauseForReauth()
       return
     }
-    this.clearReconnectTimer()
-    this.clearWatchdogTimer()
-    this.lastFrameAt = null
     this.reconnectAttempt = 0
-    const prev = this.ws
-    this.ws = null
-    if (prev) {
-      prev.close()
-    }
+    this.teardownSocket()
     useUiStore.getState().setWsState('reconnecting', { nextRetryAt: null })
     this.openSocket()
   }
@@ -153,14 +207,7 @@ class RealtimeClient {
   disconnect() {
     this.active = false
     this.lastSequence = null
-    this.lastFrameAt = null
-    this.clearReconnectTimer()
-    this.clearWatchdogTimer()
-    const prev = this.ws
-    this.ws = null
-    if (prev) {
-      prev.close()
-    }
+    this.teardownSocket()
     useUiStore.getState().setWsNextRetryAt(null)
   }
 
@@ -386,35 +433,7 @@ class RealtimeClient {
 
     if (type.startsWith('task.')) {
       void invalidateTaskState(qc)
-      if (
-        type === 'task.started' ||
-        type === 'task.succeeded' ||
-        type === 'task.failed' ||
-        type === 'task.timed_out'
-      ) {
-        useUiStore.getState().pushNotification({
-          id: `ws-${event.sequence}`,
-          title:
-            type === 'task.started'
-              ? 'GPU 调度已开始'
-              : type === 'task.succeeded'
-                ? 'GPU 调度申请成功'
-                : type === 'task.timed_out'
-                  ? 'GPU 调度等待超时'
-                  : 'GPU 调度失败',
-          body: resource_id
-            ? `任务 ${resource_id}：${WS_EVENT_LABELS[type]}`
-            : WS_EVENT_LABELS[type],
-          severity:
-            type === 'task.failed'
-              ? 'error'
-              : type === 'task.timed_out'
-                ? 'warn'
-                : 'info',
-          createdAt: event.at,
-          read: false,
-        })
-      }
+      pushEventNotification(event)
       return
     }
 
@@ -422,27 +441,7 @@ class RealtimeClient {
       void invalidateSessionState(qc, {
         includeDeployments: type === 'session.released',
       })
-      if (
-        type === 'session.stopping' ||
-        type === 'session.disconnected' ||
-        type === 'session.released'
-      ) {
-        useUiStore.getState().pushNotification({
-          id: `ws-${event.sequence}`,
-          title:
-            type === 'session.stopping'
-              ? '运行实例正在停止'
-              : type === 'session.disconnected'
-                ? '运行实例连接断开'
-                : '运行实例已释放',
-          body: resource_id
-            ? `实例 ${resource_id}：${WS_EVENT_LABELS[type]}`
-            : WS_EVENT_LABELS[type],
-          severity: type === 'session.disconnected' ? 'warn' : 'info',
-          createdAt: event.at,
-          read: false,
-        })
-      }
+      pushEventNotification(event)
       return
     }
 
@@ -450,53 +449,13 @@ class RealtimeClient {
       void invalidateDeploymentState(qc, {
         includeSessions: type === 'deployment.failed' || type === 'deployment.cancelled',
       })
-      if (
-        type === 'deployment.started' ||
-        type === 'deployment.succeeded' ||
-        type === 'deployment.failed' ||
-        type === 'deployment.cancelled'
-      ) {
-        useUiStore.getState().pushNotification({
-          id: `ws-${event.sequence}`,
-          title:
-            type === 'deployment.started'
-              ? '应用部署已开始'
-              : type === 'deployment.succeeded'
-                ? '应用部署完成'
-                : type === 'deployment.cancelled'
-                  ? '应用部署已取消'
-                  : '应用部署失败',
-          body: resource_id
-            ? `部署 ${resource_id}：${WS_EVENT_LABELS[type]}`
-            : WS_EVENT_LABELS[type],
-          severity:
-            type === 'deployment.failed'
-              ? 'error'
-              : type === 'deployment.cancelled'
-                ? 'warn'
-                : 'info',
-          createdAt: event.at,
-          read: false,
-        })
-      }
+      pushEventNotification(event)
       return
     }
 
     if (type.startsWith('account.')) {
       void invalidateAccountState(qc)
-      if (type === 'account.low_balance' || type === 'account.auth_expired') {
-        useUiStore.getState().pushNotification({
-          id: `ws-${event.sequence}`,
-          title: type === 'account.low_balance' ? '账号 CU 余额偏低' : 'Google 授权已过期',
-          body:
-            type === 'account.low_balance'
-              ? `账号 ${resource_id ?? ''} 余额低于保护阈值`
-              : `账号 ${resource_id ?? ''} 需要重新完成 Google OAuth 授权`,
-          severity: type === 'account.auth_expired' ? 'error' : 'warn',
-          createdAt: event.at,
-          read: false,
-        })
-      }
+      pushEventNotification(event)
       return
     }
 
