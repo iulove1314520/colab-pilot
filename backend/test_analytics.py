@@ -700,3 +700,198 @@ def test_aggregate_never_calls_store_all(tmp_path, monkeypatch):
             for metric in ("tasks", "attempts"):
                 buckets = aggregate(store, period, group, metric=metric, gpu="A100")
                 assert isinstance(buckets, list)
+
+
+def test_non_integer_offset_hourly_and_weekday_hour_bucketing(tmp_path, monkeypatch):
+    # 2026-01-01 is Thursday (ISO weekday 4).
+    start = datetime(2026, 1, 1, 0, 0, 0, tzinfo=UTC)
+    end = datetime(2026, 1, 1, 1, 0, 0, tzinfo=UTC)
+    monkeypatch.setattr(analytics, "now", lambda: end)
+
+    db = Database(tmp_path / "non_integer_tz.db")
+    with db.transaction(True) as store:
+        store.save(
+            _make_session(
+                "s-offset",
+                gpu="A100",
+                started_at=start,
+                ended_at=end,
+                cu_per_hour=4.0,
+            )
+        )
+
+    with db.transaction() as store:
+        # Asia/Kolkata (+05:30): 00:00Z-01:00Z = 05:30-06:30 IST.
+        ist_hour = {
+            b.key: b
+            for b in aggregate(store, Period(None, None), "hour", zone="Asia/Kolkata")
+        }
+        assert set(ist_hour) == {"05", "06"}
+        assert ist_hour["05"].runtime_seconds == 1800
+        assert ist_hour["06"].runtime_seconds == 1800
+        assert ist_hour["05"].estimated_cu == pytest.approx(2.0)
+        assert ist_hour["06"].estimated_cu == pytest.approx(2.0)
+
+        ist_wh = {
+            b.key: b
+            for b in aggregate(
+                store, Period(None, None), "weekday_hour", zone="Asia/Kolkata"
+            )
+        }
+        assert ist_wh["4-05"].runtime_seconds == 1800
+        assert ist_wh["4-06"].runtime_seconds == 1800
+        assert ist_wh["4-05"].estimated_cu == pytest.approx(2.0)
+        assert ist_wh["4-06"].estimated_cu == pytest.approx(2.0)
+        assert sum(b.runtime_seconds for b in ist_wh.values()) == 3600
+
+        # Asia/Kathmandu (+05:45): 00:00Z-01:00Z = 05:45-06:45 NPT.
+        npt_hour = {
+            b.key: b
+            for b in aggregate(store, Period(None, None), "hour", zone="Asia/Kathmandu")
+        }
+        assert set(npt_hour) == {"05", "06"}
+        assert npt_hour["05"].runtime_seconds == 900
+        assert npt_hour["06"].runtime_seconds == 2700
+        assert npt_hour["05"].estimated_cu == pytest.approx(1.0)
+        assert npt_hour["06"].estimated_cu == pytest.approx(3.0)
+
+        npt_wh = {
+            b.key: b
+            for b in aggregate(
+                store, Period(None, None), "weekday_hour", zone="Asia/Kathmandu"
+            )
+        }
+        assert npt_wh["4-05"].runtime_seconds == 900
+        assert npt_wh["4-06"].runtime_seconds == 2700
+        assert sum(b.runtime_seconds for b in npt_wh.values()) == 3600
+
+
+def test_pacific_chatham_mid_hour_dst_transitions(tmp_path, monkeypatch):
+    # Spring-forward: 2026-09-27 (Sunday, weekday 7) 02:45+12:45 -> 03:45+13:45 at 14:00Z.
+    spring_start = datetime(2026, 9, 26, 13, 15, 0, tzinfo=UTC)
+    spring_end = datetime(2026, 9, 26, 15, 15, 0, tzinfo=UTC)
+    monkeypatch.setattr(analytics, "now", lambda: spring_end)
+
+    db_spring = Database(tmp_path / "chatham_spring.db")
+    with db_spring.transaction(True) as store:
+        store.save(
+            _make_session(
+                "s-chatham-spring",
+                gpu="A100",
+                started_at=spring_start,
+                ended_at=spring_end,
+                cu_per_hour=4.0,
+            )
+        )
+
+    with db_spring.transaction() as store:
+        spring_hour = {
+            b.key: b
+            for b in aggregate(
+                store, Period(None, None), "hour", zone="Pacific/Chatham"
+            )
+        }
+        assert set(spring_hour) == {"02", "03", "04"}
+        assert spring_hour["02"].runtime_seconds == 2700
+        assert spring_hour["03"].runtime_seconds == 900
+        assert spring_hour["04"].runtime_seconds == 3600
+        assert spring_hour["02"].estimated_cu == pytest.approx(3.0)
+        assert spring_hour["03"].estimated_cu == pytest.approx(1.0)
+        assert spring_hour["04"].estimated_cu == pytest.approx(4.0)
+        assert sum(b.runtime_seconds for b in spring_hour.values()) == 7200
+
+        spring_wh = {
+            b.key: b
+            for b in aggregate(
+                store, Period(None, None), "weekday_hour", zone="Pacific/Chatham"
+            )
+        }
+        assert spring_wh["7-02"].runtime_seconds == 2700
+        assert spring_wh["7-03"].runtime_seconds == 900
+        assert spring_wh["7-04"].runtime_seconds == 3600
+        assert sum(b.runtime_seconds for b in spring_wh.values()) == 7200
+
+    # Fall-back: 2026-04-05 (Sunday, weekday 7) 03:45+13:45 -> 02:45+12:45 at 14:00Z.
+    fall_start = datetime(2026, 4, 4, 13, 15, 0, tzinfo=UTC)
+    fall_end = datetime(2026, 4, 4, 15, 15, 0, tzinfo=UTC)
+    monkeypatch.setattr(analytics, "now", lambda: fall_end)
+
+    db_fall = Database(tmp_path / "chatham_fall.db")
+    with db_fall.transaction(True) as store:
+        store.save(
+            _make_session(
+                "s-chatham-fall",
+                gpu="A100",
+                started_at=fall_start,
+                ended_at=fall_end,
+                cu_per_hour=4.0,
+            )
+        )
+
+    with db_fall.transaction() as store:
+        fall_hour = {
+            b.key: b
+            for b in aggregate(
+                store, Period(None, None), "hour", zone="Pacific/Chatham"
+            )
+        }
+        assert set(fall_hour) == {"02", "03"}
+        assert fall_hour["02"].runtime_seconds == 900
+        assert fall_hour["03"].runtime_seconds == 6300
+        assert fall_hour["02"].estimated_cu == pytest.approx(1.0)
+        assert fall_hour["03"].estimated_cu == pytest.approx(7.0)
+        assert sum(b.runtime_seconds for b in fall_hour.values()) == 7200
+
+        fall_wh = {
+            b.key: b
+            for b in aggregate(
+                store, Period(None, None), "weekday_hour", zone="Pacific/Chatham"
+            )
+        }
+        assert fall_wh["7-02"].runtime_seconds == 900
+        assert fall_wh["7-03"].runtime_seconds == 6300
+        assert sum(b.runtime_seconds for b in fall_wh.values()) == 7200
+
+
+def test_new_york_fall_back_fold_boundary(tmp_path, monkeypatch):
+    # America/New_York fall-back: 2026-11-01 (Sunday, weekday 7) 06:00Z transitions
+    # from 01:59:59-04:00 (fold=0) to 01:00:00-05:00 (fold=1).
+    start = datetime(2026, 11, 1, 5, 30, 0, tzinfo=UTC)
+    end = datetime(2026, 11, 1, 7, 30, 0, tzinfo=UTC)
+    monkeypatch.setattr(analytics, "now", lambda: end)
+
+    db = Database(tmp_path / "ny_fallback.db")
+    with db.transaction(True) as store:
+        store.save(
+            _make_session(
+                "s-ny-fall",
+                gpu="A100",
+                started_at=start,
+                ended_at=end,
+                cu_per_hour=4.0,
+            )
+        )
+
+    with db.transaction() as store:
+        by_hour = {
+            b.key: b
+            for b in aggregate(
+                store, Period(None, None), "hour", zone="America/New_York"
+            )
+        }
+        assert set(by_hour) == {"01", "02"}
+        assert by_hour["01"].runtime_seconds == 5400
+        assert by_hour["02"].runtime_seconds == 1800
+        assert by_hour["01"].estimated_cu == pytest.approx(6.0)
+        assert by_hour["02"].estimated_cu == pytest.approx(2.0)
+        assert sum(b.runtime_seconds for b in by_hour.values()) == 7200
+
+        by_wh = {
+            b.key: b
+            for b in aggregate(
+                store, Period(None, None), "weekday_hour", zone="America/New_York"
+            )
+        }
+        assert by_wh["7-01"].runtime_seconds == 5400
+        assert by_wh["7-02"].runtime_seconds == 1800
+        assert sum(b.runtime_seconds for b in by_wh.values()) == 7200

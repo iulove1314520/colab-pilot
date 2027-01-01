@@ -100,12 +100,41 @@ def _accumulate_calendar(totals, cur, end, group, tz, price, rate_source):
         cur = stop
 
 
-def _step_hourly(totals, cur, end, group, tz, price, rate_source):
-    while cur < end:
-        stop = min(
+def _next_hour_stop(cur: datetime, end: datetime, tz) -> datetime:
+    if tz is UTC:
+        return min(
             end,
             cur.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1),
         )
+    local = cur.astimezone(tz)
+    remaining = timedelta(hours=1) - timedelta(
+        minutes=local.minute,
+        seconds=local.second,
+        microseconds=local.microsecond,
+    )
+    stop = min(end, cur + remaining)
+    local_offset = local.utcoffset()
+    if stop.astimezone(tz).utcoffset() == local_offset:
+        return stop
+    local_bucket = (local.date(), local.hour)
+    lo = 1
+    hi = int((stop - cur) // timedelta(microseconds=1))
+    while lo < hi:
+        mid = (lo + hi) // 2
+        probe = (cur + timedelta(microseconds=mid)).astimezone(tz)
+        if (
+            probe.utcoffset() != local_offset
+            or (probe.date(), probe.hour) != local_bucket
+        ):
+            hi = mid
+        else:
+            lo = mid + 1
+    return cur + timedelta(microseconds=lo)
+
+
+def _step_hourly(totals, cur, end, group, tz, price, rate_source):
+    while cur < end:
+        stop = _next_hour_stop(cur, end, tz)
         local = cur.astimezone(tz)
         key = (
             f"{local.isoweekday()}-{local.hour:02d}"
