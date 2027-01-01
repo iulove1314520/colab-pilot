@@ -1585,6 +1585,14 @@ export interface components {
             /** Template Id */
             template_id: string;
         };
+        /** Redeploy */
+        Redeploy: {
+            /**
+             * Session Id
+             * @default null
+             */
+            session_id: string | null;
+        };
         /** AdjustWait */
         AdjustWait: {
             /** Value */
@@ -4112,7 +4120,16 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                /**
+                 * @example {
+                 *       "session_id": null
+                 *     }
+                 */
+                "application/json": components["schemas"]["Redeploy"];
+            };
+        };
         responses: {
             /** @description Snapshot after acceptance */
             200: {

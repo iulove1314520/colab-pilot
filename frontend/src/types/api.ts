@@ -69,6 +69,9 @@ export type AttemptRecord = Schemas['AttemptRecord']
 export type AutoSchedule = Schemas['AutoSchedule']
 export type AutoScheduleInput = Schemas['AutoScheduleInput']
 export type DeployRequest = Schemas['Deploy']
+export type RedeployRequest = {
+  session_id?: Schemas['Redeploy']['session_id']
+}
 export type ExtendRequest = Schemas['Extend']
 export type AdjustWaitRequest = Omit<Schemas['AdjustWait'], 'timezone'> & {
   timezone?: Schemas['AdjustWait']['timezone']

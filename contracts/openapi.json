@@ -3726,6 +3726,19 @@
           "503": {
             "$ref": "#/components/responses/503"
           }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Redeploy"
+              },
+              "example": {
+                "session_id": null
+              }
+            }
+          }
         }
       }
     },
@@ -8358,6 +8371,27 @@
           "template_id"
         ],
         "title": "Deploy",
+        "type": "object"
+      },
+      "Redeploy": {
+        "additionalProperties": false,
+        "properties": {
+          "session_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Session Id"
+          }
+        },
+        "title": "Redeploy",
         "type": "object"
       },
       "AdjustWait": {

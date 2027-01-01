@@ -11,6 +11,7 @@ from models import (
     Deployment,
     DeploymentState,
     Kind,
+    Redeploy,
     Task,
     Template,
     TemplateInput,
@@ -63,10 +64,11 @@ def _remove_template(store, id: str):
     return Ack(id=id, ok=True)
 
 
-def _redeploy_local(store, id: str):
+def _redeploy_local(store, id: str, data: Redeploy | None = None):
     item = store.get(Deployment, id)
+    target_session_id = data.session_id if data and data.session_id else item.session_id
     return deployments.deploy(
-        store, item.session_id, item.template_id, item.configuration
+        store, target_session_id, item.template_id, item.configuration
     )
 
 
@@ -169,8 +171,8 @@ def _mount_deployment_mutations(api, db, deploy_handlers):
             return cancel_fn(command_context(request), id)
 
         @api.post("/deployments/{id}/redeploy")
-        def redeploy(request: Request, id: str):
-            return redeploy_fn(command_context(request), id)
+        def redeploy(request: Request, id: str, data: Redeploy | None = None):
+            return redeploy_fn(command_context(request), id, data)
 
         return
 
@@ -191,9 +193,11 @@ def _mount_deployment_mutations(api, db, deploy_handlers):
         )
 
     @api.post("/deployments/{id}/redeploy")
-    def redeploy_local(request: Request, id: str):
+    def redeploy_local(request: Request, id: str, data: Redeploy | None = None):
         return db.mutate(
-            command_context(request), None, lambda store: _redeploy_local(store, id)
+            command_context(request),
+            data,
+            lambda store: _redeploy_local(store, id, data),
         )
 
 

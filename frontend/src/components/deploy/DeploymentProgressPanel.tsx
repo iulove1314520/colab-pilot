@@ -1,5 +1,6 @@
 import * as React from 'react'
 import {
+  AlertTriangle,
   Ban,
   CheckCircle2,
   Circle,
@@ -25,23 +26,239 @@ import {
   STAGE_STATUS_TEXT,
 } from '@/lib/domainLabels'
 import { cn, formatDateTime } from '@/lib/utils'
-import type { Deployment } from '@/types/api'
+import type { Deployment, Session, Stage } from '@/types/api'
 
 function formatDeploymentError(err: Deployment['error']): string | null {
   return err ? formatErrorCode(err) : null
 }
 
+function StageStatusIcon({ status }: { status: Stage['status'] }) {
+  if (status === 'succeeded') return <CheckCircle2 className="h-3.5 w-3.5 text-accent" />
+  if (status === 'running') return <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" />
+  if (status === 'failed') return <XCircle className="h-3.5 w-3.5 text-status-danger" />
+  if (status === 'skipped') return <MinusCircle className="h-3.5 w-3.5 text-text-tertiary" />
+  if (status === 'cancelled') return <Ban className="h-3.5 w-3.5 text-status-warn" />
+  return <Circle className="h-3.5 w-3.5 text-text-tertiary" />
+}
+
+const STAGE_CARD_CLASSES: Record<Stage['status'], string> = {
+  running: 'border-accent bg-accent-muted/35',
+  succeeded: 'border-border-default bg-bg-subtle/70',
+  failed: 'border-status-danger/40 bg-status-danger-bg',
+  skipped: 'border-dashed border-border-subtle bg-bg-inset/40 opacity-70',
+  cancelled: 'border-border-subtle bg-bg-inset/40 opacity-65',
+  pending: 'border-border-subtle bg-bg-inset/40 opacity-65',
+}
+
+function DeploymentStageGrid({
+  stages,
+  deploymentStatus,
+}: {
+  stages: Stage[]
+  deploymentStatus: Deployment['status']
+}) {
+  if (stages.length === 0) {
+    return (
+      <div className="rounded-md border border-dashed border-border-default px-3.5 py-3 text-xs text-text-tertiary">
+        历史部署快照未包含分阶段数据，以整体状态「
+        {DEPLOY_STATUS_BADGE[deploymentStatus].label}」为准。
+      </div>
+    )
+  }
+  return (
+    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
+      {stages.map((stage, idx) => (
+        <div
+          key={stage.name}
+          className={cn(
+            'rounded-md border px-2.5 py-2.5 text-xs',
+            STAGE_CARD_CLASSES[stage.status],
+          )}
+        >
+          <div className="flex items-center justify-between gap-1">
+            <span className="mono-num text-[10px] text-text-tertiary">0{idx + 1}</span>
+            <StageStatusIcon status={stage.status} />
+          </div>
+          <div className="mt-1.5 font-medium text-text-primary">
+            {STAGE_LABELS[stage.name] ?? stage.name}
+          </div>
+          <div className="mt-0.5 text-[10px] text-text-tertiary">
+            {STAGE_STATUS_TEXT[stage.status]}
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+interface RedeployTarget {
+  targetSession: Session | null
+  isRedirecting: boolean
+  canRedeploy: boolean
+  redirectSession: Session | null
+  unavailableReason: string | null
+}
+
+const EMPTY_SESSIONS: Session[] = []
+
+function resolveRedeployTarget(
+  deployment: Deployment | null,
+  isDeploymentActive: boolean,
+  activePilotSessions: Session[],
+  selectedSession: Session | null,
+): RedeployTarget {
+  const empty: RedeployTarget = {
+    targetSession: null,
+    isRedirecting: false,
+    canRedeploy: false,
+    redirectSession: null,
+    unavailableReason: null,
+  }
+  if (!deployment || isDeploymentActive || deployment.configuration.kind === 'minimax_h3') {
+    return empty
+  }
+  const originalActive =
+    activePilotSessions.find(
+      (s) => s.id === deployment.session_id && s.status === 'active',
+    ) ?? null
+  if (originalActive) {
+    return {
+      ...empty,
+      targetSession: originalActive,
+      canRedeploy: true,
+    }
+  }
+  if (selectedSession?.status === 'active') {
+    const isRedirecting = selectedSession.id !== deployment.session_id
+    return {
+      ...empty,
+      targetSession: selectedSession,
+      isRedirecting,
+      canRedeploy: true,
+      redirectSession: isRedirecting ? selectedSession : null,
+    }
+  }
+  if (selectedSession?.status === 'unclaimed') {
+    const prefix =
+      selectedSession.id === deployment.session_id
+        ? `当前实例 ${selectedSession.id}`
+        : `原实例已释放，当前选中实例 ${selectedSession.id}`
+    return {
+      ...empty,
+      unavailableReason: `${prefix} 处于待接管状态，请先在上方配置面板接管实例后再重部署。`,
+    }
+  }
+  return {
+    ...empty,
+    unavailableReason:
+      '原实例已释放且当前无可用的已接管运行实例，请前往「GPU 调度」页面申请并接管新实例后再重部署。',
+  }
+}
+
+function DeploymentHeaderActions({
+  deployment,
+  isDeploymentActive,
+  canRedeploy,
+  isRedeploying,
+  redeployTarget,
+  onOpenCancel,
+  onRedeploy,
+}: {
+  deployment: Deployment
+  isDeploymentActive: boolean
+  canRedeploy: boolean
+  isRedeploying: boolean
+  redeployTarget: RedeployTarget
+  onOpenCancel: () => void
+  onRedeploy: (id: string, sessionId?: string) => void
+}) {
+  const targetSessionId = redeployTarget.isRedirecting
+    ? redeployTarget.targetSession?.id
+    : undefined
+  return (
+    <div className="flex items-center gap-2">
+      {isDeploymentActive ? (
+        <Button variant="danger" size="sm" onClick={onOpenCancel}>
+          <Square className="h-3 w-3" />
+          取消部署
+        </Button>
+      ) : null}
+      <Button
+        variant="secondary"
+        size="sm"
+        disabled={!canRedeploy}
+        loading={isRedeploying}
+        onClick={() => onRedeploy(deployment.id, targetSessionId)}
+      >
+        <RefreshCw className="h-3.5 w-3.5" />
+        使用同配置重部署
+      </Button>
+    </div>
+  )
+}
+
+function formatRedirectLabel(session: Session): string {
+  const gpuSuffix = session.gpu ? ` (${session.gpu})` : ''
+  return `原实例已释放 · 重部署将切换至 ${session.id}${gpuSuffix}`
+}
+
+function DeploymentMetaBanner({
+  deployment,
+  redirectSession,
+  unavailableReason,
+}: {
+  deployment: Deployment
+  redirectSession: Session | null
+  unavailableReason: string | null
+}) {
+  return (
+    <>
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border-subtle bg-bg-subtle/40 px-3.5 py-2.5 text-xs">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-semibold text-text-primary">
+            {deployment.configuration.name}
+          </span>
+          <Badge tone="neutral">{KIND_LABELS[deployment.configuration.kind]}</Badge>
+          <span className="mono-num text-text-tertiary">
+            实例 {deployment.session_id} · {formatDateTime(deployment.created_at)}
+          </span>
+          {redirectSession ? (
+            <Badge tone="warn">{formatRedirectLabel(redirectSession)}</Badge>
+          ) : null}
+        </div>
+        <Badge tone={DEPLOY_STATUS_BADGE[deployment.status].tone} dot>
+          {DEPLOY_STATUS_BADGE[deployment.status].label}
+        </Badge>
+      </div>
+
+      {unavailableReason ? (
+        <div
+          role="status"
+          className="flex items-start gap-2 rounded-md border border-status-warn/30 bg-status-warn-bg px-3 py-2 text-xs text-status-warn"
+        >
+          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span>{unavailableReason}</span>
+        </div>
+      ) : null}
+    </>
+  )
+}
+
 interface DeploymentProgressPanelProps {
   deployment: Deployment | null
+  activePilotSessions?: Session[]
+  selectedSession?: Session | null
   isDeploymentActive: boolean
   isCancelling: boolean
   isRedeploying: boolean
   onCancel: (id: string, onSuccess: () => void) => void
-  onRedeploy: (id: string) => void
+  onRedeploy: (id: string, sessionId?: string) => void
 }
 
 export function DeploymentProgressPanel({
   deployment,
+  activePilotSessions = EMPTY_SESSIONS,
+  selectedSession = null,
   isDeploymentActive,
   isCancelling,
   isRedeploying,
@@ -54,7 +271,16 @@ export function DeploymentProgressPanel({
     refetchInterval: isDeploymentActive ? undefined : false,
   })
 
-  const stages = deployment?.stages ?? []
+  const redeployTarget = React.useMemo(
+    () =>
+      resolveRedeployTarget(
+        deployment,
+        isDeploymentActive,
+        activePilotSessions,
+        selectedSession,
+      ),
+    [deployment, isDeploymentActive, activePilotSessions, selectedSession],
+  )
   const errorText = deployment ? formatDeploymentError(deployment.error) : null
 
   return (
@@ -65,31 +291,15 @@ export function DeploymentProgressPanel({
           description="按阶段返回顺序展示；已跳过阶段不视为已执行，取消部署不会停止运行实例"
           action={
             deployment ? (
-              <div className="flex items-center gap-2">
-                {isDeploymentActive ? (
-                  <Button
-                    variant="danger"
-                    size="sm"
-                    onClick={() => setCancelDialogOpen(true)}
-                  >
-                    <Square className="h-3 w-3" />
-                    取消部署
-                  </Button>
-                ) : null}
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={
-                    isDeploymentActive ||
-                    deployment.configuration.kind === 'minimax_h3'
-                  }
-                  loading={isRedeploying}
-                  onClick={() => onRedeploy(deployment.id)}
-                >
-                  <RefreshCw className="h-3.5 w-3.5" />
-                  使用同配置重部署
-                </Button>
-              </div>
+              <DeploymentHeaderActions
+                deployment={deployment}
+                isDeploymentActive={isDeploymentActive}
+                canRedeploy={redeployTarget.canRedeploy}
+                isRedeploying={isRedeploying}
+                redeployTarget={redeployTarget}
+                onOpenCancel={() => setCancelDialogOpen(true)}
+                onRedeploy={onRedeploy}
+              />
             ) : null
           }
         />
@@ -101,74 +311,16 @@ export function DeploymentProgressPanel({
             />
           ) : (
             <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border-subtle bg-bg-subtle/40 px-3.5 py-2.5 text-xs">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-semibold text-text-primary">
-                    {deployment.configuration.name}
-                  </span>
-                  <Badge tone="neutral">
-                    {KIND_LABELS[deployment.configuration.kind]}
-                  </Badge>
-                  <span className="mono-num text-text-tertiary">
-                    实例 {deployment.session_id} · {formatDateTime(deployment.created_at)}
-                  </span>
-                </div>
-                <Badge tone={DEPLOY_STATUS_BADGE[deployment.status].tone} dot>
-                  {DEPLOY_STATUS_BADGE[deployment.status].label}
-                </Badge>
-              </div>
+              <DeploymentMetaBanner
+                deployment={deployment}
+                redirectSession={redeployTarget.redirectSession}
+                unavailableReason={redeployTarget.unavailableReason}
+              />
 
-              {stages.length === 0 ? (
-                <div className="rounded-md border border-dashed border-border-default px-3.5 py-3 text-xs text-text-tertiary">
-                  历史部署快照未包含分阶段数据，以整体状态「
-                  {DEPLOY_STATUS_BADGE[deployment.status].label}」为准。
-                </div>
-              ) : (
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
-                  {stages.map((stage, idx) => (
-                    <div
-                      key={stage.name}
-                      className={cn(
-                        'rounded-md border px-2.5 py-2.5 text-xs',
-                        stage.status === 'running'
-                          ? 'border-accent bg-accent-muted/35'
-                          : stage.status === 'succeeded'
-                            ? 'border-border-default bg-bg-subtle/70'
-                            : stage.status === 'failed'
-                              ? 'border-status-danger/40 bg-status-danger-bg'
-                              : stage.status === 'skipped'
-                                ? 'border-dashed border-border-subtle bg-bg-inset/40 opacity-70'
-                                : 'border-border-subtle bg-bg-inset/40 opacity-65',
-                      )}
-                    >
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="mono-num text-[10px] text-text-tertiary">
-                          0{idx + 1}
-                        </span>
-                        {stage.status === 'succeeded' ? (
-                          <CheckCircle2 className="h-3.5 w-3.5 text-accent" />
-                        ) : stage.status === 'running' ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" />
-                        ) : stage.status === 'failed' ? (
-                          <XCircle className="h-3.5 w-3.5 text-status-danger" />
-                        ) : stage.status === 'skipped' ? (
-                          <MinusCircle className="h-3.5 w-3.5 text-text-tertiary" />
-                        ) : stage.status === 'cancelled' ? (
-                          <Ban className="h-3.5 w-3.5 text-status-warn" />
-                        ) : (
-                          <Circle className="h-3.5 w-3.5 text-text-tertiary" />
-                        )}
-                      </div>
-                      <div className="mt-1.5 font-medium text-text-primary">
-                        {STAGE_LABELS[stage.name] ?? stage.name}
-                      </div>
-                      <div className="mt-0.5 text-[10px] text-text-tertiary">
-                        {STAGE_STATUS_TEXT[stage.status]}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
+              <DeploymentStageGrid
+                stages={deployment.stages ?? []}
+                deploymentStatus={deployment.status}
+              />
 
               {errorText ? (
                 <div className="rounded-md border border-status-danger/30 bg-status-danger-bg px-3 py-2 text-xs text-status-danger">

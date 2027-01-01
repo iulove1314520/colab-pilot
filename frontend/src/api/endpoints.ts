@@ -14,6 +14,7 @@ import type {
   DeployRequest,
   Deployment,
   DeploymentPlan,
+  RedeployRequest,
   ExtendRequest,
   Gpu,
   Hardware,
@@ -342,8 +343,8 @@ export const api = {
     return apiRequest<Deployment>('/deployments', { method: 'POST', body })
   },
 
-  redeploy(id: string): Promise<Deployment> {
-    return apiRequest<Deployment>(`/deployments/${id}/redeploy`, { method: 'POST' })
+  redeploy(id: string, body?: RedeployRequest): Promise<Deployment> {
+    return apiRequest<Deployment>(`/deployments/${id}/redeploy`, { method: 'POST', body })
   },
 
   /**

@@ -78,8 +78,8 @@ class ColabRuntime:
     def cancel_deployment(self, ctx, id):
         return self._deployments.cancel_deployment(ctx, id)
 
-    def redeploy(self, ctx, id):
-        return self._deployments.redeploy(ctx, id)
+    def redeploy(self, ctx, id, data=None):
+        return self._deployments.redeploy(ctx, id, data)
 
     def preflight(self, data):
         return self._allocator.preflight(data)

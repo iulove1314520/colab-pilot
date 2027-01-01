@@ -94,9 +94,19 @@ export function useCreateDeployment(
   )
 }
 
-export function useRedeploy(options?: MutationOverrides<Deployment, string>) {
+export type RedeployVariables = string | { id: string; session_id?: string }
+
+export function useRedeploy(options?: MutationOverrides<Deployment, RedeployVariables>) {
   return useInvalidatingMutation(
-    (id: string) => api.redeploy(id),
+    (vars: RedeployVariables) => {
+      if (typeof vars === 'string') {
+        return api.redeploy(vars)
+      }
+      return api.redeploy(
+        vars.id,
+        vars.session_id ? { session_id: vars.session_id } : undefined,
+      )
+    },
     (queryClient) => invalidateDeploymentState(queryClient),
     options,
   )

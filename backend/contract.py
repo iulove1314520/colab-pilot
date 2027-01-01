@@ -302,7 +302,7 @@ def _request_body(body):
         request.update(enabled=True, timezone="Asia/Taipei", **_AUTOSCHEDULE_BASE)
     elif body == m.AdjustWait:
         request.update(value="1h", timezone=None)
-    return {"required": True, "content": media(s, request)}, request
+    return {"required": body != m.Redeploy, "content": media(s, request)}, request
 
 
 def route(method, path, out, body=None, page=False, filters=None):
@@ -402,7 +402,7 @@ for path, out, body in [
     ("templates", m.Template, m.TemplateInput),
     ("templates/import", m.Template, m.TemplateInput),
     ("deployments", m.Deployment, m.Deploy),
-    ("deployments/{id}/redeploy", m.Deployment, None),
+    ("deployments/{id}/redeploy", m.Deployment, m.Redeploy),
 ]:
     route("post", path, out, body)
 for path, out, actions in [

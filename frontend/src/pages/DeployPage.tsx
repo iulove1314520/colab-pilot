@@ -110,11 +110,15 @@ export function DeployPage() {
       {/* 7-Stage Deployment Progress & Logs */}
       <DeploymentProgressPanel
         deployment={currentDeployment}
+        activePilotSessions={activePilotSessions}
+        selectedSession={selectedSession}
         isDeploymentActive={isDeploymentActive}
         isCancelling={cancelMutation.isPending}
         isRedeploying={redeployMutation.isPending}
         onCancel={(id, onSuccess) => cancelMutation.mutate(id, { onSuccess })}
-        onRedeploy={(id) => redeployMutation.mutate(id)}
+        onRedeploy={(id, sessionId) =>
+          redeployMutation.mutate(sessionId ? { id, session_id: sessionId } : { id })
+        }
       />
     </div>
   )
