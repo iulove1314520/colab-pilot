@@ -2,10 +2,17 @@ import { Suspense, lazy } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router'
 import { Toaster } from 'sonner'
+import { configureApiAuth } from '@/api/client'
 import { AuthGate } from '@/components/auth/LoginGate'
 import { AppShell } from '@/components/layout/AppShell'
 import { PageLoadingSkeleton } from '@/components/ui/StateViews'
+import { useAuthStore } from '@/stores/authStore'
 import { useUiStore } from '@/stores/uiStore'
+
+configureApiAuth({
+  getOperatorToken: () => useAuthStore.getState().operatorToken,
+  onSessionExpired: (reason) => useAuthStore.getState().markSessionExpired(reason),
+})
 
 const AccountPage = lazy(() =>
   import('@/pages/AccountPage').then((m) => ({ default: m.AccountPage })),

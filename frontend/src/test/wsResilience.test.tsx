@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { realtimeClient, WS_HEARTBEAT_TIMEOUT_MS } from '@/api/wsClient'
 import { AppShell } from '@/components/layout/AppShell'
+import { bindRealtimeAuthStore, createRealtimeAdapter } from '@/hooks/useRealtimeConnection'
 import { useAuthStore } from '@/stores/authStore'
 import { useUiStore } from '@/stores/uiStore'
 import { installApiFetchMock, type ApiFetchMockHandle } from './fixtures/apiFetchMock'
@@ -40,6 +41,7 @@ function setVisibilityState(state: DocumentVisibilityState) {
 
 describe('RealtimeClient heartbeats, watchdog, race guards, and 4403 handling', () => {
   const originalWs = globalThis.WebSocket
+  let unsubAuth: (() => void) | null = null
 
   beforeEach(() => {
     MockWebSocket.instances = []
@@ -56,9 +58,12 @@ describe('RealtimeClient heartbeats, watchdog, race guards, and 4403 handling', 
       wsCloseReason: null,
       wsNextRetryAt: null,
     })
+    unsubAuth = bindRealtimeAuthStore(realtimeClient)
   })
 
   afterEach(() => {
+    unsubAuth?.()
+    unsubAuth = null
     realtimeClient.disconnect()
     globalThis.WebSocket = originalWs
     vi.useRealTimers()
@@ -70,7 +75,7 @@ describe('RealtimeClient heartbeats, watchdog, race guards, and 4403 handling', 
     const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } })
     const invalidateSpy = vi.spyOn(qc, 'invalidateQueries')
 
-    realtimeClient.connect(qc)
+    realtimeClient.connect(createRealtimeAdapter(qc))
     const ws = MockWebSocket.instances[0]
     ws.onopen?.()
     ws.onmessage?.({ data: JSON.stringify({ type: 'ready', latest: 10 }) })
@@ -102,7 +107,7 @@ describe('RealtimeClient heartbeats, watchdog, race guards, and 4403 handling', 
     vi.useFakeTimers()
     const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } })
 
-    realtimeClient.connect(qc)
+    realtimeClient.connect(createRealtimeAdapter(qc))
     const ws1 = MockWebSocket.instances[0]
     ws1.onopen?.()
     ws1.onmessage?.({ data: JSON.stringify({ type: 'ready', latest: 5 }) })
@@ -120,7 +125,7 @@ describe('RealtimeClient heartbeats, watchdog, race guards, and 4403 handling', 
     vi.useFakeTimers()
     const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } })
 
-    realtimeClient.connect(qc)
+    realtimeClient.connect(createRealtimeAdapter(qc))
     const ws1 = MockWebSocket.instances[0]
     ws1.onopen?.()
     ws1.onmessage?.({ data: JSON.stringify({ type: 'ready', latest: 7 }) })
@@ -143,7 +148,7 @@ describe('RealtimeClient heartbeats, watchdog, race guards, and 4403 handling', 
     vi.useFakeTimers()
     const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } })
 
-    realtimeClient.connect(qc)
+    realtimeClient.connect(createRealtimeAdapter(qc))
     const ws1 = MockWebSocket.instances[0]
     ws1.onopen?.()
     ws1.onmessage?.({ data: JSON.stringify({ type: 'ready', latest: 1 }) })
@@ -182,7 +187,7 @@ describe('RealtimeClient heartbeats, watchdog, race guards, and 4403 handling', 
     const clearTimeoutSpy = vi.spyOn(globalThis, 'clearTimeout')
     const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } })
 
-    realtimeClient.connect(qc)
+    realtimeClient.connect(createRealtimeAdapter(qc))
     const clientInternals = realtimeClient as unknown as {
       scheduleReconnect: () => void
     }
@@ -208,7 +213,7 @@ describe('RealtimeClient heartbeats, watchdog, race guards, and 4403 handling', 
   it('distinguishes close code 4403 (origin rejected) from 4401 (auth expired)', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } })
 
-    realtimeClient.connect(qc)
+    realtimeClient.connect(createRealtimeAdapter(qc))
     const ws1 = MockWebSocket.instances[0]
     ws1.onclose?.({ code: 4403 })
 
@@ -237,7 +242,7 @@ describe('RealtimeClient heartbeats, watchdog, race guards, and 4403 handling', 
     })
     const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } })
 
-    realtimeClient.connect(qc)
+    realtimeClient.connect(createRealtimeAdapter(qc))
     const ws1 = MockWebSocket.instances[0]
     ws1.onopen?.()
     ws1.onmessage?.({ data: JSON.stringify({ type: 'ready', latest: 1 }) })

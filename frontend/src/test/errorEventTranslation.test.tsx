@@ -5,12 +5,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import openApiRaw from '../../../contracts/openapi.json?raw'
 import { ApiError, apiRequest } from '@/api/client'
 import { api } from '@/api/endpoints'
-import { realtimeClient } from '@/api/wsClient'
 import { DeployConfigPanel } from '@/components/deploy/DeployConfigPanel'
 import { DeploymentProgressPanel } from '@/components/deploy/DeploymentProgressPanel'
 import { DailyScheduleStatusPanel } from '@/components/scheduler/DailyScheduleStatusPanel'
 import { PreflightResultCard } from '@/components/scheduler/PreflightResultCard'
 import { TaskDiagnosticsBody } from '@/components/scheduler/TaskDiagnosticsBody'
+import { handleRealtimeEvent } from '@/hooks/useRealtimeConnection'
 import {
   DEFAULT_ERROR_LABEL,
   ERROR_CODE_LABELS,
@@ -117,19 +117,11 @@ describe('WebSocket notification label translation', () => {
   })
 
   afterEach(() => {
-    realtimeClient.disconnect()
     vi.restoreAllMocks()
   })
 
   it('pushes plain Chinese notification bodies without raw task.*, session.*, or deployment.* tokens', () => {
     const qc = new QueryClient()
-    const clientInternals = realtimeClient as unknown as {
-      queryClient: QueryClient | null
-      lastSequence: number | null
-      handleEvent: (event: WsEventFrame) => void
-    }
-    clientInternals.queryClient = qc
-    clientInternals.lastSequence = 0
 
     const events: WsEventFrame[] = [
       {
@@ -167,7 +159,7 @@ describe('WebSocket notification label translation', () => {
     ]
 
     for (const ev of events) {
-      clientInternals.handleEvent(ev)
+      handleRealtimeEvent(qc, ev)
     }
 
     const notifications = useUiStore.getState().notifications
@@ -187,13 +179,6 @@ describe('WebSocket notification label translation', () => {
 
   it('dispatches all 13 notifiable event types across task, session, deployment, and account domains with exact fields', () => {
     const qc = new QueryClient()
-    const clientInternals = realtimeClient as unknown as {
-      queryClient: QueryClient | null
-      lastSequence: number | null
-      handleEvent: (event: WsEventFrame) => void
-    }
-    clientInternals.queryClient = qc
-    clientInternals.lastSequence = 0
 
     const cases: Array<{
       event: WsEventFrame
@@ -373,7 +358,7 @@ describe('WebSocket notification label translation', () => {
     ]
 
     for (const c of cases) {
-      clientInternals.handleEvent(c.event)
+      handleRealtimeEvent(qc, c.event)
     }
 
     // Non-notifiable events in the same domains should not push notifications
@@ -404,7 +389,7 @@ describe('WebSocket notification label translation', () => {
       },
     ]
     for (const ev of nonNotifiable) {
-      clientInternals.handleEvent(ev)
+      handleRealtimeEvent(qc, ev)
     }
 
     const notifications = useUiStore.getState().notifications
@@ -425,13 +410,6 @@ describe('WebSocket notification label translation', () => {
 
   it('formats notification bodies cleanly when resource_id is null across all four domains', () => {
     const qc = new QueryClient()
-    const clientInternals = realtimeClient as unknown as {
-      queryClient: QueryClient | null
-      lastSequence: number | null
-      handleEvent: (event: WsEventFrame) => void
-    }
-    clientInternals.queryClient = qc
-    clientInternals.lastSequence = 0
 
     const nullIdEvents: Array<{ event: WsEventFrame; expectedBody: string }> = [
       {
@@ -492,7 +470,7 @@ describe('WebSocket notification label translation', () => {
     ]
 
     for (const item of nullIdEvents) {
-      clientInternals.handleEvent(item.event)
+      handleRealtimeEvent(qc, item.event)
     }
 
     const notifications = useUiStore.getState().notifications

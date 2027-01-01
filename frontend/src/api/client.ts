@@ -1,7 +1,20 @@
 import { formatErrorCode } from '@/lib/domainLabels'
 import { API_BASE_URL } from '@/lib/env'
-import { useAuthStore } from '@/stores/authStore'
 import type { ApiErrorBody, ErrorCode } from '@/types/api'
+
+export interface ApiAuthHandlers {
+  getOperatorToken: () => string
+  onSessionExpired: (reason: string) => void
+}
+
+let apiAuthHandlers: ApiAuthHandlers = {
+  getOperatorToken: () => '',
+  onSessionExpired: () => {},
+}
+
+export function configureApiAuth(handlers: ApiAuthHandlers): void {
+  apiAuthHandlers = handlers
+}
 
 export class ApiError extends Error {
   status: number
@@ -91,9 +104,7 @@ async function parseApiErrorResponse(
   }
 
   if (isUnauthorized && !isPublicAuthAttempt) {
-    useAuthStore
-      .getState()
-      .markSessionExpired('管理端登录状态已失效，请重新登录。')
+    apiAuthHandlers.onSessionExpired('管理端登录状态已失效，请重新登录。')
   }
 
   return new ApiError(message, res.status, code, requestId, retryAfterSeconds)
@@ -121,7 +132,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   }
 
   // Send operator bearer token from memory on every HTTP request (including health)
-  const operatorToken = useAuthStore.getState().operatorToken
+  const operatorToken = apiAuthHandlers.getOperatorToken()
   if (operatorToken) {
     reqHeaders.set('Authorization', `Bearer ${operatorToken}`)
   }

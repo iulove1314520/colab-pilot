@@ -1,27 +1,13 @@
-import type { QueryClient } from '@tanstack/react-query'
-import {
-  invalidateAccountState,
-  invalidateAutoScheduleState,
-  invalidateDeploymentState,
-  invalidateSessionState,
-  invalidateSettingsState,
-  invalidateTaskState,
-  invalidateTemplateState,
-} from '@/hooks/invalidation'
-import { WS_EVENT_LABELS } from '@/lib/domainLabels'
 import { getWsUrl } from '@/lib/env'
-import { useAuthStore } from '@/stores/authStore'
-import { useUiStore } from '@/stores/uiStore'
 import type {
-  AppNotification,
-  EventType,
+  ConnectionState,
   Log,
   Page,
+  WsCloseReason,
   WsEventFrame,
   WsHeartbeatFrame,
   WsReadyFrame,
 } from '@/types/api'
-import { queryKeys } from './endpoints'
 
 export const MAX_BUFFERED_LOGS = 500
 export const WS_HEARTBEAT_TIMEOUT_MS = 60_000
@@ -63,53 +49,24 @@ export function appendUniqueLog(
   return nextPage
 }
 
-type EventNotificationDescriptor = {
-  title: string
-  severity: AppNotification['severity']
-  resourcePrefix?: string
-  formatBody?: (resourceId: WsEventFrame['resource_id']) => string
+export interface RealtimeAuthState {
+  operatorToken: string
+  authenticated: boolean
+  isSessionExpired: boolean
 }
 
-const WS_EVENT_NOTIFICATIONS: Partial<Record<EventType, EventNotificationDescriptor>> = {
-  'task.started': { title: 'GPU 调度已开始', severity: 'info', resourcePrefix: '任务' },
-  'task.succeeded': { title: 'GPU 调度申请成功', severity: 'info', resourcePrefix: '任务' },
-  'task.timed_out': { title: 'GPU 调度等待超时', severity: 'warn', resourcePrefix: '任务' },
-  'task.failed': { title: 'GPU 调度失败', severity: 'error', resourcePrefix: '任务' },
-  'session.stopping': { title: '运行实例正在停止', severity: 'info', resourcePrefix: '实例' },
-  'session.disconnected': { title: '运行实例连接断开', severity: 'warn', resourcePrefix: '实例' },
-  'session.released': { title: '运行实例已释放', severity: 'info', resourcePrefix: '实例' },
-  'deployment.started': { title: '应用部署已开始', severity: 'info', resourcePrefix: '部署' },
-  'deployment.succeeded': { title: '应用部署完成', severity: 'info', resourcePrefix: '部署' },
-  'deployment.cancelled': { title: '应用部署已取消', severity: 'warn', resourcePrefix: '部署' },
-  'deployment.failed': { title: '应用部署失败', severity: 'error', resourcePrefix: '部署' },
-  'account.low_balance': {
-    title: '账号 CU 余额偏低',
-    severity: 'warn',
-    formatBody: (id) => `账号 ${id ?? ''} 余额低于保护阈值`,
-  },
-  'account.auth_expired': {
-    title: 'Google 授权已过期',
-    severity: 'error',
-    formatBody: (id) => `账号 ${id ?? ''} 需要重新完成 Google OAuth 授权`,
-  },
+export interface RealtimeWsStateMeta {
+  closeReason?: WsCloseReason | null
+  nextRetryAt?: number | null
 }
 
-function pushEventNotification(event: WsEventFrame) {
-  const descriptor = WS_EVENT_NOTIFICATIONS[event.type]
-  if (!descriptor) return
-  const body = descriptor.formatBody
-    ? descriptor.formatBody(event.resource_id)
-    : event.resource_id
-      ? `${descriptor.resourcePrefix} ${event.resource_id}：${WS_EVENT_LABELS[event.type]}`
-      : WS_EVENT_LABELS[event.type]
-  useUiStore.getState().pushNotification({
-    id: `ws-${event.sequence}`,
-    title: descriptor.title,
-    body,
-    severity: descriptor.severity,
-    createdAt: event.at,
-    read: false,
-  })
+export interface RealtimeClientAdapter {
+  getAuthState: () => RealtimeAuthState
+  onStateChange: (state: ConnectionState, meta?: RealtimeWsStateMeta) => void
+  onNextRetryAtChange: (nextRetryAt: number | null) => void
+  onAuthExpired: (reason: string) => void
+  onEvent: (event: WsEventFrame) => void
+  onResync: () => void
 }
 
 /**
@@ -120,43 +77,22 @@ function pushEventNotification(event: WsEventFrame) {
  * - Tracks global sequence, ignores duplicates, resyncs on gap or resync_required
  * - Jittered backoff 1s..30s; does NOT auto-retry 4401 (auth failure) or 4403 (origin denial)
  */
-class RealtimeClient {
+export class RealtimeClient {
   private ws: WebSocket | null = null
   private reconnectAttempt = 0
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null
   private watchdogTimer: ReturnType<typeof setTimeout> | null = null
   private lastFrameAt: number | null = null
-  private queryClient: QueryClient | null = null
+  private adapter: RealtimeClientAdapter | null = null
   private active = false
   private lastSequence: number | null = null
 
-  constructor() {
-    useAuthStore.subscribe((state, prevState) => {
-      if (state.authStatus === prevState.authStatus) return
-
-      if (state.authStatus === 'session_expired') {
-        this.pauseForReauth()
-        return
-      }
-
-      if (state.authStatus === 'unauthenticated' || state.authStatus === 'backend_unreachable') {
-        if (this.active || this.ws) {
-          this.disconnect()
-        }
-        return
-      }
-
-      if (prevState.authStatus === 'session_expired' && state.authStatus === 'authenticated') {
-        if (this.active) {
-          this.reconnectNow()
-        }
-      }
-    })
+  hasActiveConnection(): boolean {
+    return this.active || this.ws !== null
   }
 
   private isPausedForExpiredSession(): boolean {
-    const { authStatus, authenticated, operatorToken } = useAuthStore.getState()
-    return authStatus === 'session_expired' && !authenticated && !operatorToken
+    return this.adapter?.getAuthState().isSessionExpired ?? false
   }
 
   private teardownSocket() {
@@ -170,13 +106,13 @@ class RealtimeClient {
     }
   }
 
-  private pauseForReauth() {
+  pauseForReauth() {
     this.teardownSocket()
-    useUiStore.getState().setWsNextRetryAt(null)
+    this.adapter?.onNextRetryAtChange(null)
   }
 
-  connect(queryClient: QueryClient) {
-    this.queryClient = queryClient
+  connect(adapter: RealtimeClientAdapter) {
+    this.adapter = adapter
     if (this.active) return
     this.active = true
     this.openSocket()
@@ -190,7 +126,7 @@ class RealtimeClient {
     }
     this.reconnectAttempt = 0
     this.teardownSocket()
-    useUiStore.getState().setWsState('reconnecting', { nextRetryAt: null })
+    this.adapter?.onStateChange('reconnecting', { nextRetryAt: null })
     this.openSocket()
   }
 
@@ -208,7 +144,7 @@ class RealtimeClient {
     this.active = false
     this.lastSequence = null
     this.teardownSocket()
-    useUiStore.getState().setWsNextRetryAt(null)
+    this.adapter?.onNextRetryAtChange(null)
   }
 
   private clearReconnectTimer() {
@@ -261,7 +197,7 @@ class RealtimeClient {
     } catch {
       // ignore close errors on stale socket
     }
-    useUiStore.getState().setWsState('reconnecting', {
+    this.adapter?.onStateChange('reconnecting', {
       closeReason: 'heartbeat_timeout',
       nextRetryAt: null,
     })
@@ -270,17 +206,17 @@ class RealtimeClient {
   }
 
   private openSocket() {
-    if (!this.active) return
+    if (!this.active || !this.adapter) return
     if (this.isPausedForExpiredSession()) {
       this.pauseForReauth()
       return
     }
-    const { operatorToken, authenticated } = useAuthStore.getState()
+    const { operatorToken, authenticated } = this.adapter.getAuthState()
     if (!operatorToken && !authenticated) {
       this.clearReconnectTimer()
       this.clearWatchdogTimer()
       this.lastFrameAt = null
-      useUiStore.getState().setWsState('disconnected', { nextRetryAt: null })
+      this.adapter.onStateChange('disconnected', { nextRetryAt: null })
       return
     }
 
@@ -316,14 +252,14 @@ class RealtimeClient {
           if ('type' in parsed && parsed.type === 'ready') {
             this.reconnectAttempt = 0
             this.clearReconnectTimer()
-            useUiStore.getState().setWsState('connected')
+            this.adapter?.onStateChange('connected')
             if (this.lastSequence === null) {
               this.lastSequence = parsed.latest
               return
             }
             if (this.lastSequence > parsed.latest) {
               this.lastSequence = parsed.latest
-              void this.queryClient?.invalidateQueries()
+              this.adapter?.onResync()
             }
             return
           }
@@ -341,24 +277,22 @@ class RealtimeClient {
         if (!this.active) return
         if (ev.code === 4401) {
           this.clearReconnectTimer()
-          useUiStore.getState().setWsState('auth_failed', {
+          this.adapter?.onStateChange('auth_failed', {
             closeReason: 'auth_expired',
             nextRetryAt: null,
           })
-          useAuthStore
-            .getState()
-            .markSessionExpired('实时连接认证已失效 (4401)，请重新登录。')
+          this.adapter?.onAuthExpired('实时连接认证已失效 (4401)，请重新登录。')
           return
         }
         if (ev.code === 4403) {
           this.clearReconnectTimer()
-          useUiStore.getState().setWsState('disconnected', {
+          this.adapter?.onStateChange('disconnected', {
             closeReason: 'origin_rejected',
             nextRetryAt: null,
           })
           return
         }
-        useUiStore.getState().setWsState('reconnecting', {
+        this.adapter?.onStateChange('reconnecting', {
           closeReason: 'connection_lost',
           nextRetryAt: null,
         })
@@ -373,7 +307,7 @@ class RealtimeClient {
       this.ws = null
       this.clearWatchdogTimer()
       this.lastFrameAt = null
-      useUiStore.getState().setWsState('disconnected', {
+      this.adapter?.onStateChange('disconnected', {
         closeReason: 'connection_lost',
         nextRetryAt: null,
       })
@@ -387,17 +321,16 @@ class RealtimeClient {
     const base = Math.min(30_000, 1000 * Math.pow(2, this.reconnectAttempt))
     const delayMs = Math.round(base * (0.8 + Math.random() * 0.4))
     this.reconnectAttempt += 1
-    useUiStore.getState().setWsNextRetryAt(Date.now() + delayMs)
+    this.adapter?.onNextRetryAtChange(Date.now() + delayMs)
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null
-      useUiStore.getState().setWsNextRetryAt(null)
+      this.adapter?.onNextRetryAtChange(null)
       this.openSocket()
     }, delayMs)
   }
 
   private handleEvent(event: WsEventFrame) {
-    const qc = this.queryClient
-    if (!qc) return
+    if (!this.adapter) return
 
     if (this.lastSequence !== null) {
       if (event.sequence <= this.lastSequence) {
@@ -405,68 +338,18 @@ class RealtimeClient {
       }
       if (event.sequence > this.lastSequence + 1) {
         this.lastSequence = event.sequence
-        void qc.invalidateQueries()
+        this.adapter.onResync()
         return
       }
     }
     this.lastSequence = event.sequence
 
-    const { type, resource_id, log } = event
-
-    if (type === 'resync_required') {
-      void qc.invalidateQueries()
+    if (event.type === 'resync_required') {
+      this.adapter.onResync()
       return
     }
 
-    if (type === 'log.created' && resource_id && log) {
-      const appendUnique = (prev?: Page<Log>) => appendUniqueLog(prev, log)
-      qc.setQueryData<Page<Log>>(queryKeys.taskLogs(resource_id), appendUnique)
-      qc.setQueryData<Page<Log>>(queryKeys.sessionLogs(resource_id), appendUnique)
-      qc.setQueryData<Page<Log>>(queryKeys.deploymentLogs(resource_id), appendUnique)
-      return
-    }
-
-    if (type.startsWith('task.')) {
-      void invalidateTaskState(qc)
-      pushEventNotification(event)
-      return
-    }
-
-    if (type.startsWith('session.')) {
-      void invalidateSessionState(qc, {
-        includeDeployments: type === 'session.released',
-      })
-      pushEventNotification(event)
-      return
-    }
-
-    if (type.startsWith('deployment.')) {
-      void invalidateDeploymentState(qc, {
-        includeSessions: type === 'deployment.failed' || type === 'deployment.cancelled',
-      })
-      pushEventNotification(event)
-      return
-    }
-
-    if (type.startsWith('account.')) {
-      void invalidateAccountState(qc)
-      pushEventNotification(event)
-      return
-    }
-
-    if (type === 'template.updated') {
-      void invalidateTemplateState(qc)
-      return
-    }
-
-    if (type === 'settings.updated') {
-      void invalidateSettingsState(qc)
-      return
-    }
-
-    if (type === 'auto_schedule.updated') {
-      void invalidateAutoScheduleState(qc)
-    }
+    this.adapter.onEvent(event)
   }
 }
 
