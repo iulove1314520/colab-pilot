@@ -1,12 +1,34 @@
-import * as React from 'react'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { NavLink } from 'react-router'
 import { MoreHorizontal, X } from 'lucide-react'
 import { Badge } from '@/components/ui/Badge'
 import { useHealth } from '@/hooks'
+import { useDialogFocusRestore } from '@/hooks/useDialogFocusRestore'
 import { cn } from '@/lib/utils'
 import { useUiStore } from '@/stores/uiStore'
-import { BOTTOM_NAV, MOBILE_BAR_PATHS, PRIMARY_NAV } from './navigation'
+import { BOTTOM_NAV, MOBILE_BAR_PATHS, PRIMARY_NAV, type NavItem } from './navigation'
+
+function MobileDrawerLink({ item, onSelect }: { item: NavItem; onSelect: () => void }) {
+  const Icon = item.icon
+  return (
+    <NavLink
+      to={item.path}
+      end={item.path === '/'}
+      onClick={onSelect}
+      className={({ isActive }) =>
+        cn(
+          'flex min-h-[42px] items-center gap-3 rounded-md px-3 text-sm font-medium',
+          isActive
+            ? 'bg-accent-muted text-text-primary'
+            : 'text-text-secondary hover:bg-bg-subtle hover:text-text-primary',
+        )
+      }
+    >
+      <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+      <span>{item.label}</span>
+    </NavLink>
+  )
+}
 
 export function MobileBottomNav() {
   const setDrawerOpen = useUiStore((s) => s.setMobileDrawerOpen)
@@ -54,7 +76,7 @@ export function MobileDrawer() {
   const open = useUiStore((s) => s.mobileDrawerOpen)
   const setOpen = useUiStore((s) => s.setMobileDrawerOpen)
   const { data: health } = useHealth()
-  const previousFocusRef = React.useRef<HTMLElement | null>(null)
+  const { onOpenAutoFocus, onCloseAutoFocus } = useDialogFocusRestore()
 
   return (
     <DialogPrimitive.Root open={open} onOpenChange={setOpen}>
@@ -62,19 +84,8 @@ export function MobileDrawer() {
         <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/65 lg:hidden" />
         <DialogPrimitive.Content
           aria-describedby={undefined}
-          onOpenAutoFocus={() => {
-            if (document.activeElement instanceof HTMLElement) {
-              previousFocusRef.current = document.activeElement
-            }
-          }}
-          onCloseAutoFocus={(event) => {
-            const target = previousFocusRef.current
-            previousFocusRef.current = null
-            if (target?.isConnected) {
-              event.preventDefault()
-              target.focus()
-            }
-          }}
+          onOpenAutoFocus={onOpenAutoFocus}
+          onCloseAutoFocus={onCloseAutoFocus}
           className="pt-safe pb-safe fixed inset-y-0 left-0 z-50 flex w-72 max-w-[82vw] flex-col border-r border-border-default bg-bg-surface shadow-xl focus:outline-none lg:hidden"
         >
           <div className="flex h-13 items-center justify-between border-b border-border-subtle px-4">
@@ -95,51 +106,14 @@ export function MobileDrawer() {
 
           <nav aria-label="移动端导航" className="flex-1 overflow-y-auto px-3 py-3">
             <div className="space-y-0.5">
-              {PRIMARY_NAV.map((item) => {
-                const Icon = item.icon
-                return (
-                  <NavLink
-                    key={item.path}
-                    to={item.path}
-                    end={item.path === '/'}
-                    onClick={() => setOpen(false)}
-                    className={({ isActive }) =>
-                      cn(
-                        'flex min-h-[42px] items-center gap-3 rounded-md px-3 text-sm font-medium',
-                        isActive
-                          ? 'bg-accent-muted text-text-primary'
-                          : 'text-text-secondary hover:bg-bg-subtle hover:text-text-primary',
-                      )
-                    }
-                  >
-                    <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                    <span>{item.label}</span>
-                  </NavLink>
-                )
-              })}
+              {PRIMARY_NAV.map((item) => (
+                <MobileDrawerLink key={item.path} item={item} onSelect={() => setOpen(false)} />
+              ))}
             </div>
             <div className="mt-4 space-y-0.5 border-t border-border-subtle pt-3">
-              {BOTTOM_NAV.map((item) => {
-                const Icon = item.icon
-                return (
-                  <NavLink
-                    key={item.path}
-                    to={item.path}
-                    onClick={() => setOpen(false)}
-                    className={({ isActive }) =>
-                      cn(
-                        'flex min-h-[42px] items-center gap-3 rounded-md px-3 text-sm font-medium',
-                        isActive
-                          ? 'bg-accent-muted text-text-primary'
-                          : 'text-text-secondary hover:bg-bg-subtle hover:text-text-primary',
-                      )
-                    }
-                  >
-                    <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                    <span>{item.label}</span>
-                  </NavLink>
-                )
-              })}
+              {BOTTOM_NAV.map((item) => (
+                <MobileDrawerLink key={item.path} item={item} onSelect={() => setOpen(false)} />
+              ))}
             </div>
           </nav>
         </DialogPrimitive.Content>
