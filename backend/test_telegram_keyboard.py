@@ -5,6 +5,9 @@ from unittest.mock import AsyncMock
 from aiogram.types import ForceReply, InlineKeyboardMarkup, ReplyKeyboardMarkup
 
 import telegram_bot
+from storage import Problem
+from telegram_commands import process_live_colab
+from telegram_views import zh_error
 from test_colab_live import authorize, fake_live_google, live_alloc_client
 from test_integrations import client, live_client, message
 
@@ -245,3 +248,32 @@ def test_a100_40g_and_80g_buttons_commands_and_daily(tmp_path, monkeypatch):
 
         bad_daily, _ = service.process(message(8, "/daily 09:00-23:00 g4 40g"))
         assert "用法：" in bad_daily
+
+
+def test_live_colab_cancel_task_handles_runtime_problem(tmp_path, monkeypatch):
+    fake_live_google(monkeypatch)
+    with live_alloc_client(tmp_path, monkeypatch) as c:
+        authorize(c)
+        service = _enable(c)
+        service.process(message(1, "⚡ 自动抢卡"))
+        with c.app.state.db.transaction() as store:
+            task = store.active(telegram_bot.Task)
+            assert task is not None
+            task_id = task.id
+
+        def raise_conflict(*_args, **_kwargs):
+            raise Problem("conflict", 409)
+
+        monkeypatch.setattr(c.app.state.bot.access.runtime, "control", raise_conflict)
+        assert process_live_colab(
+            c.app.state.db, c.app.state.bot.access, "cancel_task", "", task_id
+        ) == ("[Colab] " + zh_error("conflict"), None)
+
+        def raise_not_found(*_args, **_kwargs):
+            raise Problem("not_found", 404)
+
+        monkeypatch.setattr(c.app.state.bot.access.runtime, "control", raise_not_found)
+        assert service.process(message(2, "", callback=f"cancel_task:{task_id}")) == (
+            "[Colab] " + zh_error("not_found"),
+            None,
+        )
