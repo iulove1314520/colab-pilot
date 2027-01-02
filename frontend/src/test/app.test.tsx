@@ -397,9 +397,10 @@ describe('Colab Pilot Frontend (Contract v0.2.0)', () => {
     })
     useAuthStore.setState({ operatorToken: '' })
 
-    // Dead modal state must not exist on authStore
+    // Dead modal state and removed actions must not exist on authStore
     expect('authModalOpen' in useAuthStore.getState()).toBe(false)
     expect('setAuthModalOpen' in useAuthStore.getState()).toBe(false)
+    expect('clearOperatorToken' in useAuthStore.getState()).toBe(false)
 
     renderAt('/')
     expect(await screen.findByText('剩余 CU')).toBeInTheDocument()

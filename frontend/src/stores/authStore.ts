@@ -25,7 +25,6 @@ interface AuthState {
   markBackendUnreachable: (detail: string) => void
   markSessionExpired: (reason?: string) => void
   setOperatorToken: (token: string) => void
-  clearOperatorToken: (reason?: string) => void
   applySessionStatus: (status: AuthSessionStatus) => void
   setPasskeyRegistered: (registered: boolean) => void
   markLoggedOut: (reason?: string) => void
@@ -87,15 +86,6 @@ export const useAuthStore = create<AuthState>((set) => ({
       lastAuthError: null,
     })
   },
-  clearOperatorToken: (reason) =>
-    set({
-      operatorToken: '',
-      authStatus: 'unauthenticated',
-      authenticated: false,
-      authMethod: 'none',
-      outageError: null,
-      lastAuthError: reason ?? null,
-    }),
   applySessionStatus: (status) =>
     set((state) => ({
       authStatus: status.authenticated ? 'authenticated' : 'unauthenticated',
