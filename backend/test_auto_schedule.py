@@ -19,7 +19,7 @@ from main import create_app
 from models import AutoSchedule, AutoScheduleInput, Policy, Session, Task, Template
 from primitives import Problem
 from runtime_common import unavailable_rate
-from telegram_bot import BOT_MENU
+from telegram_copy import BOT_MENU, zh_error
 from test_colab_live import fake_live_google, live_alloc_client
 from test_integrations import authorize, fake_google, message
 from test_runtime import TASK, TOKEN, client, send, tick
@@ -976,9 +976,9 @@ def test_telegram_daily_initial_tz_tz_cmd_and_error_labels(tmp_path, monkeypatch
     monkeypatch.setenv("PILOT_TELEGRAM_USER_ID", "123")
     monkeypatch.setenv("PILOT_TIMEZONE", "Asia/Taipei")
 
-    assert telegram_bot.zh_error("network_error") != "network_error"
-    assert telegram_bot.zh_error("quota_exceeded") != "quota_exceeded"
-    assert telegram_bot.zh_error("hardware_mismatch") != "hardware_mismatch"
+    assert zh_error("network_error") != "network_error"
+    assert zh_error("quota_exceeded") != "quota_exceeded"
+    assert zh_error("hardware_mismatch") != "hardware_mismatch"
 
     with client(subdir(tmp_path, "fresh-tz")) as c:
         send(c, "/api/v1/telegram", {"enabled": True}, method="PUT")

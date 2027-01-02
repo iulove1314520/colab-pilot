@@ -80,7 +80,10 @@ MODULE_LAYERS: dict[str, str] = {
     "stream": "app_surfaces",
     "telegram_bot": "app_surfaces",
     "telegram_commands": "app_surfaces",
+    "telegram_copy": "app_surfaces",
     "telegram_daily": "app_surfaces",
+    "telegram_notifications": "app_surfaces",
+    "telegram_parser": "app_surfaces",
     "telegram_views": "app_surfaces",
     "templates": "app_surfaces",
 }
@@ -160,19 +163,22 @@ def test_runtime_common_dependency_boundary():
 
 
 def test_telegram_views_dependency_boundary():
-    path = BACKEND_DIR / "telegram_views.py"
-    assert path.exists(), "backend/telegram_views.py must exist"
-    imported = _imported_top_level_modules(path)
-    allowed = set(sys.stdlib_module_names) | {
-        "aiogram",
-        "models",
-        "primitives",
-        "runtime_common",
+    allowed_by_module = {
+        "telegram_copy": set(sys.stdlib_module_names)
+        | {"aiogram", "models", "runtime_common"},
+        "telegram_parser": set(sys.stdlib_module_names)
+        | {"models", "primitives", "runtime_common", "telegram_copy"},
+        "telegram_views": set(sys.stdlib_module_names)
+        | {"aiogram", "models", "telegram_copy"},
     }
-    disallowed = sorted(imported - allowed)
-    assert not disallowed, (
-        f"telegram_views.py may only import stdlib, aiogram, models, primitives, and runtime_common; found: {disallowed}"
-    )
+    for mod, allowed in allowed_by_module.items():
+        path = BACKEND_DIR / f"{mod}.py"
+        assert path.exists(), f"backend/{mod}.py must exist"
+        imported = _imported_top_level_modules(path)
+        disallowed = sorted(imported - allowed)
+        assert not disallowed, (
+            f"{mod}.py imported disallowed modules; found: {disallowed}"
+        )
 
 
 def test_cycle_detector_catches_synthetic_cycles():
@@ -217,20 +223,42 @@ def test_colab_runtime_layering_boundaries():
 
 def test_telegram_module_boundaries():
     forbidden = {
+        "telegram_copy": {
+            "telegram_parser",
+            "telegram_views",
+            "telegram_daily",
+            "telegram_commands",
+            "telegram_notifications",
+            "telegram_bot",
+            "runtime",
+            "colab_runtime",
+        },
+        "telegram_parser": {
+            "telegram_views",
+            "telegram_daily",
+            "telegram_commands",
+            "telegram_notifications",
+            "telegram_bot",
+            "runtime",
+            "colab_runtime",
+        },
         "telegram_views": {
             "telegram_daily",
             "telegram_commands",
+            "telegram_notifications",
             "telegram_bot",
             "runtime",
             "colab_runtime",
         },
         "telegram_daily": {
             "telegram_commands",
+            "telegram_notifications",
             "telegram_bot",
             "runtime",
             "colab_runtime",
         },
-        "telegram_commands": {"telegram_bot"},
+        "telegram_commands": {"telegram_notifications", "telegram_bot"},
+        "telegram_notifications": {"telegram_bot"},
     }
     for mod, disallowed in forbidden.items():
         path = BACKEND_DIR / f"{mod}.py"
@@ -387,7 +415,7 @@ def test_storage_and_domain_services_do_not_depend_on_fastapi_or_request():
                     )
 
     # tg_request stub must remain removed.
-    for mod in ("telegram_commands", "telegram_bot"):
+    for mod in ("telegram_commands", "telegram_notifications", "telegram_bot"):
         src = (BACKEND_DIR / f"{mod}.py").read_text(encoding="utf-8")
         assert "tg_request" not in src, f"{mod}.py must not reference tg_request"
 

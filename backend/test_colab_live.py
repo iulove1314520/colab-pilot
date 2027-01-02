@@ -853,7 +853,7 @@ def test_telegram_gpu_floor_and_g4_alias():
     from types import SimpleNamespace
 
     from models import Policy
-    from telegram_bot import select_gpu
+    from telegram_parser import select_gpu
 
     policy = Policy()
     select_gpu(policy, "a100")

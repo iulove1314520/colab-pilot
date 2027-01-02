@@ -4,10 +4,18 @@ from unittest.mock import AsyncMock
 
 from aiogram.types import ForceReply, InlineKeyboardMarkup, ReplyKeyboardMarkup
 
+import auto_schedule
 import telegram_bot
-from primitives import Problem
+from models import Task
+from primitives import Problem, now
 from telegram_commands import process_live_colab
-from telegram_views import zh_error
+from telegram_copy import (
+    LIVE_KEYBOARD_ROWS,
+    QUICK_KEYBOARD_ACTIONS,
+    READONLY_KEYBOARD_ROWS,
+    zh_error,
+)
+from telegram_parser import parse
 from test_colab_live import authorize, fake_live_google, live_alloc_client
 from test_integrations import client, live_client, message
 
@@ -23,29 +31,29 @@ def _enable(c):
 
 
 def test_quick_keyboard_buttons_parse_and_respect_auth_checks():
-    assert telegram_bot.parse(message(1, "📊 状态"), 123) == ("status", "", None)
-    assert telegram_bot.parse(message(2, "💰 余额"), 123) == ("balance", "", None)
-    assert telegram_bot.parse(message(3, "🗓 每日开抢"), 123) == ("daily", "", None)
-    assert telegram_bot.parse(message(4, "⚡ 自动抢卡"), 123) == ("auto", "", None)
-    assert telegram_bot.parse(message(5, "🎯 抢 G4"), 123) == ("g4", "", None)
-    assert telegram_bot.parse(message(6, "🔥 抢 H100"), 123) == ("h100", "", None)
-    assert telegram_bot.parse(message(7, "💎 抢 A100"), 123) == ("a100", "", None)
-    assert telegram_bot.parse(message(8, "🛑 取消排队"), 123) == ("cancel", "", None)
-    assert telegram_bot.parse(message(9, "⏹ 释放实例"), 123) == ("stop", "", None)
-    assert telegram_bot.parse(message(10, "⏱ 延长10分"), 123) == ("extend", "10", None)
-    assert telegram_bot.parse(message(11, "📖 帮助"), 123) == ("help", "", None)
+    assert parse(message(1, "📊 状态"), 123) == ("status", "", None)
+    assert parse(message(2, "💰 余额"), 123) == ("balance", "", None)
+    assert parse(message(3, "🗓 每日开抢"), 123) == ("daily", "", None)
+    assert parse(message(4, "⚡ 自动抢卡"), 123) == ("auto", "", None)
+    assert parse(message(5, "🎯 抢 G4"), 123) == ("g4", "", None)
+    assert parse(message(6, "🔥 抢 H100"), 123) == ("h100", "", None)
+    assert parse(message(7, "💎 抢 A100"), 123) == ("a100", "", None)
+    assert parse(message(8, "🛑 取消排队"), 123) == ("cancel", "", None)
+    assert parse(message(9, "⏹ 释放实例"), 123) == ("stop", "", None)
+    assert parse(message(10, "⏱ 延长10分"), 123) == ("extend", "10", None)
+    assert parse(message(11, "📖 帮助"), 123) == ("help", "", None)
 
     # Unauthorized user, non-private chat, or stale message must still be rejected.
-    assert telegram_bot.parse(message(12, "⚡ 自动抢卡", user=999), 123) is None
-    assert telegram_bot.parse(message(13, "⚡ 自动抢卡", chat="group"), 123) is None
-    assert telegram_bot.parse(message(14, "⚡ 自动抢卡", age=300), 123) is None
+    assert parse(message(12, "⚡ 自动抢卡", user=999), 123) is None
+    assert parse(message(13, "⚡ 自动抢卡", chat="group"), 123) is None
+    assert parse(message(14, "⚡ 自动抢卡", age=300), 123) is None
 
 
 def test_every_keyboard_row_label_is_mapped():
-    for rows in (telegram_bot.LIVE_KEYBOARD_ROWS, telegram_bot.READONLY_KEYBOARD_ROWS):
+    for rows in (LIVE_KEYBOARD_ROWS, READONLY_KEYBOARD_ROWS):
         for row in rows:
             for label in row:
-                assert label in telegram_bot.QUICK_KEYBOARD_ACTIONS
+                assert label in QUICK_KEYBOARD_ACTIONS
 
 
 def test_respond_attaches_persistent_keyboard_without_overriding_inline_or_force_reply(
@@ -83,7 +91,7 @@ def test_respond_attaches_persistent_keyboard_without_overriding_inline_or_force
             api.send_message.await_args.kwargs["reply_markup"], ReplyKeyboardMarkup
         )
         with c.app.state.db.transaction() as store:
-            task_id = store.active(telegram_bot.Task).id
+            task_id = store.active(Task).id
         upd_custom = message(4, "", callback=f"wait_custom:{task_id}")
         await service.respond(api, upd_custom, service.process(upd_custom), pending)
         assert isinstance(
@@ -182,7 +190,7 @@ def test_help_near_120s_boundary_still_sends_keyboard_after_slow_main_reply(
         assert isinstance(result[1], InlineKeyboardMarkup)
 
         # Simulate the first send_message taking 5s so the message is now >120s old.
-        base_now = telegram_bot.now()
+        base_now = now()
         clock = {"t": base_now}
         monkeypatch.setattr(telegram_bot, "now", lambda: clock["t"])
 
@@ -209,12 +217,12 @@ def test_a100_40g_and_80g_buttons_commands_and_daily(tmp_path, monkeypatch):
         authorize(c)
         service = _enable(c)
 
-        assert telegram_bot.parse(message(1, "💎 A100 40G+"), 123) == (
+        assert parse(message(1, "💎 A100 40G+"), 123) == (
             "a100",
             "40g",
             None,
         )
-        assert telegram_bot.parse(message(2, "💎 A100 80G"), 123) == (
+        assert parse(message(2, "💎 A100 80G"), 123) == (
             "a100",
             "80g",
             None,
@@ -224,7 +232,7 @@ def test_a100_40g_and_80g_buttons_commands_and_daily(tmp_path, monkeypatch):
         text_40, _ = service.process(message(3, "💎 A100 40G+"))
         assert "A100 40G+" in text_40
         with c.app.state.db.transaction() as store:
-            task = store.active(telegram_bot.Task)
+            task = store.active(Task)
             assert task.policy.priority[0].gpu == "A100"
             assert task.policy.priority[0].min_vram_mib == 40000
         service.process(message(4, "🛑 取消排队"))
@@ -233,7 +241,7 @@ def test_a100_40g_and_80g_buttons_commands_and_daily(tmp_path, monkeypatch):
         text_40_6h, _ = service.process(message(5, "/a100 40g 6h"))
         assert "A100 40G+" in text_40_6h
         with c.app.state.db.transaction() as store:
-            task = store.active(telegram_bot.Task)
+            task = store.active(Task)
             assert task.policy.priority[0].min_vram_mib == 40000
             assert task.policy.max_wait_seconds == 6 * 3600
         service.process(message(6, "🛑 取消排队"))
@@ -242,7 +250,7 @@ def test_a100_40g_and_80g_buttons_commands_and_daily(tmp_path, monkeypatch):
         daily_40, _ = service.process(message(7, "/daily 09:00-23:00 a100 40g"))
         assert "A100 40G+" in daily_40
         with c.app.state.db.transaction() as store:
-            saved = telegram_bot.auto_schedule.load(store)
+            saved = auto_schedule.load(store)
             assert saved.policy.priority[0].gpu == "A100"
             assert saved.policy.priority[0].min_vram_mib == 40000
 
@@ -257,7 +265,7 @@ def test_live_colab_cancel_task_handles_runtime_problem(tmp_path, monkeypatch):
         service = _enable(c)
         service.process(message(1, "⚡ 自动抢卡"))
         with c.app.state.db.transaction() as store:
-            task = store.active(telegram_bot.Task)
+            task = store.active(Task)
             assert task is not None
             task_id = task.id
 

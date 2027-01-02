@@ -11,15 +11,15 @@ import primitives
 from analytics import resolve_timezone
 from models import AutoScheduleInput, Template
 from primitives import Problem
-from telegram_views import (
+from telegram_copy import (
     A100_VRAM_TIERS,
     DEFAULT_TIMEZONE,
     GPU_COMMANDS,
     configured_timezone_name,
     format_candidate,
-    select_gpu,
     zh_error,
 )
+from telegram_parser import select_gpu
 
 WEEKDAY_NAMES = ("周一", "周二", "周三", "周四", "周五", "周六", "周日")
 OUTCOME_LABELS = {
