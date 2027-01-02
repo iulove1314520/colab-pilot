@@ -23,6 +23,7 @@ MODULE_LAYERS: dict[str, str] = {
     # Layer 0: foundation
     "auth_schemas": "foundation",
     "backup": "foundation",
+    "model_enums": "foundation",
     "models": "foundation",
     "plugin_inspect": "foundation",
     "primitives": "foundation",

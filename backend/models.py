@@ -1,8 +1,38 @@
-from enum import StrEnum
 from typing import Annotated, Literal
 
 import pydantic
 from pydantic import BaseModel, ConfigDict, Field, NonNegativeFloat, PositiveInt
+
+from model_enums import (
+    AutoScheduleOutcome as AutoScheduleOutcome,
+)
+from model_enums import (
+    DeploymentState as DeploymentState,
+)
+from model_enums import (
+    ErrorCode as ErrorCode,
+)
+from model_enums import (
+    EventType as EventType,
+)
+from model_enums import (
+    Gpu as Gpu,
+)
+from model_enums import (
+    Kind as Kind,
+)
+from model_enums import (
+    Notification as Notification,
+)
+from model_enums import (
+    SessionState as SessionState,
+)
+from model_enums import (
+    StageName as StageName,
+)
+from model_enums import (
+    TaskState as TaskState,
+)
 
 
 class Model(BaseModel):
@@ -11,30 +41,6 @@ class Model(BaseModel):
     )
 
 
-def choices(name, values):
-    return StrEnum(name, {v.upper(): v for v in values.split()})
-
-
-Gpu = choices("Gpu", "T4 L4 G4 A100 H100")
-TaskState = choices(
-    "TaskState",
-    "queued requesting waiting paused reconciling succeeded failed timed_out cancelled",
-)
-SessionState = choices(
-    "SessionState", "verifying unclaimed active releasing released disconnected unknown"
-)
-DeploymentState = choices(
-    "DeploymentState", "pending running succeeded failed cancelled"
-)
-Kind = choices("Kind", "clean comfyui minimax_h3 llama_cpp jupyter plugin")
-ErrorCode = choices(
-    "ErrorCode",
-    "unauthorized forbidden invalid_request not_found conflict idempotency_conflict capacity_exhausted quota_exceeded permission_denied network_error auth_expired rate_limited low_balance rate_unknown rate_exceeded hardware_mismatch ownership_unknown allocation_uncertain plugin_untrusted deployment_failed unsupported timeout provider_unavailable internal_error",
-)
-EventType = choices(
-    "EventType",
-    "task.started task.updated task.succeeded task.timed_out task.failed deployment.started deployment.updated deployment.cancelled deployment.succeeded deployment.failed account.low_balance account.auth_expired session.updated session.stopping session.disconnected session.released log.created settings.updated auto_schedule.updated template.updated resync_required",
-)
 Id = Annotated[str, Field(min_length=1, max_length=128)]
 Time = pydantic.AwareDatetime
 
@@ -104,9 +110,9 @@ class Candidate(Model):
 class Policy(Model):
     priority: list[Candidate] = Field(
         [
-            Candidate(gpu="G4"),
-            Candidate(gpu="H100"),
-            Candidate(gpu="A100", min_vram_mib=80000),
+            Candidate(gpu=Gpu.G4),
+            Candidate(gpu=Gpu.H100),
+            Candidate(gpu=Gpu.A100, min_vram_mib=80000),
         ],
         min_length=1,
         max_length=5,
@@ -132,12 +138,6 @@ class Schedule(Model):
     account_id: Id
     policy: Policy | None = None
     template_id: Id | None = None
-
-
-AutoScheduleOutcome = choices(
-    "AutoScheduleOutcome",
-    "triggered skipped_busy skipped_readonly skipped_no_account skipped_blocked skipped_error",
-)
 
 
 class AutoScheduleInput(Model):
@@ -296,12 +296,6 @@ class Redeploy(Model):
     session_id: Id | None = None
 
 
-StageName = choices(
-    "StageName",
-    "acquire_runtime check_hardware install_dependencies download_model start_service health_check complete",
-)
-
-
 class DeploymentPlan(Model):
     kind: Kind
     simulation_only: Literal[True] = True
@@ -365,12 +359,6 @@ class Log(Model):
     message: str
     gpu: Gpu | None
     code: ErrorCode | None
-
-
-Notification = choices(
-    "Notification",
-    "task.started task.succeeded task.timed_out task.failed deployment.started deployment.succeeded deployment.failed account.low_balance account.auth_expired session.stopping session.disconnected session.released",
-)
 
 
 def notifications():

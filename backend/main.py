@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 
 from fastapi import FastAPI
+from fastapi.routing import APIRoute
 
 import app_routes
 import auth_routes
@@ -93,7 +94,8 @@ def _mount_routers(
         (route.path, method)
         for router in routers
         for route in router.routes
-        for method in route.methods
+        if isinstance(route, APIRoute)
+        for method in route.methods or ()
     }
     for router in routers:
         app.include_router(router)

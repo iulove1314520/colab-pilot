@@ -10,9 +10,9 @@ from plugin_schemas import catalog
 ROOT = Path(__file__).resolve().parents[1] / "contracts"
 VERSION = "0.9.0"
 
-schemas = {}
-paths = {}
-examples = {}
+schemas: dict[str, object] = {}
+paths: dict[str, dict[str, object]] = {}
+examples: dict[str, object] = {}
 
 
 def ref(t):
@@ -338,7 +338,7 @@ def route(method, path, out, body=None, page=False, filters=None):
     paths.setdefault("/api/v1/" + path, {})[method] = entry
 
 
-errors = {}
+errors: dict[str, object] = {}
 ref(m.Event)
 date = {"type": "string", "format": "date-time"}
 period = {"from": date, "to": date}

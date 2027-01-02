@@ -3,6 +3,7 @@ from uuid import uuid4
 from fastapi import Request
 
 import deployments
+from api_common import Pagination
 from http_security import command_context
 from launch_plan import preview
 from models import (
@@ -72,9 +73,9 @@ def _redeploy_local(store, id: str, data: Redeploy | None = None):
     )
 
 
-def _mount_template_queries(api, db, page_type, *, allow_deploy):
+def _mount_template_queries(api, db, *, allow_deploy):
     @api.get("/templates")
-    def templates(page: page_type, kind: Kind | None = None):
+    def templates(page: Pagination, kind: Kind | None = None):
         with db.transaction() as store:
             return page([t for t in store.all(Template) if not kind or t.kind == kind])
 
@@ -127,10 +128,10 @@ def _mount_template_mutations(api, db):
         )
 
 
-def _mount_deployment_queries(api, db, page_type):
+def _mount_deployment_queries(api, db):
     @api.get("/deployments")
     def list_deployments(
-        page: page_type,
+        page: Pagination,
         status: DeploymentState | None = None,
         session_id: str | None = None,
     ):
@@ -201,9 +202,10 @@ def _mount_deployment_mutations(api, db, deploy_handlers):
         )
 
 
-def mount(api, db, page_type, *, allow_deploy=True, deploy_handlers=None):
-    _mount_template_queries(api, db, page_type, allow_deploy=allow_deploy)
+def mount(api, db, page_type=Pagination, *, allow_deploy=True, deploy_handlers=None):
+    del page_type
+    _mount_template_queries(api, db, allow_deploy=allow_deploy)
     _mount_template_mutations(api, db)
-    _mount_deployment_queries(api, db, page_type)
+    _mount_deployment_queries(api, db)
     if allow_deploy:
         _mount_deployment_mutations(api, db, deploy_handlers)

@@ -4,7 +4,7 @@ Run these exact local CI parity checks (matching `.github/workflows/ci.yml`) bef
 
 ## Python (Backend & Deploy)
 
-Ruff configuration lives at the repository root in `ruff.toml` and covers both `backend/` and `deploy/`.
+Ruff configuration lives at the repository root in `ruff.toml`, and mypy configuration lives in `pyproject.toml`; both cover `backend/` and `deploy/`.
 
 From the repository root:
 
@@ -24,6 +24,9 @@ ruff format --check backend deploy
 
 # 3. Check Python lint rules (includes McCabe complexity <= 12)
 ruff check backend deploy
+
+# 4. Typecheck Python (backend and deploy, non-test modules)
+mypy backend deploy
 ```
 
 To regenerate `backend/requirements.lock` after editing `backend/requirements.txt`:
@@ -49,7 +52,7 @@ pytest -n auto -q
 
 Pre-commit hooks are configured in `.pre-commit-config.yaml` and cover:
 
-- **Python (`backend/` and `deploy/`)**: `ruff-check` and `ruff-format` (pinned to the same Ruff version as `backend/requirements-dev.txt`).
+- **Python (`backend/` and `deploy/`)**: `ruff-check`, `ruff-format`, and `mypy` (pinned to the same Ruff and mypy versions as `backend/requirements-dev.txt`).
 - **File & secret hygiene**: `check-yaml`, `check-json`, `check-merge-conflict`, `detect-private-key`, `end-of-file-fixer`, and `trailing-whitespace` (`pre-commit-hooks`).
 - **Deployment shell scripts (`deploy/install.sh`, `deploy/backup-daily.sh`)**: `shellcheck` (`shellcheck-py`).
 - **Frontend & OpenAPI contract**: local hooks for ESLint (`npm --prefix frontend run lint`, on `^frontend/`), TypeScript (`npm --prefix frontend run typecheck`, on `^frontend/`), and OpenAPI type freshness (`npm --prefix frontend run openapi:check`, on `contracts/openapi.json` and `frontend/src/types/openapi.generated.ts`).

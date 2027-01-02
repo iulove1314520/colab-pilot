@@ -20,9 +20,14 @@ def classify_error(
 ) -> tuple[AutoScheduleOutcome, bool]:
     """Map an error code to ``(outcome, consume_window)``."""
     transient = code in auto_schedule.TRANSIENT_ERRORS
-    if map_conflict_to_busy and code == "conflict":
-        return ("skipped_busy", True)
-    return ("skipped_error" if transient else "skipped_blocked", not transient)
+    if map_conflict_to_busy and code == ErrorCode.CONFLICT:
+        return (AutoScheduleOutcome.SKIPPED_BUSY, True)
+    return (
+        AutoScheduleOutcome.SKIPPED_ERROR
+        if transient
+        else AutoScheduleOutcome.SKIPPED_BLOCKED,
+        not transient,
+    )
 
 
 def record_failure(

@@ -8,6 +8,27 @@ repos:
       - id: ruff-format
         files: ^(backend|deploy)/
 
+  - repo: https://github.com/pre-commit/mirrors-mypy
+    # Keep pinned to the mypy version in backend/requirements-dev.txt
+    rev: v2.5.0
+    hooks:
+      - id: mypy
+        files: ^(backend|deploy)/
+        pass_filenames: false
+        args: [--config-file=pyproject.toml, backend, deploy]
+        additional_dependencies:
+          - fastapi==0.168.3
+          - pydantic==2.14.4
+          - uvicorn==0.58.0
+          - SQLAlchemy>=2.0.40,<2.1
+          - alembic>=1.15,<2
+          - websockets>=14,<17
+          - cryptography>=46,<50
+          - aiogram==3.34.0
+          - webauthn>=2.5,<3
+          - google-auth>=2.63,<3
+          - requests>=2.34,<3
+
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
     hooks:

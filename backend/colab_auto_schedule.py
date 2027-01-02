@@ -7,7 +7,7 @@ import auto_schedule_outcomes
 import billing
 import deployments
 import primitives
-from models import Session, Task, Template
+from models import AutoScheduleOutcome, ErrorCode, Session, Task, Template
 from primitives import Problem
 from runtime_common import add_seconds, create_task, validate_policy
 
@@ -31,9 +31,9 @@ def _check_account_ready(store, sched, window, account_id, at) -> bool:
         auto_schedule.record_outcome(
             store,
             window,
-            "skipped_no_account",
+            AutoScheduleOutcome.SKIPPED_NO_ACCOUNT,
             at=at,
-            error="auth_expired",
+            error=ErrorCode.AUTH_EXPIRED,
             consume_window=False,
         )
         return False
@@ -41,7 +41,7 @@ def _check_account_ready(store, sched, window, account_id, at) -> bool:
         auto_schedule_outcomes.record_failure(
             store,
             window,
-            "rate_limited",
+            ErrorCode.RATE_LIMITED,
             at=at,
             retry_until=until,
         )
@@ -51,7 +51,11 @@ def _check_account_ready(store, sched, window, account_id, at) -> bool:
             deployments.validate(store.get(Template, sched.template_id))
         except Problem as exc:
             auto_schedule.record_outcome(
-                store, window, "skipped_blocked", at=at, error=exc.code
+                store,
+                window,
+                AutoScheduleOutcome.SKIPPED_BLOCKED,
+                at=at,
+                error=ErrorCode(exc.code),
             )
             return False
     return True

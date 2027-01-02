@@ -23,7 +23,7 @@ def service(config: TemplateInput) -> Service | None:
     if config.kind == Kind.COMFYUI:
         flags = []
         if p["precision"] != "auto":
-            flags.append("--" + p["precision"] + "-unet")
+            flags.append(f"--{p['precision']}-unet")
         if p["low_vram"]:
             flags.append("--lowvram")
         return Service(
@@ -41,7 +41,7 @@ def service(config: TemplateInput) -> Service | None:
             ("/content/ComfyUI/main.py",),
         )
     if config.kind == Kind.LLAMA_CPP:
-        model = "/content/models/" + p["model_file"]
+        model = f"/content/models/{p['model_file']}"
         return Service(
             (
                 "llama-server",
@@ -64,7 +64,7 @@ def service(config: TemplateInput) -> Service | None:
         return Service(
             (
                 "jupyter",
-                p["interface"],
+                str(p["interface"]),
                 "--no-browser",
                 "--ServerApp.ip=127.0.0.1",
                 "--ServerApp.port=8888",

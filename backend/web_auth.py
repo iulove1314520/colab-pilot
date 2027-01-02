@@ -7,7 +7,7 @@ import json
 import threading
 from collections import OrderedDict, deque
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from secrets import compare_digest
 from time import monotonic
 from typing import Any, Literal
@@ -85,9 +85,7 @@ __all__ = [
 
 
 def _rate_limited() -> Problem:
-    error = Problem("rate_limited", 429)
-    error.retry_after = str(LOGIN_WINDOW)
-    return error
+    return Problem("rate_limited", 429, retry_after=str(LOGIN_WINDOW))
 
 
 @dataclass(frozen=True)
@@ -113,8 +111,8 @@ class WebAuth:
         self.rp_id = parsed.hostname if parsed and parsed.hostname else None
         self.secure_cookie = bool(self.origin and self.origin.startswith("https://"))
         self._lock = threading.RLock()
-        self._reg_challenge = {}
-        self._auth_challenge = {}
+        self._reg_challenge: dict[bytes, tuple[datetime, str] | datetime] = {}
+        self._auth_challenge: dict[bytes, tuple[datetime, str] | datetime] = {}
         self._attempts: OrderedDict[str, deque[float]] = OrderedDict()
         self._ws_sessions = SessionRevocationRegistry()
 
@@ -239,18 +237,19 @@ class WebAuth:
     def passkeys(self) -> list[PasskeyRecord]:
         return self.store.list_passkeys()
 
-    def _require_rp(self):
+    def _require_rp(self) -> tuple[str, str]:
         if not self.db or not self.rp_id or not self.origin:
             raise Problem("unsupported", 501)
+        return self.rp_id, self.origin
 
     def register_options(self) -> dict[str, Any]:
-        self._require_rp()
+        rp_id, _ = self._require_rp()
         existing = [
             PublicKeyCredentialDescriptor(id=base64url_to_bytes(p.id))
             for p in self.passkeys()
         ]
         opts = generate_registration_options(
-            rp_id=self.rp_id,
+            rp_id=rp_id,
             rp_name="Colab Pilot",
             user_id=b"pilot-operator",
             user_name="operator",
@@ -265,7 +264,7 @@ class WebAuth:
         return json.loads(options_to_json(opts))
 
     def register_verify(self, data: PasskeyRegisterVerify) -> PasskeySummary:
-        self._require_rp()
+        rp_id, origin = self._require_rp()
         pending = self._consume(self._reg_challenge, data.credential)
         if not pending:
             raise Problem("invalid_request", 400)
@@ -273,8 +272,8 @@ class WebAuth:
             verified = verify_registration_response(
                 credential=data.credential,
                 expected_challenge=pending,
-                expected_origin=self.origin,
-                expected_rp_id=self.rp_id,
+                expected_origin=origin,
+                expected_rp_id=rp_id,
                 require_user_verification=True,
             )
         except (InvalidRegistrationResponse, ValueError, KeyError, TypeError):
@@ -295,7 +294,7 @@ class WebAuth:
         )
 
     def login_options(self, client_key: str = "default") -> dict[str, Any]:
-        self._require_rp()
+        rp_id, _ = self._require_rp()
         keys = self.passkeys()
         if not keys:
             raise Problem("not_found", 404)
@@ -303,7 +302,7 @@ class WebAuth:
             PublicKeyCredentialDescriptor(id=base64url_to_bytes(p.id)) for p in keys
         ]
         opts = generate_authentication_options(
-            rp_id=self.rp_id,
+            rp_id=rp_id,
             allow_credentials=allow,
             user_verification=UserVerificationRequirement.REQUIRED,
         )
@@ -313,7 +312,7 @@ class WebAuth:
     def login_verify(
         self, data: PasskeyLoginVerify
     ) -> tuple[AuthSessionStatus, SessionCookie]:
-        self._require_rp()
+        rp_id, origin = self._require_rp()
         pending = self._consume(self._auth_challenge, data.credential)
         if not pending:
             raise Problem("unauthorized", 401)
@@ -327,8 +326,8 @@ class WebAuth:
             verified = verify_authentication_response(
                 credential=data.credential,
                 expected_challenge=pending,
-                expected_origin=self.origin,
-                expected_rp_id=self.rp_id,
+                expected_origin=origin,
+                expected_rp_id=rp_id,
                 credential_public_key=base64url_to_bytes(record.public_key_b64),
                 credential_current_sign_count=record.sign_count,
                 require_user_verification=True,
