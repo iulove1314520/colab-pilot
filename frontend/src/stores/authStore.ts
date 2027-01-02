@@ -27,6 +27,7 @@ interface AuthState {
   setOperatorToken: (token: string) => void
   clearOperatorToken: (reason?: string) => void
   applySessionStatus: (status: AuthSessionStatus) => void
+  setPasskeyRegistered: (registered: boolean) => void
   markLoggedOut: (reason?: string) => void
 }
 
@@ -105,6 +106,10 @@ export const useAuthStore = create<AuthState>((set) => ({
       passkeySupported: status.passkey_supported,
       lastAuthError: status.authenticated ? null : state.lastAuthError,
     })),
+  setPasskeyRegistered: (registered) =>
+    set({
+      passkeyRegistered: registered,
+    }),
   markLoggedOut: (reason) =>
     set({
       operatorToken: '',

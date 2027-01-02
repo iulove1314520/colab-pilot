@@ -21,6 +21,7 @@ import {
   usePasskeyLoginOptions,
   useVerifyPasskeyLogin,
 } from '@/hooks'
+import { formatApiError } from '@/lib/domainLabels'
 import {
   isWebAuthnSupported,
   parseRequestOptionsFromJSON,
@@ -32,17 +33,8 @@ import type { AuthSessionStatus } from '@/types/api'
 function BrandMarkLarge() {
   return (
     <svg viewBox="0 0 32 32" className="h-9 w-9" aria-hidden="true">
-      <rect
-        width="32"
-        height="32"
-        rx="7"
-        fill="var(--bg-elevated)"
-        stroke="var(--border-default)"
-      />
-      <path
-        d="M9.5 11.25C9.5 10.28 10.28 9.5 11.25 9.5H17.5C18.47 9.5 19.25 10.28 19.25 11.25V13H13V19H19.25V20.75C19.25 21.72 18.47 22.5 17.5 22.5H11.25C10.28 22.5 9.5 21.72 9.5 20.75V11.25Z"
-        fill="var(--text-primary)"
-      />
+      <rect width="32" height="32" rx="7" fill="var(--bg-elevated)" stroke="var(--border-default)" />
+      <path d="M9.5 11.25C9.5 10.28 10.28 9.5 11.25 9.5H17.5C18.47 9.5 19.25 10.28 19.25 11.25V13H13V19H19.25V20.75C19.25 21.72 18.47 22.5 17.5 22.5H11.25C10.28 22.5 9.5 21.72 9.5 20.75V11.25Z" fill="var(--text-primary)" />
       <rect x="17" y="14.5" width="5.5" height="3" rx="0.75" fill="var(--accent)" />
       <circle cx="21" cy="11.25" r="1.25" fill="var(--accent)" />
     </svg>
@@ -60,10 +52,10 @@ function isBackendOutageError(err: unknown): boolean {
 }
 
 function getOutageErrorSummary(err: unknown): string {
-  if (err instanceof Error && err.message.trim()) {
+  if (err instanceof Error && /[\u4e00-\u9fff]/.test(err.message)) {
     return err.message.trim()
   }
-  return '无法连接到后端服务，请检查服务是否正在重启或网络连接是否正常。'
+  return formatApiError(err, '无法连接到后端服务，请检查服务是否正在重启或网络连接是否正常。')
 }
 
 function AuthCredentialsForm({
@@ -112,7 +104,7 @@ function AuthCredentialsForm({
       if (err instanceof DOMException && err.name === 'NotAllowedError') {
         setErrorMsg('已取消或超时，请重试 Passkey 验证。')
       } else {
-        setErrorMsg(err instanceof Error ? err.message : 'Passkey 登录失败，请重试。')
+        setErrorMsg(formatApiError(err, 'Passkey 登录失败，请重试。', { unauthorized: 'Passkey 验证失败，请重试。' }))
       }
     } finally {
       setPasskeyLoading(false)
@@ -129,7 +121,7 @@ function AuthCredentialsForm({
       setToken('')
       onAuthenticated(status, 'token')
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : '令牌验证失败，请检查后重试。')
+      setErrorMsg(formatApiError(err, '令牌验证失败，请检查后重试。', { unauthorized: 'Operator Token 无效，请检查后重试。' }))
     } finally {
       setTokenLoading(false)
     }

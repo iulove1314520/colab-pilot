@@ -1,3 +1,8 @@
+import {
+  classifyBrowserError,
+  classifyBrowserErrorMessage,
+  isRawBrowserSyntaxMessage,
+} from '@/lib/errorFormatting'
 import type {
   AccountStatus,
   AutoScheduleOutcome,
@@ -397,35 +402,21 @@ export function formatErrorCode(
   options?: { retryAfterSeconds?: number | null; fallback?: string },
 ): string {
   const fallback = options?.fallback ?? DEFAULT_ERROR_LABEL
-  if (!code) {
-    return appendRetryAfter(fallback, options?.retryAfterSeconds)
-  }
-  const trimmed = code.trim()
-  if (!trimmed) {
-    return appendRetryAfter(fallback, options?.retryAfterSeconds)
-  }
+  const trimmed = code?.trim() ?? ''
+  if (!trimmed) return appendRetryAfter(fallback, options?.retryAfterSeconds)
+  const browserCode = classifyBrowserErrorMessage(trimmed)
   let label: string
-  if (isKnownErrorCode(trimmed)) {
-    label = ERROR_CODE_LABELS[trimmed]
-  } else if (RAW_SNAKE_CASE_CODE_RE.test(trimmed)) {
-    label = fallback
-  } else {
-    label = trimmed
-  }
+  if (isKnownErrorCode(trimmed)) label = ERROR_CODE_LABELS[trimmed]
+  else if (browserCode) label = ERROR_CODE_LABELS[browserCode]
+  else if (RAW_SNAKE_CASE_CODE_RE.test(trimmed) || isRawBrowserSyntaxMessage(trimmed)) label = fallback
+  else label = trimmed
   return appendRetryAfter(label, options?.retryAfterSeconds)
 }
 
-function getApiErrorMeta(error: unknown): {
-  code: string | null
-  retryAfterSeconds: number | null
-} {
+function getApiErrorMeta(error: unknown): { code: string | null; retryAfterSeconds: number | null } {
   if (error instanceof Error && 'code' in error && typeof (error as { code?: unknown }).code === 'string') {
-    const rawRetry =
-      'retryAfterSeconds' in error ? (error as { retryAfterSeconds?: unknown }).retryAfterSeconds : null
-    return {
-      code: (error as { code: string }).code,
-      retryAfterSeconds: typeof rawRetry === 'number' ? rawRetry : null,
-    }
+    const rawRetry = 'retryAfterSeconds' in error ? (error as { retryAfterSeconds?: unknown }).retryAfterSeconds : null
+    return { code: (error as { code: string }).code, retryAfterSeconds: typeof rawRetry === 'number' ? rawRetry : null }
   }
   return { code: null, retryAfterSeconds: null }
 }
@@ -444,19 +435,19 @@ export function formatApiError(
 ): string {
   const { code, retryAfterSeconds } = getApiErrorMeta(error)
   if (code) {
-    if (isKnownErrorCode(code)) {
-      const override = overrides?.[code]
-      if (override) {
-        return appendRetryAfter(override, retryAfterSeconds)
-      }
+    if (isKnownErrorCode(code) && overrides?.[code]) {
+      return appendRetryAfter(overrides[code], retryAfterSeconds)
     }
     return formatErrorCode(code, { retryAfterSeconds, fallback })
   }
-  if (error instanceof Error && error.message) {
-    const trimmed = error.message.trim()
-    if (trimmed) {
-      return formatErrorCode(trimmed, { retryAfterSeconds, fallback })
-    }
+  const browserCode = classifyBrowserError(error)
+  if (browserCode) {
+    const override = overrides?.[browserCode]
+    return override
+      ? appendRetryAfter(override, retryAfterSeconds)
+      : formatErrorCode(browserCode, { retryAfterSeconds, fallback })
   }
-  return fallback
+  if (error instanceof SyntaxError) return fallback
+  const trimmed = error instanceof Error ? error.message.trim() : ''
+  return trimmed ? formatErrorCode(trimmed, { retryAfterSeconds, fallback }) : fallback
 }

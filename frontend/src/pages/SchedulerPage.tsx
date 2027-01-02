@@ -15,6 +15,7 @@ import { ErrorState, PageLoadingSkeleton } from '@/components/ui/StateViews'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/Tabs'
 import { UnsavedChangesDialog } from '@/components/ui/UnsavedChangesDialog'
 import { useUnsavedChangesGuard } from '@/hooks'
+import { formatApiError } from '@/lib/domainLabels'
 
 type SchedulerModeTab = 'immediate' | 'daily'
 
@@ -43,6 +44,7 @@ function ImmediateTaskWorkspace({
     gpusPage,
     gpusLoading,
     gpusError,
+    gpusErrorDetail,
     refetchGpus,
     hardwareList,
     statsByGpu,
@@ -74,7 +76,14 @@ function ImmediateTaskWorkspace({
   } = workflow
 
   if (gpusLoading) return <PageLoadingSkeleton cards={5} />
-  if (gpusError || !gpusPage) return <ErrorState onRetry={() => void refetchGpus()} />
+  if (gpusError || !gpusPage) {
+    return (
+      <ErrorState
+        message={formatApiError(gpusErrorDetail, '无法加载 GPU 硬件列表，请稍后重试')}
+        onRetry={() => void refetchGpus()}
+      />
+    )
+  }
 
   const finishedTask = activeTask && !isTaskInFlight ? activeTask : null
 

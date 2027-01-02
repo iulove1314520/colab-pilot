@@ -18,13 +18,13 @@ import {
   useLogoutAccount,
   useStartGoogleOAuth,
 } from '@/hooks'
-import { ACCOUNT_STATUS_BADGE, RATE_SOURCE_LABEL } from '@/lib/domainLabels'
+import { ACCOUNT_STATUS_BADGE, formatApiError, RATE_SOURCE_LABEL } from '@/lib/domainLabels'
 import { formatCuRate, formatNumber, formatRelativeTime } from '@/lib/utils'
 import type { Account, Health, OAuthStartResponse } from '@/types/api'
 import { AccountOAuthDialog } from './AccountOAuthDialog'
 
 function getErrorMessage(err: unknown, fallback: string): string {
-  return err instanceof Error ? err.message : fallback
+  return formatApiError(err, fallback)
 }
 
 function getNonColabNotice(health: Health | undefined): string | null {

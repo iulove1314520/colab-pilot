@@ -7,6 +7,7 @@ import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
 import { ErrorState, PageLoadingSkeleton } from '@/components/ui/StateViews'
 import { Switch } from '@/components/ui/Switch'
 import { useTelegram, useTestTelegram, useUpdateTelegram } from '@/hooks'
+import { formatApiError } from '@/lib/domainLabels'
 import type { NotificationEvent } from '@/types/api'
 
 const NOTIFICATION_ROWS: Array<{
@@ -29,24 +30,31 @@ const NOTIFICATION_ROWS: Array<{
 ]
 
 export function TelegramSettingsTab() {
-  const { data, isLoading, isError, refetch } = useTelegram()
+  const { data, isLoading, isError, error, refetch } = useTelegram()
 
   const updateMutation = useUpdateTelegram({
     onSuccess: () => {
       toast.success('Telegram 通知配置已更新')
     },
-    onError: (err) => toast.error(err instanceof Error ? err.message : '更新配置失败'),
+    onError: (err) => toast.error(formatApiError(err, '更新配置失败')),
   })
 
   const testMutation = useTestTelegram({
     onSuccess: (ack) => {
       toast.success(`测试消息已发送（确认 ID: ${ack.id}）`)
     },
-    onError: (err) => toast.error(err instanceof Error ? err.message : '测试消息发送失败'),
+    onError: (err) => toast.error(formatApiError(err, '测试消息发送失败')),
   })
 
   if (isLoading) return <PageLoadingSkeleton cards={2} />
-  if (isError || !data) return <ErrorState onRetry={() => void refetch()} />
+  if (isError || !data) {
+    return (
+      <ErrorState
+        message={formatApiError(error, '无法加载 Telegram 通知配置，请稍后重试')}
+        onRetry={() => void refetch()}
+      />
+    )
+  }
 
   const eventMap = data.events ?? {}
 

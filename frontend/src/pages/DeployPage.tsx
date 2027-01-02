@@ -7,12 +7,14 @@ import { useDeployWorkflow } from '@/components/deploy/useDeployWorkflow'
 import { Callout } from '@/components/ui/Callout'
 import { ErrorState, PageLoadingSkeleton } from '@/components/ui/StateViews'
 import { UnsavedChangesDialog } from '@/components/ui/UnsavedChangesDialog'
+import { formatApiError } from '@/lib/domainLabels'
 
 export function DeployPage() {
   const {
     schemasPage,
     schemasLoading,
     schemasError,
+    schemasErrorDetail,
     refetchSchemas,
     schemas,
     activeSchema,
@@ -50,7 +52,12 @@ export function DeployPage() {
 
   if (schemasLoading) return <PageLoadingSkeleton cards={3} />
   if (schemasError || !schemasPage || !activeSchema) {
-    return <ErrorState onRetry={() => void refetchSchemas()} />
+    return (
+      <ErrorState
+        message={formatApiError(schemasErrorDetail, '无法加载应用插件规范，请稍后重试')}
+        onRetry={() => void refetchSchemas()}
+      />
+    )
   }
 
   return (

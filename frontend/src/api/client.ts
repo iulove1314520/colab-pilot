@@ -1,4 +1,5 @@
 import { formatErrorCode } from '@/lib/domainLabels'
+import { classifyBrowserError } from '@/lib/errorFormatting'
 import { API_BASE_URL } from '@/lib/env'
 import type { ApiErrorBody, ErrorCode } from '@/types/api'
 
@@ -110,6 +111,16 @@ async function parseApiErrorResponse(
   return new ApiError(message, res.status, code, requestId, retryAfterSeconds)
 }
 
+async function executeFetch(url: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, init)
+  } catch (err) {
+    if (err instanceof ApiError) throw err
+    const code = classifyBrowserError(err) ?? 'network_error'
+    throw new ApiError(formatErrorCode(code), 0, code)
+  }
+}
+
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const { body, query, headers, method = 'GET', idempotencyKey, ...rest } = options
   const cleanPath = path.startsWith('/') ? path : `/${path}`
@@ -143,7 +154,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     reqHeaders.set('Idempotency-Key', idempotencyKey ?? generateIdempotencyKey())
   }
 
-  const res = await fetch(url, {
+  const res = await executeFetch(url, {
     ...rest,
     method: upperMethod,
     credentials: 'include',

@@ -56,12 +56,7 @@ export function useDeployWorkflow() {
 
   const { data: health } = useHealth()
 
-  const {
-    data: schemasPage,
-    isLoading: schemasLoading,
-    isError: schemasError,
-    refetch: refetchSchemas,
-  } = usePluginSchemas()
+  const { data: schemasPage, isLoading: schemasLoading, isError: schemasError, error: schemasErrorDetail, refetch: refetchSchemas } = usePluginSchemas()
 
   const { data: templatesPage } = useTemplates()
   const { data: sessionsPage } = useSessions()
@@ -439,6 +434,7 @@ export function useDeployWorkflow() {
     schemasPage,
     schemasLoading,
     schemasError,
+    schemasErrorDetail,
     refetchSchemas,
     schemas,
     activeSchema,

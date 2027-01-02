@@ -4,12 +4,20 @@ import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import type { Log } from '@/types/api'
 import { Button } from './Button'
+import { InlineErrorBanner } from './StateViews'
 
 interface LogViewerProps {
   logs: Log[]
   title?: string
   maxHeightClass?: string
   emptyText?: string
+  loadingText?: string
+  isLoading?: boolean
+  isError?: boolean
+  errorTitle?: string
+  errorMessage?: string
+  onRetry?: () => void
+  isRetrying?: boolean
   className?: string
 }
 
@@ -28,11 +36,86 @@ const LEVEL_STYLES: Record<Log['level'], string> = {
   error: 'text-status-danger',
 }
 
+function LogViewerContent({
+  logs,
+  emptyText,
+  loadingText,
+  isLoading,
+  isError,
+  errorTitle,
+  errorMessage,
+  onRetry,
+  isRetrying,
+}: {
+  logs: Log[]
+  emptyText: string
+  loadingText: string
+  isLoading: boolean
+  isError: boolean
+  errorTitle: string
+  errorMessage?: string
+  onRetry?: () => void
+  isRetrying: boolean
+}) {
+  return (
+    <>
+      {isError ? (
+        <InlineErrorBanner
+          title={errorTitle}
+          message={errorMessage}
+          onRetry={onRetry}
+          isRetrying={isRetrying}
+          className={cn('font-sans', logs.length > 0 && 'mb-3')}
+        />
+      ) : null}
+      {logs.length === 0 ? (
+        isError ? null : (
+          <p className="py-6 text-center text-text-tertiary">
+            {isLoading ? loadingText : emptyText}
+          </p>
+        )
+      ) : (
+        <div className="space-y-1">
+          {logs.map((entry) => (
+            <div key={entry.id} className="flex items-start gap-2 break-all">
+              <span className="mono-num shrink-0 text-text-tertiary">
+                {LOG_TIME_FORMATTER.format(new Date(entry.at))}
+              </span>
+              <span
+                className={cn(
+                  'shrink-0 w-14 uppercase font-medium',
+                  LEVEL_STYLES[entry.level],
+                )}
+              >
+                {entry.level}
+              </span>
+              {entry.gpu ? (
+                <span className="shrink-0 text-text-tertiary">[{entry.gpu}]</span>
+              ) : null}
+              {entry.code ? (
+                <span className="shrink-0 text-status-warn">({entry.code})</span>
+              ) : null}
+              <span className="text-text-primary">{entry.message}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </>
+  )
+}
+
 export const LogViewer = React.memo(function LogViewer({
   logs,
   title = '实时日志',
   maxHeightClass = 'max-h-64',
   emptyText = '暂无日志输出',
+  loadingText = '正在加载日志...',
+  isLoading = false,
+  isError = false,
+  errorTitle,
+  errorMessage,
+  onRetry,
+  isRetrying = false,
   className,
 }: LogViewerProps) {
   const scrollContainerRef = React.useRef<HTMLDivElement>(null)
@@ -99,34 +182,17 @@ export const LogViewer = React.memo(function LogViewer({
           maxHeightClass,
         )}
       >
-        {logs.length === 0 ? (
-          <p className="py-6 text-center text-text-tertiary">{emptyText}</p>
-        ) : (
-          <div className="space-y-1">
-            {logs.map((entry) => (
-              <div key={entry.id} className="flex items-start gap-2 break-all">
-                <span className="mono-num shrink-0 text-text-tertiary">
-                  {LOG_TIME_FORMATTER.format(new Date(entry.at))}
-                </span>
-                <span
-                  className={cn(
-                    'shrink-0 w-14 uppercase font-medium',
-                    LEVEL_STYLES[entry.level],
-                  )}
-                >
-                  {entry.level}
-                </span>
-                {entry.gpu ? (
-                  <span className="shrink-0 text-text-tertiary">[{entry.gpu}]</span>
-                ) : null}
-                {entry.code ? (
-                  <span className="shrink-0 text-status-warn">({entry.code})</span>
-                ) : null}
-                <span className="text-text-primary">{entry.message}</span>
-              </div>
-            ))}
-          </div>
-        )}
+        <LogViewerContent
+          logs={logs}
+          emptyText={emptyText}
+          loadingText={loadingText}
+          isLoading={isLoading}
+          isError={isError}
+          errorTitle={errorTitle ?? `${title}加载失败`}
+          errorMessage={errorMessage}
+          onRetry={onRetry}
+          isRetrying={isRetrying}
+        />
       </div>
     </div>
   )

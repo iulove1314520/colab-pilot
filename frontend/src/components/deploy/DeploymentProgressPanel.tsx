@@ -21,6 +21,7 @@ import { EmptyState } from '@/components/ui/StateViews'
 import { useDeploymentLogs } from '@/hooks'
 import {
   DEPLOY_STATUS_BADGE,
+  formatApiError,
   formatErrorCode,
   KIND_LABELS,
   STAGE_LABELS,
@@ -267,7 +268,14 @@ export function DeploymentProgressPanel({
 }: DeploymentProgressPanelProps) {
   const [cancelDialogOpen, setCancelDialogOpen] = React.useState(false)
 
-  const { data: deployLogsPage } = useDeploymentLogs(deployment?.id, {
+  const {
+    data: deployLogsPage,
+    isLoading: deployLogsLoading,
+    isError: deployLogsError,
+    error: deployLogsErr,
+    refetch: refetchDeployLogs,
+    isFetching: deployLogsFetching,
+  } = useDeploymentLogs(deployment?.id, {
     refetchInterval: isDeploymentActive ? undefined : false,
   })
 
@@ -328,6 +336,15 @@ export function DeploymentProgressPanel({
                 logs={deployLogsPage?.items ?? EMPTY_LOGS}
                 title={`部署日志 · ${deployment.id}`}
                 maxHeightClass="max-h-60"
+                isLoading={deployLogsLoading}
+                isError={deployLogsError}
+                errorMessage={
+                  deployLogsError
+                    ? formatApiError(deployLogsErr, '无法加载部署日志，请重试')
+                    : undefined
+                }
+                onRetry={() => void refetchDeployLogs()}
+                isRetrying={deployLogsFetching}
               />
             </div>
           )}
