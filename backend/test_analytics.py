@@ -896,3 +896,152 @@ def test_new_york_fall_back_fold_boundary(tmp_path, monkeypatch):
         assert by_wh["7-01"].runtime_seconds == 5400
         assert by_wh["7-02"].runtime_seconds == 1800
         assert sum(b.runtime_seconds for b in by_wh.values()) == 7200
+
+
+def test_analytics_sessions_union_all_parity_and_no_duplicates(tmp_path):
+    base = datetime(2026, 6, 10, 12, 0, 0, tzinfo=UTC)
+    plus8 = timezone(timedelta(hours=8))
+    minus5 = timezone(timedelta(hours=-5))
+
+    seeded = [
+        # Closed well before window
+        _make_session(
+            "s-old-closed",
+            gpu="A100",
+            started_at=base - timedelta(days=20),
+            ended_at=base - timedelta(days=19),
+            cu_per_hour=3.0,
+        ),
+        # Closed straddling start (stored with +08:00 offset)
+        _make_session(
+            "s-straddle-start",
+            gpu="A100",
+            started_at=(base - timedelta(days=3)).astimezone(plus8),
+            ended_at=(base - timedelta(days=1, hours=23)).astimezone(plus8),
+            cu_per_hour=3.5,
+        ),
+        # Closed fully inside window (stored with -05:00 offset)
+        _make_session(
+            "s-inside-closed",
+            gpu="T4",
+            started_at=(base - timedelta(days=1)).astimezone(minus5),
+            ended_at=(base - timedelta(hours=12)).astimezone(minus5),
+            cu_per_hour=1.5,
+        ),
+        # Active started before window
+        _make_session(
+            "s-active-old",
+            gpu="T4",
+            started_at=base - timedelta(days=10),
+            ended_at=None,
+            cu_per_hour=1.5,
+        ),
+        # Active started inside window (stored with +08:00 offset)
+        _make_session(
+            "s-active-inside",
+            gpu="A100",
+            started_at=(base - timedelta(hours=6)).astimezone(plus8),
+            ended_at=None,
+            cu_per_hour=4.0,
+        ),
+        # Active started after end
+        _make_session(
+            "s-active-future",
+            gpu="A100",
+            started_at=base + timedelta(hours=2),
+            ended_at=None,
+            cu_per_hour=4.0,
+        ),
+        # Active and closed sessions with gpu=None
+        _make_session(
+            "s-active-nogpu",
+            gpu=None,
+            started_at=base - timedelta(hours=3),
+            ended_at=None,
+            cu_per_hour=0.0,
+        ),
+        _make_session(
+            "s-closed-nogpu",
+            gpu=None,
+            started_at=base - timedelta(days=1),
+            ended_at=base - timedelta(hours=1),
+            cu_per_hour=0.0,
+        ),
+        # Missing started_at (must always be excluded)
+        _make_session(
+            "s-no-start",
+            gpu="A100",
+            started_at=None,
+            ended_at=None,
+            cu_per_hour=2.0,
+        ),
+    ]
+
+    db = Database(tmp_path / "sessions_union.db")
+    with db.transaction(True) as store:
+        for session in seeded:
+            store.save(session)
+
+    window_start = (base - timedelta(days=2)).astimezone(plus8)
+    window_end = base.astimezone(minus5)
+    margin = timedelta(seconds=1)
+
+    def expected_rows(start, end, gpu, require_gpu):
+        out = []
+        for s in seeded:
+            if s.started_at is None:
+                continue
+            if gpu and s.gpu != gpu:
+                continue
+            if not gpu and require_gpu and not s.gpu:
+                continue
+            if end and s.started_at > end + margin:
+                continue
+            if start and s.ended_at is not None and s.ended_at < start - margin:
+                continue
+            out.append(
+                (
+                    s.started_at,
+                    s.ended_at,
+                    s.gpu,
+                    s.rate.cu_per_hour,
+                    s.rate.source,
+                )
+            )
+        return sorted(
+            out,
+            key=lambda r: (r[0], r[1] or datetime.max.replace(tzinfo=UTC), r[2] or ""),
+        )
+
+    with db.transaction() as store:
+        for start, end in (
+            (None, None),
+            (window_start, None),
+            (None, window_end),
+            (window_start, window_end),
+        ):
+            for gpu in (None, "A100", "T4"):
+                for require_gpu in (False, True):
+                    actual = store.analytics_sessions(
+                        start=start, end=end, gpu=gpu, require_gpu=require_gpu
+                    )
+                    actual_tuples = sorted(
+                        [
+                            (
+                                r.started_at,
+                                r.ended_at,
+                                r.gpu,
+                                r.cu_per_hour,
+                                r.rate_source,
+                            )
+                            for r in actual
+                        ],
+                        key=lambda r: (
+                            r[0],
+                            r[1] or datetime.max.replace(tzinfo=UTC),
+                            r[2] or "",
+                        ),
+                    )
+                    exp = expected_rows(start, end, gpu, require_gpu)
+                    assert actual_tuples == exp
+                    assert len(actual_tuples) == len(set(actual_tuples))

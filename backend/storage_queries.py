@@ -132,11 +132,13 @@ class StoreQueriesMixin:
         end: datetime | None,
         gpu: str | None,
     ) -> list[AnalyticsRequest]:
+        if kind not in ("Task", "AttemptRecord"):
+            raise ValueError(f"Unsupported analytics request kind: {kind}")
         where = (
-            f" FROM records WHERE kind=:kind AND {predicate}"
+            f" FROM records WHERE kind='{kind}' AND {predicate}"
             " AND json_extract(payload,'$.finished_at') IS NOT NULL"
         )
-        params: dict[str, object] = {"kind": kind}
+        params: dict[str, object] = {}
         if gpu:
             where += f" AND json_extract(payload,'{gpu_path}')=:gpu"
             params["gpu"] = str(gpu)
@@ -231,19 +233,23 @@ class StoreQueriesMixin:
                 " AND julianday(json_extract(payload,'$.started_at'))<=julianday(:end)"
             )
             params["end"] = _sql_time_bound(end, margin=_SQL_TIME_MARGIN)
-        if start:
-            where += (
-                " AND (json_extract(payload,'$.ended_at') IS NULL"
-                " OR julianday(json_extract(payload,'$.ended_at'))>=julianday(:start))"
-            )
-            params["start"] = _sql_time_bound(start, margin=-_SQL_TIME_MARGIN)
-        query = (
+        select = (
             "SELECT json_extract(payload,'$.started_at'),"
             " json_extract(payload,'$.ended_at'),"
             " json_extract(payload,'$.gpu'),"
             " json_extract(payload,'$.rate.cu_per_hour'),"
-            " json_extract(payload,'$.rate.source')" + where
+            " json_extract(payload,'$.rate.source')"
         )
+        if start:
+            params["start"] = _sql_time_bound(start, margin=-_SQL_TIME_MARGIN)
+            active = select + where + " AND json_extract(payload,'$.ended_at') IS NULL"
+            closed = (
+                select + where + " AND json_extract(payload,'$.ended_at') IS NOT NULL"
+                " AND julianday(json_extract(payload,'$.ended_at'))>=julianday(:start)"
+            )
+            query = f"{active} UNION ALL {closed}"
+        else:
+            query = select + where
         return [
             AnalyticsSession(
                 started_at=datetime.fromisoformat(started_raw),
