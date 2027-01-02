@@ -5,6 +5,7 @@ import type {
   AdjustWaitRequest,
   AnalyticsGroupBy,
   AnalyticsMetric,
+  AnalyticsQueryParams,
   AttemptRecord,
   AuthSessionStatus,
   AutoSchedule,
@@ -20,6 +21,7 @@ import type {
   Hardware,
   Health,
   HistoryItem,
+  HistoryQueryParams,
   Kind,
   Log,
   Metrics,
@@ -28,11 +30,12 @@ import type {
   Page,
   PasskeySummary,
   PluginSchema,
+  PluginSchemasParams,
   Preflight,
   ScheduleRequest,
   Session,
   Settings,
-  Task, TaskState,
+  Task,
   Telegram,
   Template,
   TemplateInput,
@@ -176,11 +179,7 @@ export const api = {
     })
   },
 
-  getPluginSchemas(params?: {
-    kind?: Kind
-    limit?: number
-    offset?: number
-  }): Promise<Page<PluginSchema>> {
+  getPluginSchemas(params?: PluginSchemasParams): Promise<Page<PluginSchema>> {
     return apiRequest<Page<PluginSchema>>('/plugins/schemas', {
       query: {
         kind: params?.kind,
@@ -357,28 +356,12 @@ export const api = {
     })
   },
 
-  getHistory(params: {
-    limit?: number
-    offset?: number
-    from?: string
-    to?: string
-    gpu?: Gpu
-    status?: TaskState
-  }): Promise<Page<HistoryItem>> {
-    return apiRequest<Page<HistoryItem>>('/history', { query: params })
+  getHistory(params: HistoryQueryParams): Promise<Page<HistoryItem>> {
+    return apiRequest<Page<HistoryItem>>('/history', { query: { ...params } })
   },
 
-  getAnalytics(params: {
-    group_by: AnalyticsGroupBy
-    from?: string
-    to?: string
-    limit?: number
-    offset?: number
-    metric?: AnalyticsMetric
-    timezone?: string
-    gpu?: Gpu
-  }): Promise<Page<Bucket>> {
-    return apiRequest<Page<Bucket>>('/analytics', { query: params })
+  getAnalytics(params: AnalyticsQueryParams): Promise<Page<Bucket>> {
+    return apiRequest<Page<Bucket>>('/analytics', { query: { ...params } })
   },
 
   getTelegram(): Promise<Telegram> {

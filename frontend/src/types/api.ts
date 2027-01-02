@@ -124,6 +124,34 @@ export type ScheduleRequest = Omit<Schemas['Schedule'], 'policy' | 'template_id'
   template_id?: Schemas['Schedule']['template_id']
 }
 
+// ---- Query Parameter Types ----
+
+export interface PluginSchemasParams {
+  kind?: Kind
+  limit?: number
+  offset?: number
+}
+
+export interface HistoryQueryParams {
+  limit?: number
+  offset?: number
+  from?: string
+  to?: string
+  gpu?: Gpu
+  status?: TaskState
+}
+
+export interface AnalyticsQueryParams {
+  group_by: AnalyticsGroupBy
+  from?: string
+  to?: string
+  limit?: number
+  offset?: number
+  metric?: AnalyticsMetric
+  timezone?: string
+  gpu?: Gpu
+}
+
 // ---- Frontend-only Utility Types ----
 
 export type ConnectionState = 'connected' | 'reconnecting' | 'disconnected' | 'auth_failed'
