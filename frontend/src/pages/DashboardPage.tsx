@@ -10,20 +10,11 @@ import { Link } from 'react-router'
 import { MetricChart } from '@/components/charts/MetricChart'
 import { CurrentGpuStatusPanel } from '@/components/dashboard/CurrentGpuStatusPanel'
 import { DashboardActionStrip } from '@/components/dashboard/DashboardActionStrip'
-import { Badge } from '@/components/ui/Badge'
+import { RecentHistoryContent } from '@/components/dashboard/RecentHistoryContent'
 import { Callout } from '@/components/ui/Callout'
 import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
-import {
-  DataTable,
-  DataTableBody,
-  DataTableCell,
-  DataTableHead,
-  DataTableHeader,
-  DataTableRow,
-} from '@/components/ui/DataTable'
 import { MetricCard } from '@/components/ui/MetricCard'
 import {
-  EmptyState,
   ErrorState,
   InlineErrorBanner,
   PageLoadingSkeleton,
@@ -31,21 +22,15 @@ import {
 } from '@/components/ui/StateViews'
 import { useAnalytics, useDashboard, useHistory, useSessions } from '@/hooks'
 import {
-  getHistoryStatusBadge,
   HEALTH_PROVIDER_BADGE,
   RATE_SOURCE_LABEL,
 } from '@/lib/domainLabels'
 import { getVramUsageGb } from '@/lib/telemetry'
 import {
-  formatCu,
   formatCuRate,
-  formatDateTime,
-  formatDurationSeconds,
   formatNumber,
   getErrorMessage,
 } from '@/lib/utils'
-
-import type { HistoryItem } from '@/types/api'
 
 const DASHBOARD_CHART_MARGIN = { top: 14, right: 12, left: 4, bottom: 0 }
 const DASHBOARD_CHART_Y_AXIS_WIDTH = 'auto' as const
@@ -54,87 +39,6 @@ const DASHBOARD_TOOLTIP_FORMATTER = (value: unknown): [string, string] => [
   value != null ? `${Number(value).toFixed(2)} CU` : '不可用',
   '日消费',
 ]
-
-function RecentHistoryContent({
-  items,
-  isError,
-  error,
-  isFetching,
-  onRetry,
-}: {
-  items: HistoryItem[]
-  isError: boolean
-  error: unknown
-  isFetching: boolean
-  onRetry: () => void
-}) {
-  if (isError) {
-    return (
-      <PanelBody>
-        <InlineErrorBanner
-          title="最近运行记录加载失败"
-          message={getErrorMessage(error)}
-          onRetry={onRetry}
-          isRetrying={isFetching}
-        />
-      </PanelBody>
-    )
-  }
-
-  if (items.length === 0) {
-    return (
-      <PanelBody>
-        <EmptyState
-          title="暂无历史记录"
-          description="完成 GPU 调度或实例运行后，记录会自动汇总在此。"
-        />
-      </PanelBody>
-    )
-  }
-
-  return (
-    <DataTable>
-      <DataTableHeader>
-        <tr>
-          <DataTableHead>任务 / 实例 ID</DataTableHead>
-          <DataTableHead>GPU</DataTableHead>
-          <DataTableHead>状态</DataTableHead>
-          <DataTableHead align="right">等待时长</DataTableHead>
-          <DataTableHead align="right">实测消费</DataTableHead>
-          <DataTableHead align="right">创建时间</DataTableHead>
-        </tr>
-      </DataTableHeader>
-      <DataTableBody>
-        {items.map((item, idx) => {
-          const id = item.session?.id ?? item.task.id ?? `row-${idx}`
-          const gpu = item.session?.gpu ?? item.task.current_gpu ?? '--'
-          const statusBadge = getHistoryStatusBadge(item.task.status)
-          const createdAt = item.task.created_at
-          return (
-            <DataTableRow key={id}>
-              <DataTableCell mono className="font-medium text-text-primary">
-                {id}
-              </DataTableCell>
-              <DataTableCell className="text-text-secondary">{gpu}</DataTableCell>
-              <DataTableCell>
-                <Badge tone={statusBadge.tone}>{statusBadge.label}</Badge>
-              </DataTableCell>
-              <DataTableCell mono align="right" className="text-text-secondary">
-                {formatDurationSeconds(item.wait_seconds)}
-              </DataTableCell>
-              <DataTableCell mono align="right" className="text-text-primary">
-                {item.measured_cu !== null ? formatCu(item.measured_cu) : '不可用'}
-              </DataTableCell>
-              <DataTableCell mono align="right" className="text-text-tertiary">
-                {createdAt ? formatDateTime(createdAt) : '--'}
-              </DataTableCell>
-            </DataTableRow>
-          )
-        })}
-      </DataTableBody>
-    </DataTable>
-  )
-}
 
 export function DashboardPage() {
   const {

@@ -114,7 +114,10 @@ const WeekdayHourHeatmapGrid = React.memo(function WeekdayHourHeatmapGrid({
     <div className="overflow-x-auto pb-2">
       <div className="min-w-[880px]">
         <div className="mb-1.5 grid grid-cols-[44px_repeat(24,minmax(0,1fr))] gap-1 text-center text-micro text-text-tertiary mono-num">
-          <div />
+          <div
+            data-testid="heatmap-weekday-header-spacer"
+            className="sticky left-0 z-10 bg-bg-surface pr-1"
+          />
           {HOURS.map((h) => (
             <div key={h}>{h}</div>
           ))}
@@ -126,7 +129,9 @@ const WeekdayHourHeatmapGrid = React.memo(function WeekdayHourHeatmapGrid({
               key={day.iso}
               className="grid grid-cols-[44px_repeat(24,minmax(0,1fr))] items-center gap-1"
             >
-              <span className="text-caption text-text-secondary">{day.label}</span>
+              <span className="sticky left-0 z-10 flex h-7 items-center bg-bg-surface pr-1 text-caption text-text-secondary">
+                {day.label}
+              </span>
               {HOURS.map((hour) => {
                 const key = `${day.iso}-${hour}`
                 const bucket = cellMap.get(key)

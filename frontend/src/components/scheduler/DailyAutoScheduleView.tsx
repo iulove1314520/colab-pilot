@@ -59,8 +59,8 @@ export function DailyAutoScheduleView({
   }
 
   return (
-    <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-12">
-      <div className="space-y-4 xl:col-span-7">
+    <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-12">
+      <div className="space-y-4 lg:col-span-7">
         <DailyScheduleStatusPanel
           schedule={schedule}
           enabled={form.enabled}
@@ -84,7 +84,7 @@ export function DailyAutoScheduleView({
         />
       </div>
 
-      <div className="xl:col-span-5">
+      <div className="lg:col-span-5">
         <DailySchedulePolicyPanel
           useCustomPolicy={form.useCustomPolicy}
           customPolicy={form.customPolicy}
