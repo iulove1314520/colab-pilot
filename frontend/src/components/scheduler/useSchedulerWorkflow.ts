@@ -162,7 +162,7 @@ export function useSchedulerWorkflow(activeTab: 'immediate' | 'daily' = 'immedia
     [draft.mode, draft.policy, updateDraftStore],
   )
 
-  const { data: accountsPage } = useAccounts()
+  const { data: accountsPage } = useAccounts({ enabled: isImmediateTab })
 
   const accounts = React.useMemo(() => accountsPage?.items ?? [], [accountsPage])
 
@@ -171,9 +171,9 @@ export function useSchedulerWorkflow(activeTab: 'immediate' | 'daily' = 'immedia
       ? draft.accountId
       : (accounts[0]?.id ?? '')
 
-  const { data: gpusPage, isLoading: gpusLoading, isError: gpusError, error: gpusErrorDetail, refetch: refetchGpus } = useGpus(activeAccountId || undefined)
+  const { data: gpusPage, isLoading: gpusLoading, isError: gpusError, error: gpusErrorDetail, refetch: refetchGpus } = useGpus(undefined, { enabled: isImmediateTab })
 
-  const { data: gpuAnalytics } = useAnalytics({ group_by: 'gpu' })
+  const { data: gpuAnalytics } = useAnalytics({ group_by: 'gpu' }, { enabled: isImmediateTab })
 
   const { data: tasksPage } = useTasks(
     { limit: 10, offset: 0 },

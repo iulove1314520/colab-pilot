@@ -1,9 +1,10 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { keepPreviousData, QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from '@/api/endpoints'
+import { gpusQueryOptions } from '@/hooks/useScheduler'
 import {
   formatAdvancedPolicySummary,
   gbToMib,
@@ -13,7 +14,7 @@ import {
 } from '@/components/scheduler/schedulerUnits'
 import { SchedulerPage } from '@/pages/SchedulerPage'
 import { DEFAULT_SCHEDULER_DRAFT, useDraftStore } from '@/stores/draftStore'
-import type { AttemptRecord, Task } from '@/types/api'
+import type { Account, AttemptRecord, Page, Task } from '@/types/api'
 import { installApiFetchMock, type ApiFetchMockHandle } from './fixtures/apiFetchMock'
 
 function makeTask(overrides: Partial<Task> = {}): Task {
@@ -66,7 +67,7 @@ function makeAttempt(index: number): AttemptRecord {
   }
 }
 
-function renderScheduler() {
+function renderScheduler(initialEntries: string[] = ['/scheduler']) {
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: { retry: false },
@@ -74,7 +75,7 @@ function renderScheduler() {
   })
   return render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter initialEntries={['/scheduler']}>
+      <MemoryRouter initialEntries={initialEntries}>
         <SchedulerPage />
       </MemoryRouter>
     </QueryClientProvider>,
@@ -317,5 +318,121 @@ describe('Scheduler finished diagnostics banner, drawer, and advanced policy dis
     expect(maxWaitInput).toHaveValue(90)
     expect(globalVramInput).toHaveValue(16)
     expect(retryInitInput).toHaveValue(45)
+  })
+})
+
+describe('Scheduler cold load GPU fetch stability and Daily tab query gating', () => {
+  let fetchHandle: ApiFetchMockHandle
+
+  beforeEach(() => {
+    fetchHandle = installApiFetchMock()
+    useDraftStore.setState({
+      schedulerDraft: DEFAULT_SCHEDULER_DRAFT,
+      policySource: 'system',
+      lastSubmittedScheduler: null,
+    })
+  })
+
+  afterEach(() => {
+    fetchHandle.restore()
+    vi.restoreAllMocks()
+  })
+
+  it('fetches GET /api/v1/gpus once on cold /scheduler load without a second skeleton flash after accounts resolve', async () => {
+    let resolveAccounts!: (page: Page<Account>) => void
+    const accountsPromise = new Promise<Page<Account>>((resolve) => {
+      resolveAccounts = resolve
+    })
+    vi.spyOn(api, 'getAccounts').mockReturnValueOnce(accountsPromise)
+
+    const { container } = renderScheduler(['/scheduler'])
+
+    // Initial mount shows workspace once /gpus resolves (while /accounts is still pending)
+    await screen.findByTestId('immediate-task-workspace')
+    expect(fetchHandle.requests.filter((r) => r.path === '/gpus')).toHaveLength(1)
+
+    let skeletonReappeared = false
+    const observer = new MutationObserver(() => {
+      if (container.querySelector('[aria-label="正在加载页面内容"]')) {
+        skeletonReappeared = true
+      }
+    })
+    observer.observe(container, { childList: true, subtree: true })
+
+    try {
+      await act(async () => {
+        resolveAccounts({
+          items: [
+            {
+              id: 'acc_primary',
+              email: 'operator@example.com',
+              status: 'connected',
+              balance_cu: 245.5,
+              rate: {
+                source: 'estimated',
+                cu_per_hour: 1.17,
+                observed_at: '2026-01-01T00:00:00Z',
+              },
+              assignment_count: 1,
+              sampled_at: '2026-01-01T00:00:00Z',
+            },
+          ],
+          total: 1,
+        })
+        await Promise.resolve()
+      })
+
+      await waitFor(() => {
+        expect(screen.getByLabelText('使用账号')).toHaveValue('acc_primary')
+      })
+
+      const gpuRequests = fetchHandle.requests.filter((r) => r.path === '/gpus')
+      expect(gpuRequests).toHaveLength(1)
+      expect(gpuRequests[0].searchParams.get('account_id')).toBeNull()
+      expect(skeletonReappeared).toBe(false)
+      expect(screen.getByTestId('immediate-task-workspace')).toBeInTheDocument()
+    } finally {
+      observer.disconnect()
+    }
+  })
+
+  it('skips Immediate-tab queries on cold /scheduler?tab=daily load (4 requests instead of 8)', async () => {
+    renderScheduler(['/scheduler?tab=daily'])
+
+    expect(await screen.findByText('每日定时调度窗口')).toBeInTheDocument()
+
+    const paths = fetchHandle.requests.map((r) => r.path)
+    expect(paths).not.toContain('/accounts')
+    expect(paths).not.toContain('/gpus')
+    expect(paths).not.toContain('/analytics')
+    expect(paths).not.toContain('/scheduler/tasks')
+    expect(fetchHandle.requests).toHaveLength(4)
+  })
+
+  it('fires Immediate-tab queries once when switching from Daily tab to Immediate tab', async () => {
+    const user = userEvent.setup()
+    renderScheduler(['/scheduler?tab=daily'])
+
+    expect(await screen.findByText('每日定时调度窗口')).toBeInTheDocument()
+    expect(fetchHandle.requests.map((r) => r.path)).not.toContain('/gpus')
+
+    await user.click(screen.getByRole('tab', { name: '立即申请任务' }))
+
+    expect(await screen.findByTestId('immediate-task-workspace')).toBeInTheDocument()
+    expect(screen.getByTestId('scheduler-policy-panel')).toBeInTheDocument()
+    await waitFor(() => {
+      expect(screen.getByLabelText('使用账号')).toHaveValue('acc_primary')
+    })
+
+    expect(fetchHandle.requests.filter((r) => r.path === '/accounts')).toHaveLength(1)
+    expect(fetchHandle.requests.filter((r) => r.path === '/gpus')).toHaveLength(1)
+    expect(fetchHandle.requests.filter((r) => r.path === '/analytics')).toHaveLength(1)
+    expect(fetchHandle.requests.filter((r) => r.path === '/scheduler/tasks')).toHaveLength(1)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('configures gpusQueryOptions with keepPreviousData placeholderData', () => {
+    expect(gpusQueryOptions().placeholderData).toBe(keepPreviousData)
+    expect(gpusQueryOptions('acc_primary').placeholderData).toBe(keepPreviousData)
   })
 })
