@@ -6,7 +6,7 @@
     "src/components/deploy/schemaUtils.ts": 19,
     "src/components/layout/TopHeader.tsx": 16,
     "src/components/scheduler/ActiveTaskPanel.tsx": 21,
-    "src/pages/DashboardPage.tsx": 45,
+    "src/pages/DashboardPage.tsx": 44,
     "src/pages/SessionsPage.tsx": 31,
     "src/test/fixtures/apiFetchMock.ts": 89
   },

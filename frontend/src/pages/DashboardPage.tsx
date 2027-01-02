@@ -1,3 +1,4 @@
+import { useCallback, useMemo } from 'react'
 import {
   Activity,
   ArrowRight,
@@ -75,6 +76,20 @@ export function DashboardPage() {
     isFetching: historyFetching,
   } = useHistory({ limit: 6, offset: 0 })
 
+  const dayAnalyticsItems = dayAnalytics?.items
+  const chartData = useMemo(
+    () =>
+      (dayAnalyticsItems ?? []).map((b) => ({
+        label: b.key.slice(5),
+        cu: b.measured_cu ?? b.estimated_cu,
+      })),
+    [dayAnalyticsItems],
+  )
+
+  const handleRetryDayAnalytics = useCallback(() => {
+    void refetchDayAnalytics()
+  }, [refetchDayAnalytics])
+
   if (isLoading) return <PageLoadingSkeleton cards={4} />
   if (isError || !dashboard) {
     return (
@@ -115,11 +130,6 @@ export function DashboardPage() {
       : null
 
   const { vramUsedGb, vramTotalGb } = getVramUsageGb(primarySession?.metrics)
-
-  const chartData = (dayAnalytics?.items ?? []).map((b) => ({
-    label: b.key.slice(5),
-    cu: b.measured_cu ?? b.estimated_cu,
-  }))
 
   return (
     <div className="space-y-4">
@@ -247,7 +257,7 @@ export function DashboardPage() {
               error={dayAnalyticsErr}
               errorTitle="近期算力消费曲线加载失败"
               isFetching={dayAnalyticsFetching}
-              onRetry={() => void refetchDayAnalytics()}
+              onRetry={handleRetryDayAnalytics}
               emptyTitle="暂无算力消费采样"
               emptyDescription="产生运行实例并完成计费采样后，此处将展示消费趋势。"
             />
