@@ -7,7 +7,19 @@ from sqlalchemy import event
 
 from contract import paths
 from main import create_app
-from models import Candidate, Gpu, Metrics, Policy, Rate, Session, Task
+from models import (
+    Candidate,
+    Deployment,
+    DeploymentState,
+    Gpu,
+    Kind,
+    Metrics,
+    Policy,
+    Rate,
+    Session,
+    Task,
+    TemplateInput,
+)
 from storage import Store
 from test_contract import check
 from web_auth import PUBLIC_AUTH_PATHS
@@ -395,4 +407,154 @@ def test_history_and_scheduler_tasks_500_row_bounded_deserialization(
         assert res.status_code == 200
         assert len(queries) == 1
         assert task_deserializations == 0
+        assert res.json() == {"total": 500, "items": []}
+
+
+def test_sessions_and_deployments_500_row_bounded_deserialization(
+    tmp_path, monkeypatch
+):
+    token = "a" * 32
+    app = create_app(token, mode="mock", data_dir=tmp_path / "mock", run_worker=False)
+    base = datetime(2026, 12, 20, 0, 0, 0, tzinfo=UTC)
+
+    with app.state.db.transaction(True) as store:
+        for i in range(500):
+            started = base + timedelta(minutes=i)
+            ended = started + timedelta(minutes=5) if i % 5 != 0 else None
+            store.save(
+                Session(
+                    id=f"s-{i:03d}",
+                    account_id="mock",
+                    task_id=f"t-{i:03d}",
+                    ownership="pilot",
+                    status="released" if ended else "active",
+                    gpu=Gpu.T4,
+                    region="us-central1",
+                    metrics=Metrics(
+                        source="unavailable",
+                        sampled_at=None,
+                        gpu_name=None,
+                        vram_total_mib=None,
+                        vram_used_mib=None,
+                        gpu_percent=None,
+                        cpu_percent=None,
+                        memory_percent=None,
+                        disk_percent=None,
+                    ),
+                    rate=Rate(source="estimated", cu_per_hour=1.5, observed_at=started),
+                    estimated_cu=None,
+                    started_at=started,
+                    uptime_seconds=300 if ended else 0,
+                    claim_by=None,
+                    stop_at=None,
+                    ended_at=ended,
+                    watchdog="unavailable",
+                    access="unavailable",
+                )
+            )
+            dep_status = (
+                DeploymentState.FAILED if i % 10 == 0 else DeploymentState.SUCCEEDED
+            )
+            store.save(
+                Deployment(
+                    id=f"d-{i:03d}",
+                    session_id=f"s-{i % 25:03d}",
+                    template_id="tpl-1",
+                    configuration=TemplateInput(name=f"tpl-{i}", kind=Kind.CLEAN),
+                    status=dep_status,
+                    created_at=started,
+                    finished_at=started + timedelta(seconds=10),
+                    error="timeout" if dep_status == DeploymentState.FAILED else None,
+                )
+            )
+
+    orig_all = Store.all
+
+    def guarded_all(self, model):
+        if model in (Session, Deployment):
+            raise AssertionError(f"store.all({model.__name__}) must not be called")
+        return orig_all(self, model)
+
+    orig_sess_validate = Session.model_validate_json
+    orig_dep_validate = Deployment.model_validate_json
+    sess_deserializations = 0
+    dep_deserializations = 0
+
+    def count_sess(raw, *args, **kwargs):
+        nonlocal sess_deserializations
+        sess_deserializations += 1
+        return orig_sess_validate(raw, *args, **kwargs)
+
+    def count_dep(raw, *args, **kwargs):
+        nonlocal dep_deserializations
+        dep_deserializations += 1
+        return orig_dep_validate(raw, *args, **kwargs)
+
+    monkeypatch.setattr(Store, "all", guarded_all)
+    monkeypatch.setattr(Session, "model_validate_json", count_sess)
+    monkeypatch.setattr(Deployment, "model_validate_json", count_dep)
+
+    with TestClient(app, headers={"Authorization": "Bearer " + token}) as client:
+        sess_deserializations = 0
+        with _capture_non_tx_queries(app.state.db.engine) as queries:
+            res = client.get("/api/v1/sessions?limit=20")
+        assert res.status_code == 200
+        assert len(queries) == 1
+        assert sess_deserializations <= 20
+        body = res.json()
+        assert body["total"] == 500
+        assert [item["id"] for item in body["items"]] == [
+            f"s-{i:03d}" for i in range(499, 479, -1)
+        ]
+
+        sess_deserializations = 0
+        with _capture_non_tx_queries(app.state.db.engine) as queries:
+            res = client.get("/api/v1/sessions?status=active&limit=10&offset=5")
+        assert res.status_code == 200
+        assert len(queries) == 1
+        assert sess_deserializations <= 10
+        active_ids = [f"s-{i:03d}" for i in range(495, -1, -5)]
+        assert res.json()["total"] == 100
+        assert [item["id"] for item in res.json()["items"]] == active_ids[5:15]
+
+        sess_deserializations = 0
+        with _capture_non_tx_queries(app.state.db.engine) as queries:
+            res = client.get("/api/v1/sessions?limit=20&offset=600")
+        assert res.status_code == 200
+        assert len(queries) == 1
+        assert sess_deserializations == 0
+        assert res.json() == {"total": 500, "items": []}
+
+        dep_deserializations = 0
+        with _capture_non_tx_queries(app.state.db.engine) as queries:
+            res = client.get("/api/v1/deployments?limit=20")
+        assert res.status_code == 200
+        assert len(queries) == 1
+        assert dep_deserializations <= 20
+        dep_body = res.json()
+        assert dep_body["total"] == 500
+        assert [item["id"] for item in dep_body["items"]] == [
+            f"d-{i:03d}" for i in range(499, 479, -1)
+        ]
+
+        dep_deserializations = 0
+        with _capture_non_tx_queries(app.state.db.engine) as queries:
+            res = client.get(
+                "/api/v1/deployments?status=failed&session_id=s-000&limit=10&offset=1"
+            )
+        assert res.status_code == 200
+        assert len(queries) == 1
+        assert dep_deserializations <= 10
+        matching = [
+            f"d-{i:03d}" for i in range(499, -1, -1) if i % 10 == 0 and i % 25 == 0
+        ]
+        assert res.json()["total"] == len(matching)
+        assert [item["id"] for item in res.json()["items"]] == matching[1:11]
+
+        dep_deserializations = 0
+        with _capture_non_tx_queries(app.state.db.engine) as queries:
+            res = client.get("/api/v1/deployments?limit=20&offset=600")
+        assert res.status_code == 200
+        assert len(queries) == 1
+        assert dep_deserializations == 0
         assert res.json() == {"total": 500, "items": []}

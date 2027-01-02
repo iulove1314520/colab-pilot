@@ -65,6 +65,36 @@ class Store(StoreQueriesMixin):
         rows = self._conn.execute(stmt, {"kind": model.__name__, "ids": unique_ids})
         return {row_id: model.model_validate_json(raw) for row_id, raw in rows}
 
+    def statuses_by_id(self, model, ids) -> dict[str, str]:
+        unique_ids = list(dict.fromkeys(ids))
+        if not unique_ids:
+            return {}
+        stmt = text(
+            "SELECT id, json_extract(payload,'$.status') FROM records"
+            " WHERE kind=:kind AND id IN :ids"
+        ).bindparams(bindparam("ids", expanding=True))
+        rows = self._conn.execute(stmt, {"kind": model.__name__, "ids": unique_ids})
+        return {row_id: status for row_id, status in rows}
+
+    def _paged_records(self, model, where, params, *, expanding=()):
+        query = (
+            f"WITH matched AS (SELECT rowid, payload FROM records {where}),"
+            " page AS (SELECT rowid, payload FROM matched ORDER BY rowid DESC LIMIT :limit OFFSET :offset)"
+            " SELECT (SELECT count(*) FROM matched) AS total, page.payload"
+            " FROM (SELECT 1) AS _one"
+            " LEFT JOIN page ON 1=1"
+        )
+        stmt = text(query)
+        if expanding:
+            stmt = stmt.bindparams(
+                *(bindparam(name, expanding=True) for name in expanding)
+            )
+        rows = self._conn.execute(stmt, params).fetchall()
+        total = int(rows[0][0]) if rows else 0
+        return total, [
+            model.model_validate_json(raw) for _, raw in rows if raw is not None
+        ]
+
     def delete(self, kind_or_model, id: str) -> None:
         self._sql(
             "DELETE FROM records WHERE kind=:kind AND id=:id",

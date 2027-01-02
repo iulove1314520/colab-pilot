@@ -29,9 +29,9 @@ def router(db):
         with db.transaction() as store:
             return rt.preflight(store, data)
 
-    def list_sessions():
+    def sessions_page(*, limit: int, offset: int, status=None):
         with db.transaction() as store:
-            return store.all(Session)
+            return store.sessions_page(limit=limit, offset=offset, status=status)
 
     def get_session(id: str):
         with db.transaction() as store:
@@ -45,7 +45,7 @@ def router(db):
     )
     mount_session_queries(
         api,
-        list_sessions=list_sessions,
+        sessions_page=sessions_page,
         get_session=get_session,
         project_session=lambda item: rt.snapshot(item, now()),
     )

@@ -1345,3 +1345,204 @@ def test_single_session_lookup_uses_primary_key_without_full_scan(
             assert live_again.json()["ownership"] == "external"
             assert live_again.json()["status"] == "unknown"
             assert c.get(f"/api/v1/sessions/{sid}/metrics").status_code == 200
+
+
+def test_colab_sessions_page_500_row_bounded_deserialization_and_live_uptime(
+    tmp_path, monkeypatch
+):
+    from datetime import UTC, datetime, timedelta
+
+    from models import Gpu, Metrics, Rate
+    from storage import Store
+
+    state = fake_live_google(monkeypatch)
+    original_all = Store.all
+    orig_validate = cr.Session.model_validate_json
+    deserialized = 0
+
+    def forbid_session_scan(self, model):
+        if model is cr.Session:
+            pytest.fail("unexpected store.all(Session) full scan")
+        return original_all(self, model)
+
+    def count_validate(raw, *args, **kwargs):
+        nonlocal deserialized
+        deserialized += 1
+        return orig_validate(raw, *args, **kwargs)
+
+    with live_alloc_client(tmp_path, monkeypatch) as c:
+        account_id = authorize(c)
+        access = c.app.state.bot.access
+        base = datetime.now(UTC) - timedelta(hours=10)
+
+        with access.db.transaction(True) as store:
+            for i in range(500):
+                started = base + timedelta(minutes=i)
+                is_active = i == 499
+                ended = None if is_active else started + timedelta(minutes=2)
+                store.save(
+                    cr.Session(
+                        id=f"s-{i:03d}",
+                        account_id=account_id,
+                        task_id=f"t-{i:03d}",
+                        ownership="pilot",
+                        status="active" if is_active else "released",
+                        gpu=Gpu.T4,
+                        region="us-central1",
+                        metrics=Metrics(
+                            source="unavailable",
+                            sampled_at=None,
+                            gpu_name=None,
+                            vram_total_mib=None,
+                            vram_used_mib=None,
+                            gpu_percent=None,
+                            cpu_percent=None,
+                            memory_percent=None,
+                            disk_percent=None,
+                        ),
+                        rate=Rate(
+                            source="estimated", cu_per_hour=1.5, observed_at=started
+                        ),
+                        estimated_cu=None,
+                        started_at=started,
+                        uptime_seconds=0,
+                        claim_by=None,
+                        stop_at=None,
+                        ended_at=ended,
+                        watchdog="unavailable",
+                        access="unavailable",
+                    )
+                )
+
+        state["assignments"].append(
+            _sample_assignment(endpoint="m-s-ext-500", token="tok-ext-500")
+        )
+        access.invalidate_cache()
+
+        with monkeypatch.context() as patch:
+            patch.setattr(Store, "all", forbid_session_scan)
+            patch.setattr(cr.Session, "model_validate_json", count_validate)
+
+            deserialized = 0
+            res = c.get("/api/v1/sessions?limit=20&offset=0")
+            assert res.status_code == 200
+            assert deserialized <= 20
+            body = res.json()
+            assert body["total"] == 501
+            assert body["items"][0]["id"] == "s-499"
+            assert body["items"][0]["uptime_seconds"] >= 60
+
+            deserialized = 0
+            tail = c.get("/api/v1/sessions?limit=20&offset=495")
+            assert tail.status_code == 200
+            assert deserialized <= 5
+            assert tail.json()["total"] == 501
+            assert len(tail.json()["items"]) == 6
+            assert tail.json()["items"][-1]["ownership"] == "external"
+
+
+def test_colab_merged_sessions_page_equivalence_across_overlap_cases(
+    tmp_path, monkeypatch
+):
+    from datetime import UTC, datetime, timedelta
+
+    from google_refresh import merged_sessions_page
+    from models import Gpu, Metrics, Rate
+    from storage import Store
+
+    def make_sess(sid: str, *, status: str, ownership: str = "pilot", minutes: int = 0):
+        t0 = datetime(2026, 12, 31, 0, 0, 0, tzinfo=UTC) + timedelta(minutes=minutes)
+        return cr.Session(
+            id=sid,
+            account_id="acc-1",
+            task_id=None,
+            ownership=ownership,
+            status=status,
+            gpu=Gpu.T4,
+            region="us-central1",
+            metrics=Metrics(
+                source="unavailable",
+                sampled_at=None,
+                gpu_name=None,
+                vram_total_mib=None,
+                vram_used_mib=None,
+                gpu_percent=None,
+                cpu_percent=None,
+                memory_percent=None,
+                disk_percent=None,
+            ),
+            rate=Rate(source="unavailable", cu_per_hour=None, observed_at=None),
+            estimated_cu=None,
+            started_at=t0 if ownership == "pilot" else None,
+            uptime_seconds=None,
+            claim_by=None,
+            stop_at=None,
+            ended_at=t0 + timedelta(minutes=1) if status == "released" else None,
+            watchdog="unavailable",
+            access="unavailable",
+        )
+
+    def oracle(db, remote, *, limit: int, offset: int, status: str | None):
+        with db.transaction() as store:
+            local = {s.id: s for s in store.all(cr.Session)}
+        by_id = {s.id: s for s in remote}
+        merged = [
+            item if item.status != "released" or sid not in by_id else by_id[sid]
+            for sid, item in local.items()
+        ]
+        merged.extend(item for sid, item in by_id.items() if sid not in local)
+        filtered = [s for s in merged if not status or s.status == status]
+        return len(filtered), filtered[offset : offset + limit]
+
+    with live_alloc_client(tmp_path, monkeypatch) as c:
+        db = c.app.state.db
+        with db.transaction(True) as store:
+            store.save(make_sess("s1", status="released", minutes=1))
+            store.save(make_sess("s2", status="active", minutes=2))
+            store.save(make_sess("s3", status="released", minutes=3))
+            store.save(make_sess("s4", status="unknown", minutes=4))
+            store.save(make_sess("s5", status="released", minutes=5))
+
+        scenarios = [
+            [],
+            [
+                make_sess("s2", status="unknown", ownership="external"),
+                make_sess("s3", status="unknown", ownership="external"),
+                make_sess("r1", status="unknown", ownership="external"),
+                make_sess("r2", status="unknown", ownership="external"),
+                make_sess("r1", status="unknown", ownership="external"),
+                make_sess("r3", status="active", ownership="external"),
+            ],
+        ]
+
+        orig_all = Store.all
+
+        def forbid_session_scan(self, model):
+            if model is cr.Session:
+                pytest.fail("merged_sessions_page must not call store.all(Session)")
+            return orig_all(self, model)
+
+        class _StubAccess:
+            def __init__(self, remote):
+                self.db = db
+                self._remote = remote
+
+            def read_degraded(self):
+                return None, self._remote
+
+        for remote in scenarios:
+            stub = _StubAccess(remote)
+            for status in (None, "active", "released", "unknown"):
+                for offset in range(0, 10):
+                    exp_total, exp_items = oracle(
+                        db, remote, limit=2, offset=offset, status=status
+                    )
+                    with monkeypatch.context() as patch:
+                        patch.setattr(Store, "all", forbid_session_scan)
+                        got_total, got_items = merged_sessions_page(
+                            stub, limit=2, offset=offset, status=status
+                        )
+                    assert got_total == exp_total
+                    assert [(s.id, s.status, s.ownership) for s in got_items] == [
+                        (s.id, s.status, s.ownership) for s in exp_items
+                    ]
