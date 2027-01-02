@@ -13,26 +13,26 @@ import runtime as rt
 from models import Extend, Schedule, Session, Task, Template
 from primitives import CommandContext, Problem
 from runtime_common import adjust_task_wait
-from telegram_daily import format_daily_summary, handle_daily, handle_readonly_daily
-from telegram_views import (
+from telegram_copy import (
     COLAB_LIVE_COMMANDS,
     COLAB_READONLY_COMMANDS,
     COMMANDS,
     QUEUE_STATES,
     SCHEDULE_COMMANDS,
-    buttons,
     configured_timezone,
     deadline_text,
+    wait_hint,
+    zh_error,
+    zh_state,
+)
+from telegram_daily import format_daily_summary, handle_daily, handle_readonly_daily
+from telegram_parser import select_gpu, split_schedule_arg, wait_value
+from telegram_views import (
+    buttons,
     format_live_status_card,
     format_readonly_status,
     format_session_action,
     format_task_submitted,
-    select_gpu,
-    split_schedule_arg,
-    wait_hint,
-    wait_value,
-    zh_error,
-    zh_state,
 )
 
 

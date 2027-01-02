@@ -36,6 +36,7 @@ AFFECTED_MODULES = (
     "colab_hardware.py",
     "colab_auto_schedule.py",
     "telegram_bot.py",
+    "telegram_notifications.py",
     "http_security.py",
     "stream.py",
     "app_routes.py",

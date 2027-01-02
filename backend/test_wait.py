@@ -4,7 +4,9 @@ import pytest
 from aiogram.types import ForceReply
 
 from models import Gpu, Task
-from telegram_bot import BOT_MENU, format_task_progress, wait_value
+from telegram_copy import BOT_MENU
+from telegram_parser import wait_value
+from telegram_views import format_task_progress
 from test_colab_live import fake_live_google, live_alloc_client
 from test_integrations import authorize, message
 from test_runtime import client, send
@@ -47,22 +49,23 @@ def test_rollover(monkeypatch):
 )
 def test_invalid_pilot_timezone_fallback_parity(monkeypatch, bad_tz):
     import runtime_common
-    import telegram_views
+    import telegram_copy
+    import telegram_parser
 
     monkeypatch.setenv("PILOT_TIMEZONE", bad_tz)
     at = datetime(2026, 12, 31, 15, 59, tzinfo=UTC)
     expected = datetime(2027, 1, 1, tzinfo=UTC)
 
     tz_rc = runtime_common.resolve_wait_timezone()
-    tz_tv, label_tv = telegram_views.configured_timezone()
+    tz_tv, label_tv = telegram_copy.configured_timezone()
 
     assert tz_rc.key == runtime_common.DEFAULT_WAIT_TIMEZONE == "Asia/Taipei"
-    assert telegram_views.DEFAULT_TIMEZONE == runtime_common.DEFAULT_WAIT_TIMEZONE
-    assert telegram_views.configured_timezone_name() == tz_rc.key
+    assert telegram_copy.DEFAULT_TIMEZONE == runtime_common.DEFAULT_WAIT_TIMEZONE
+    assert telegram_copy.configured_timezone_name() == tz_rc.key
     assert tz_tv == tz_rc
     assert label_tv == "台北时间"
     assert runtime_common.parse_wait_value("08:00", at) == (None, expected)
-    assert telegram_views.wait_value("08:00", at) == (None, expected)
+    assert telegram_parser.wait_value("08:00", at) == (None, expected)
     assert wait_value("08:00", at) == (None, expected)
 
 
@@ -186,7 +189,7 @@ def test_clear_wait_messages(tmp_path, config, monkeypatch):
     with client(tmp_path) as c:
         service = enable(c)
         service.process(message(1, "/g4"))
-        monkeypatch.setattr("telegram_bot.asyncio.sleep", AsyncMock())
+        monkeypatch.setattr("telegram_notifications.asyncio.sleep", AsyncMock())
         asyncio.run(exercise(service))
 
 

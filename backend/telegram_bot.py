@@ -1,4 +1,4 @@
-"""TelegramService lifecycle, polling, event notification orchestration, and public facade."""
+"""TelegramService lifecycle, configuration, command orchestration, and long polling."""
 
 import asyncio
 import os
@@ -8,69 +8,20 @@ from uuid import uuid4
 
 from aiogram import Bot
 from aiogram.exceptions import TelegramAPIError, TelegramRetryAfter
-from aiogram.types import InlineKeyboardMarkup
 from aiogram.utils.token import validate_token
 from pydantic import BaseModel, Field, ValidationError
 
-import auto_schedule
-from models import Ack, Notification, Session, Task, Telegram, Toggle, notifications
+import telegram_notifications
+from models import Ack, Notification, Telegram, Toggle, notifications
 from primitives import CommandContext, Problem, now
-from stream import batch
 from telegram_commands import (
-    WaitUpdated,
     adjust_wait,
     mock_command,
     process_live_colab,
     process_readonly_colab,
 )
-from telegram_views import (
-    BOT_MENU,
-    EVENT_LABELS,
-    LIVE_KEYBOARD_ROWS,
-    QUICK_KEYBOARD_ACTIONS,
-    READONLY_KEYBOARD_ROWS,
-    SCHEDULE_COMMANDS,
-    WAIT_ACTIONS,
-    buttons,
-    format_task_progress,
-    parse,
-    parse_text_action,
-    quick_keyboard,
-    select_gpu,
-    split_schedule_arg,
-    wait_hint,
-    wait_value,
-    zh_error,
-)
-
-__all__ = [
-    "BOT_MENU",
-    "EVENT_LABELS",
-    "LIVE_KEYBOARD_ROWS",
-    "Pending",
-    "QUICK_KEYBOARD_ACTIONS",
-    "READONLY_KEYBOARD_ROWS",
-    "SCHEDULE_COMMANDS",
-    "State",
-    "Task",
-    "TelegramService",
-    "WAIT_ACTIONS",
-    "WaitUpdated",
-    "adjust_wait",
-    "auto_schedule",
-    "buttons",
-    "format_task_progress",
-    "mock_command",
-    "now",
-    "parse",
-    "quick_keyboard",
-    "select_gpu",
-    "split_schedule_arg",
-    "state",
-    "wait_hint",
-    "wait_value",
-    "zh_error",
-]
+from telegram_copy import BOT_MENU, SCHEDULE_COMMANDS, WAIT_ACTIONS, wait_hint
+from telegram_parser import parse, split_schedule_arg, wait_value
 
 
 class Pending(BaseModel):
@@ -215,159 +166,21 @@ class TelegramService:
             return process_readonly_colab(self.db, self.access, *parsed, at=at)
         return process_live_colab(self.db, self.access, *parsed, at=at)
 
-    def _event_keyboard(self, event):
-        if event.type != "task.succeeded":
-            return None
-        with self.db.transaction() as store:
-            session = store.active(Session)
-            if session and session.task_id == event.resource_id:
-                return buttons(session, allow_deploy=not self.access)
-        return None
-
-    async def _send_event(self, bot, event):
-        keyboard = await asyncio.to_thread(self._event_keyboard, event)
-        await bot.send_message(
-            self.user,
-            EVENT_LABELS.get(event.type, event.type),
-            reply_markup=keyboard,
-            parse_mode="HTML",
-        )
-
-    async def _update_progress_message(self, bot, prefix, progress):
-        prog_tid, prog_mid, prog_text = progress
-        task = await self.db.run_transaction(
-            lambda store: store.get(Task, prog_tid, False)
-        )
-        if not task:
-            return progress
-        text, kb = format_task_progress(task, prefix)
-        if text != prog_text:
-            with suppress(TelegramAPIError):
-                await bot.edit_message_text(
-                    text,
-                    chat_id=self.user,
-                    message_id=prog_mid,
-                    reply_markup=kb,
-                    parse_mode="HTML",
-                )
-                prog_text = text
-        if task.status in ("succeeded", "failed", "timed_out", "cancelled"):
-            return None, None, None
-        return prog_tid, prog_mid, prog_text
-
-    async def _dispatch_notification(self, bot, event, cfg, prefix, progress):
-        if event.type == "task.started" and cfg.events.get("task.started", False):
-            task = await self.db.run_transaction(
-                lambda store: store.get(Task, event.resource_id, False)
-            )
-            if task:
-                text, kb = format_task_progress(task, prefix)
-                sent = await bot.send_message(
-                    self.user, text, reply_markup=kb, parse_mode="HTML"
-                )
-                return task.id, getattr(sent, "message_id", None), text
-            await bot.send_message(
-                self.user, EVENT_LABELS["task.started"], parse_mode="HTML"
-            )
-            return progress
-        if (
-            progress[0]
-            and progress[1]
-            and event.resource_id == progress[0]
-            and event.type
-            in ("task.updated", "task.succeeded", "task.failed", "task.timed_out")
-        ):
-            progress = await self._update_progress_message(bot, prefix, progress)
-            if event.type != "task.updated" and cfg.events.get(event.type, False):
-                await self._send_event(bot, event)
-            return progress
-        if cfg.events.get(event.type, False):
-            await self._send_event(bot, event)
-        return progress
-
-    @staticmethod
-    def _save_notify_cursor(store, expected_cursor, cursor, progress):
-        fresh = state(store)
-        if fresh.enabled and fresh.cursor == expected_cursor:
-            fresh.cursor = cursor
-            fresh.progress_task_id, fresh.progress_msg_id, fresh.progress_text = (
-                progress
-            )
-            store.save(fresh)
-
     async def notify(self, bot):
-        cfg = await asyncio.to_thread(self.current)
-        if not cfg.enabled:
-            return
-        latest, events = await asyncio.to_thread(batch, self.db, cfg.cursor)
-        if events == []:
-            return
-        cursor = latest
-        prefix = "[Colab]" if self.access else "[模拟]"
-        progress = (cfg.progress_task_id, cfg.progress_msg_id, cfg.progress_text)
-        for event in events or []:
-            progress = await self._dispatch_notification(
-                bot, event, cfg, prefix, progress
-            )
-            cursor = event.sequence
-        await self.db.run_transaction(
-            lambda store: self._save_notify_cursor(store, cfg.cursor, cursor, progress),
-            write=True,
+        await telegram_notifications.notify(
+            self.db, self.access, self.user, bot, self.current, state
         )
 
     async def clear_wait(self, bot, ids):
-        await asyncio.sleep(5)
-        with suppress(TelegramAPIError, TimeoutError):
-            await bot.delete_messages(chat_id=self.user, message_ids=ids)
+        await telegram_notifications.clear_wait(bot, self.user, ids)
 
     def reply_keyboard(self):
-        return quick_keyboard(
-            allow_allocate=not self.access or bool(self.access.allow_allocate)
-        )
+        return telegram_notifications.reply_keyboard(self.access)
 
     async def respond(self, bot, update, result, pending):
-        temporary = isinstance(result, WaitUpdated)
-        if update.callback_query:
-            if temporary:
-                await bot.answer_callback_query(
-                    update.callback_query.id, text=result.text
-                )
-                return
-            await bot.answer_callback_query(update.callback_query.id)
-        markup = (
-            result[1] if result[1] is not None or temporary else self.reply_keyboard()
+        await telegram_notifications.respond(
+            bot, self.user, self.access, update, result, pending
         )
-        sent = await bot.send_message(
-            self.user, result[0], reply_markup=markup, parse_mode="HTML"
-        )
-        if (
-            not temporary
-            and not update.callback_query
-            and update.message
-            and isinstance(result[1], InlineKeyboardMarkup)
-        ):
-            parsed_action = parse_text_action(update.message.text or "")
-            if parsed_action and parsed_action[0] in ("start", "help"):
-                await bot.send_message(
-                    self.user,
-                    "⌨️ 底部快捷键盘已就绪",
-                    reply_markup=self.reply_keyboard(),
-                    parse_mode="HTML",
-                )
-        if temporary:
-            msg = update.message
-            ids = [msg.message_id, sent.message_id]
-            parent = msg.reply_to_message
-            if (
-                not msg.text.strip().startswith("/")
-                and parent
-                and parent.from_user
-                and parent.from_user.id == bot.id
-            ):
-                ids.append(parent.message_id)
-            job = asyncio.create_task(self.clear_wait(bot, ids))
-            pending.add(job)
-            job.add_done_callback(pending.discard)
 
     async def run(self):
         if not self.configured:
