@@ -357,9 +357,9 @@ def mark_busy_if_pending(store, at: datetime) -> bool:
     record_outcome(
         store,
         current,
-        "skipped_busy",
+        AutoScheduleOutcome.SKIPPED_BUSY,
         at=at,
-        error="conflict",
+        error=ErrorCode.CONFLICT,
         consume_window=True,
     )
     return True

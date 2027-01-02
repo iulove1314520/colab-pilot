@@ -40,7 +40,7 @@ def retry_delay(
     policy: Policy, index: int, server_delay: int | None, draw: float
 ) -> float:
     retry = policy.retry
-    base = min(retry.initial_seconds, retry.cap_seconds)
+    base: float = min(retry.initial_seconds, retry.cap_seconds)
     if retry.multiplier > 1:
         threshold = log(retry.cap_seconds / base) / log(retry.multiplier)
         base = (

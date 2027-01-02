@@ -34,6 +34,12 @@ class CommandContext:
 
 
 class Problem(Exception):
-    def __init__(self, code: str = "conflict", status: int = 409):
+    def __init__(
+        self,
+        code: str = "conflict",
+        status: int = 409,
+        retry_after: str | None = None,
+    ):
         self.code = code
         self.status = status
+        self.retry_after = retry_after

@@ -52,6 +52,8 @@ def resolve_timezone(zone: str):
 
 def _bucket_key(at: datetime, gpu: str | None, group: str, tz) -> str:
     if group == "gpu":
+        if gpu is None:
+            raise ValueError("gpu is required when grouping by gpu")
         return gpu
     local = at.astimezone(tz)
     if group == "weekday_hour":

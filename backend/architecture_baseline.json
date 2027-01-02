@@ -5,11 +5,11 @@
     "colab_hardware.py": 387,
     "contract.py": 485,
     "google_access.py": 384,
-    "models.py": 411,
+    "models.py": 399,
     "runtime.py": 366,
     "telegram_bot.py": 404,
     "telegram_views.py": 451,
-    "web_auth.py": 357
+    "web_auth.py": 356
   },
   "default_max_function_lines": 80,
   "max_function_lines": {}

@@ -1,0 +1,20 @@
+[tool.mypy]
+python_version = "3.12"
+mypy_path = ["backend", "deploy"]
+explicit_package_bases = true
+plugins = ["pydantic.mypy"]
+disallow_untyped_defs = false
+exclude = ["(^|/)test_[^/]*\\.py$"]
+
+[[tool.mypy.overrides]]
+module = [
+    "colab_cli",
+    "colab_cli.*",
+    "google.colab",
+    "google.colab.*",
+    "google_auth_oauthlib",
+    "google_auth_oauthlib.*",
+    "oauthlib",
+    "oauthlib.*",
+]
+ignore_missing_imports = true

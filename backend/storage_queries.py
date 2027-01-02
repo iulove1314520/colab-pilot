@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from typing import TYPE_CHECKING, Any
 
 from models import AttemptRecord, Log, Task
 
@@ -34,6 +35,10 @@ class AnalyticsSession:
 
 class StoreQueriesMixin:
     """Domain query helpers mixed into ``storage.Store``."""
+
+    if TYPE_CHECKING:
+
+        def _sql(self, query: str, **kwargs: Any) -> Any: ...
 
     def attempts_for_task(
         self, task_id: str, *, limit: int, offset: int

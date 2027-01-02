@@ -89,6 +89,9 @@ jobs:
       - name: Lint Python (backend and deploy)
         run: ruff check backend deploy
 
+      - name: Typecheck Python (backend and deploy)
+        run: mypy backend deploy
+
       - name: Run backend tests and contract validation
         working-directory: backend
         run: pytest -n auto -q
