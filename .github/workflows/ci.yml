@@ -42,14 +42,19 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.10"
+
       - name: Verify backend lockfile parity
         run: |
           set -euo pipefail
-          python -m pip install --upgrade pip uv
-          tmp_lock="$(mktemp)"
-          trap 'rm -f "${tmp_lock}"' EXIT
-          uv pip compile --generate-hashes --universal --python-version 3.12 backend/requirements.txt > "${tmp_lock}"
-          if ! diff -u <(grep -v '^#    uv pip compile' backend/requirements.lock) <(grep -v '^#    uv pip compile' "${tmp_lock}"); then
+          TMP_LOCK="$(mktemp)"
+          trap 'rm -f "$TMP_LOCK"' EXIT
+          cp backend/requirements.lock "$TMP_LOCK"
+          uv pip compile --quiet --generate-hashes --universal --python-version 3.12 --no-upgrade --output-file "$TMP_LOCK" backend/requirements.txt
+          if ! diff -u <(grep -v '^#    uv pip compile' backend/requirements.lock) <(grep -v '^#    uv pip compile' "$TMP_LOCK"); then
             echo "backend/requirements.lock is out of sync with backend/requirements.txt." >&2
             echo "Regenerate with: uv pip compile --generate-hashes --universal --python-version 3.12 --output-file backend/requirements.lock backend/requirements.txt" >&2
             exit 1

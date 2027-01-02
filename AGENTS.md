@@ -9,8 +9,15 @@ Ruff configuration lives at the repository root in `ruff.toml` and covers both `
 From the repository root:
 
 ```bash
-# 1. Verify backend lockfile parity against backend/requirements.txt
-diff -u <(grep -v '^#    uv pip compile' backend/requirements.lock) <(uv pip compile --generate-hashes --universal --python-version 3.12 backend/requirements.txt | grep -v '^#    uv pip compile')
+# 1. Verify backend lockfile parity against backend/requirements.txt (CI uses pinned uv 0.13.10)
+(
+  set -euo pipefail
+  TMP_LOCK="$(mktemp)"
+  trap 'rm -f "$TMP_LOCK"' EXIT
+  cp backend/requirements.lock "$TMP_LOCK"
+  uv pip compile --quiet --generate-hashes --universal --python-version 3.12 --no-upgrade --output-file "$TMP_LOCK" backend/requirements.txt
+  diff -u <(grep -v '^#    uv pip compile' backend/requirements.lock) <(grep -v '^#    uv pip compile' "$TMP_LOCK")
+)
 
 # 2. Check Python formatting (strict, no modifications)
 ruff format --check backend deploy
