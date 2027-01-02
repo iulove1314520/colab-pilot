@@ -58,7 +58,7 @@ class Database:
             conn.exec_driver_sql("BEGIN IMMEDIATE" if write else "BEGIN")
             store = Store(conn, request_id)
             yield store
-            emitted = store._emitted
+            emitted = store.emitted
         if emitted:
             self._events.notify()
 
@@ -77,9 +77,7 @@ class Database:
         key = ctx.idempotency_key
         digest = _idempotency_digest(ctx, data)
         with self.transaction() as store:
-            row = store._sql(
-                "SELECT digest,response,expires FROM receipts WHERE key=:key", key=key
-            ).first()
+            row = store.get_receipt(key)
             if not row or row.expires <= int(time.time()):
                 return None
             if row.digest != digest or row.response == "null":
@@ -91,10 +89,8 @@ class Database:
         digest = _idempotency_digest(ctx, data)
         with self.transaction(True, ctx.request_id) as store:
             timestamp = int(time.time())
-            store._sql("DELETE FROM receipts WHERE expires<=:t", t=timestamp)
-            row = store._sql(
-                "SELECT digest,response FROM receipts WHERE key=:key", key=key
-            ).first()
+            store.purge_expired_receipts(timestamp)
+            row = store.get_receipt(key)
             if row:
                 if row.digest != digest:
                     raise Problem("idempotency_conflict")
@@ -102,15 +98,14 @@ class Database:
                     return json.loads(row.response)
                 if not finalize:
                     raise Problem("idempotency_conflict")
-                store._sql("DELETE FROM receipts WHERE key=:key", key=key)
+                store.delete_receipt(key)
             elif finalize:
                 raise Problem("idempotency_conflict")
             response = operation(store) if operation else None
-            store._sql(
-                "INSERT INTO receipts VALUES(:key,:digest,:expires,:response)",
-                key=key,
-                digest=digest,
-                expires=timestamp + 86400,
-                response=response.model_dump_json() if response else "null",
+            store.save_receipt(
+                key,
+                digest,
+                timestamp + 86400,
+                response.model_dump_json() if response else "null",
             )
             return response

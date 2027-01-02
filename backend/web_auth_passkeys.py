@@ -112,7 +112,7 @@ def register_options(auth) -> dict[str, Any]:
             user_verification=UserVerificationRequirement.REQUIRED,
         ),
     )
-    auth._remember(auth._reg_challenge, opts.challenge)
+    auth.remember_registration_challenge(opts.challenge)
     return json.loads(options_to_json(opts))
 
 
@@ -123,7 +123,7 @@ def register_verify(
     verify_fn: Callable[..., Any] = verify_registration_response,
 ) -> PasskeySummary:
     rp_id, origin = require_rp(auth.db, auth.rp_id, auth.origin)
-    pending = auth._consume(auth._reg_challenge, data.credential)
+    pending = auth.consume_registration_challenge(data.credential)
     if not pending:
         raise Problem("invalid_request", 400)
     try:
@@ -163,7 +163,7 @@ def login_options(auth, client_key: str = "default") -> dict[str, Any]:
         allow_credentials=allow,
         user_verification=UserVerificationRequirement.REQUIRED,
     )
-    auth._remember(auth._auth_challenge, opts.challenge, client_key=client_key)
+    auth.remember_auth_challenge(opts.challenge, client_key=client_key)
     return json.loads(options_to_json(opts))
 
 
@@ -174,7 +174,7 @@ def login_verify(
     verify_fn: Callable[..., Any] = verify_authentication_response,
 ) -> tuple[AuthSessionStatus, Any]:
     rp_id, origin = require_rp(auth.db, auth.rp_id, auth.origin)
-    pending = auth._consume(auth._auth_challenge, data.credential)
+    pending = auth.consume_auth_challenge(data.credential)
     if not pending:
         raise Problem("unauthorized", 401)
     cred_id = data.credential.get("id") or data.credential.get("rawId")

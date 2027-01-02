@@ -132,6 +132,20 @@ class WebAuth:
     def _consume(self, cache, credential):
         return web_auth_passkeys.consume_challenge(self._lock, cache, credential)
 
+    def remember_registration_challenge(self, challenge: bytes) -> None:
+        self._remember(self._reg_challenge, challenge)
+
+    def consume_registration_challenge(self, credential) -> bytes | None:
+        return self._consume(self._reg_challenge, credential)
+
+    def remember_auth_challenge(
+        self, challenge: bytes, client_key: str = "default"
+    ) -> None:
+        self._remember(self._auth_challenge, challenge, client_key=client_key)
+
+    def consume_auth_challenge(self, credential) -> bytes | None:
+        return self._consume(self._auth_challenge, credential)
+
     def _sign(self, sid: str, exp: int) -> str:
         payload = f"{sid}.{exp}".encode("ascii")
         sig = hmac.new(self.secret.encode("ascii"), payload, hashlib.sha256).digest()

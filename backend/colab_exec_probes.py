@@ -15,7 +15,7 @@ PROBE_SRC = (Path(__file__).resolve().parent / "runtime_probe.py").read_text(
 )
 
 
-def _hardware_code() -> str:
+def hardware_code() -> str:
     return """
 import subprocess
 out = subprocess.check_output(
@@ -28,7 +28,7 @@ print(out)
 
 
 def probe_vram(executor: RuntimeExecutor, gpu: str) -> int | None:
-    ok, output = executor.run_python(_hardware_code(), timeout=20.0)
+    ok, output = executor.run_python(hardware_code(), timeout=20.0)
     if not ok:
         return None
     match = re.fullmatch(r"([^,\n]+),\s*(\d+)\s*MiB", output.strip())

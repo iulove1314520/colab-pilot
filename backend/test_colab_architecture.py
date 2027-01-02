@@ -4,9 +4,7 @@ import ast
 import re
 from pathlib import Path
 
-BACKEND_DIR = Path(__file__).resolve().parent
-
-MAX_COLAB_MODULE_LINES = 300
+from test_arch_helpers import BACKEND_DIR, _imported_top_level_modules
 
 COLAB_MODULE_TIERS: dict[str, str] = {
     # Primitive tier: low-level errors, attempt protocol, proxy execution, transport.
@@ -50,22 +48,6 @@ ALLOWED_DOMAIN_IMPORTS: dict[str, set[str]] = {
 
 def _colab_module_paths() -> list[Path]:
     return sorted(BACKEND_DIR.glob("colab_*.py"))
-
-
-def _imported_top_level_modules(path: Path) -> set[str]:
-    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-    imported: set[str] = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            for alias in node.names:
-                imported.add(alias.name.split(".")[0])
-        elif isinstance(node, ast.ImportFrom):
-            if node.module:
-                imported.add(node.module.split(".")[0])
-            elif node.level > 0:
-                for alias in node.names:
-                    imported.add(alias.name.split(".")[0])
-    return imported
 
 
 def _find_colab_boundary_violations(
@@ -142,16 +124,6 @@ def test_colab_boundary_guardrail_catches_missing_stale_and_tier_violations():
     assert len(violations) == 2
     assert any("colab_exec.py (primitive)" in msg for msg in violations)
     assert any("colab_lease.py (domain)" in msg for msg in violations)
-
-
-def test_colab_runtime_module_line_count_ceiling():
-    paths = _colab_module_paths()
-    assert paths, "Expected at least one backend/colab_*.py module"
-    for path in paths:
-        line_count = len(path.read_text(encoding="utf-8").splitlines())
-        assert line_count < MAX_COLAB_MODULE_LINES, (
-            f"{path.name} has {line_count} lines; ceiling is < {MAX_COLAB_MODULE_LINES}"
-        )
 
 
 def test_colab_runtime_has_no_lambdas_or_aliased_private_locks():

@@ -7,5 +7,13 @@
   "default_max_function_lines": 80,
   "max_function_lines": {
     "deploy/check_proxy.py:smoke": 91
+  },
+  "default_max_function_complexity": 15,
+  "max_function_complexity": {
+    "colab_lease_accounting.py:compute_poll_actions": 16,
+    "colab_lease_accounting.py:remaining_seconds": 19,
+    "colab_reconcile.py:_reconcile_unmatched": 16,
+    "deploy/bootstrap.py:_validate_bootstrap_args": 18,
+    "deploy/preflight.py:_check_mounts_and_secrets": 32
   }
 }
