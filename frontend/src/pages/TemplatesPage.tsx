@@ -1,22 +1,17 @@
 import * as React from 'react'
-import { Copy, Download, PenLine, Plus, Rocket, Star, Trash, Upload } from 'lucide-react'
+import { Plus, Search, Upload, X } from 'lucide-react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
+import { getSchemaDefaults } from '@/components/deploy/schemaUtils'
 import { PageHeader } from '@/components/layout/PageHeader'
-import { SchemaForm } from '@/components/deploy/SchemaForm'
+import { TemplateCard } from '@/components/templates/TemplateCard'
 import {
-  getSchemaDefaults,
-  pickAllowedSchemaParams,
-  validateSchemaParams,
-} from '@/components/deploy/schemaUtils'
-import { Badge } from '@/components/ui/Badge'
+  TemplateEditorDialog,
+  type TemplateEditorState,
+} from '@/components/templates/TemplateEditorDialog'
 import { Button } from '@/components/ui/Button'
-import { Callout } from '@/components/ui/Callout'
-import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
-import { Dialog, DialogContent } from '@/components/ui/Dialog'
-import { FileInput, Input, Label, SelectField, Textarea } from '@/components/ui/Input'
-import { Tooltip } from '@/components/ui/Tooltip'
+import { FileInput, Input } from '@/components/ui/Input'
 import { EmptyState, ErrorState, PageLoadingSkeleton } from '@/components/ui/StateViews'
 import {
   useCopyTemplate,
@@ -29,31 +24,45 @@ import {
   useTemplates,
 } from '@/hooks'
 import { KIND_LABELS } from '@/lib/domainLabels'
-import { downloadFile, formatDateTime } from '@/lib/utils'
+import { cn, downloadFile } from '@/lib/utils'
 import { sanitizeNonSensitiveParams, useDraftStore } from '@/stores/draftStore'
 import type {
   Kind,
-  PluginSpec,
+  PluginSchema,
   ScalarParamValue,
   Template,
   TemplateInput,
 } from '@/types/api'
 
-interface EditorState {
-  id?: string
-  name: string
-  kind: Kind
-  params: Record<string, ScalarParamValue>
-  rawJson: string
-  plugin: PluginSpec | null
-}
+type KindFilter = 'all' | Kind
 
-const EMPTY_EDITOR: EditorState = {
+const ALL_KINDS = Object.keys(KIND_LABELS) as Kind[]
+
+const EMPTY_TEMPLATE_EDITOR: TemplateEditorState = {
   name: '',
   kind: 'clean',
   params: {},
   rawJson: '{}',
   plugin: null,
+}
+
+function matchesTemplateSearch(
+  tpl: Template,
+  query: string,
+  schema: PluginSchema | undefined,
+): boolean {
+  if (!query) return true
+  if (tpl.name.toLowerCase().includes(query)) return true
+  if (KIND_LABELS[tpl.kind].toLowerCase().includes(query)) return true
+  const props = schema?.parameters_schema.properties
+  return Object.entries(tpl.parameters).some(([key, value]) => {
+    const title = props?.[key]?.title ?? ''
+    return (
+      key.toLowerCase().includes(query) ||
+      title.toLowerCase().includes(query) ||
+      String(value).toLowerCase().includes(query)
+    )
+  })
 }
 
 export function TemplatesPage() {
@@ -63,14 +72,15 @@ export function TemplatesPage() {
   const clearDeletedTemplate = useDraftStore((s) => s.clearDeletedTemplate)
 
   const [editorOpen, setEditorOpen] = React.useState(false)
-  const [editor, setEditor] = React.useState<EditorState>(EMPTY_EDITOR)
+  const [editor, setEditor] = React.useState<TemplateEditorState>(EMPTY_TEMPLATE_EDITOR)
   const [formErrors, setFormErrors] = React.useState<Record<string, string>>({})
   const [deleteTarget, setDeleteTarget] = React.useState<Template | null>(null)
   const [exportingId, setExportingId] = React.useState<string | null>(null)
+  const [searchQuery, setSearchQuery] = React.useState('')
+  const [kindFilter, setKindFilter] = React.useState<KindFilter>('all')
   const fileInputRef = React.useRef<HTMLInputElement>(null)
 
   const { data: page, isLoading, isError, refetch } = useTemplates()
-
   const { data: schemasPage } = usePluginSchemas()
 
   const schemaByKind = React.useMemo(
@@ -111,6 +121,26 @@ export function TemplatesPage() {
 
   const exportMutation = useExportTemplate()
   const importMutation = useImportTemplate()
+
+  const handleOpenCreate = () => {
+    setEditor(EMPTY_TEMPLATE_EDITOR)
+    setFormErrors({})
+    setEditorOpen(true)
+  }
+
+  const handleOpenEdit = (tpl: Template) => {
+    const s = schemaByKind.get(tpl.kind)
+    setEditor({
+      id: tpl.id,
+      name: tpl.name,
+      kind: tpl.kind,
+      params: s ? getSchemaDefaults(s.parameters_schema, tpl.parameters) : tpl.parameters,
+      rawJson: JSON.stringify(tpl.parameters, null, 2),
+      plugin: tpl.plugin ?? null,
+    })
+    setFormErrors({})
+    setEditorOpen(true)
+  }
 
   const handleExportSingle = async (tpl: Template) => {
     setExportingId(tpl.id)
@@ -174,7 +204,12 @@ export function TemplatesPage() {
   if (isError || !page) return <ErrorState onRetry={() => void refetch()} />
 
   const templates = page.items
-  const activeEditorSchema = schemaByKind.get(editor.kind)
+  const normalizedQuery = searchQuery.trim().toLowerCase()
+  const filteredTemplates = templates.filter((tpl) => {
+    if (kindFilter !== 'all' && tpl.kind !== kindFilter) return false
+    return matchesTemplateSearch(tpl, normalizedQuery, schemaByKind.get(tpl.kind))
+  })
+  const hasActiveFilters = normalizedQuery.length > 0 || kindFilter !== 'all'
 
   return (
     <div className="space-y-4">
@@ -199,15 +234,7 @@ export function TemplatesPage() {
               <Upload className="h-3.5 w-3.5" />
               导入 JSON
             </Button>
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={() => {
-                setEditor(EMPTY_EDITOR)
-                setFormErrors({})
-                setEditorOpen(true)
-              }}
-            >
+            <Button variant="primary" size="sm" onClick={handleOpenCreate}>
               <Plus className="h-3.5 w-3.5" />
               新建模板
             </Button>
@@ -215,262 +242,129 @@ export function TemplatesPage() {
         }
       />
 
+      {templates.length > 0 ? (
+        <div className="space-y-3 rounded-lg border border-border-subtle bg-bg-surface p-3.5">
+          <div className="relative">
+            <Search
+              className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-text-tertiary"
+              aria-hidden="true"
+            />
+            <Input
+              aria-label="搜索模板"
+              placeholder="搜索模板名称或参数值..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="pl-8 pr-8"
+            />
+            {searchQuery ? (
+              <button
+                type="button"
+                aria-label="清空搜索"
+                onClick={() => setSearchQuery('')}
+                className="absolute right-2 top-1/2 -translate-y-1/2 rounded-xs p-0.5 text-text-tertiary hover:text-text-primary cursor-pointer"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            ) : null}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="按应用类型筛选">
+            <button
+              type="button"
+              aria-pressed={kindFilter === 'all'}
+              onClick={() => setKindFilter('all')}
+              className={cn(
+                'rounded-md border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer',
+                kindFilter === 'all'
+                  ? 'border-accent bg-accent-muted/35 text-accent-text'
+                  : 'border-border-subtle bg-bg-subtle/40 text-text-secondary hover:border-border-default hover:text-text-primary',
+              )}
+            >
+              全部
+            </button>
+            {ALL_KINDS.map((kind) => (
+              <button
+                key={kind}
+                type="button"
+                aria-pressed={kindFilter === kind}
+                onClick={() => setKindFilter(kind)}
+                className={cn(
+                  'rounded-md border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer',
+                  kindFilter === kind
+                    ? 'border-accent bg-accent-muted/35 text-accent-text'
+                    : 'border-border-subtle bg-bg-subtle/40 text-text-secondary hover:border-border-default hover:text-text-primary',
+                )}
+              >
+                {KIND_LABELS[kind]}
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
+
       {templates.length === 0 ? (
         <EmptyState
           title="尚未创建部署模板"
           description="创建模板以复用非敏感标量参数，并支持在 GPU 调度成功后自动部署。"
           action={
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={() => {
-                setEditor(EMPTY_EDITOR)
-                setFormErrors({})
-                setEditorOpen(true)
-              }}
-            >
+            <Button variant="primary" size="sm" onClick={handleOpenCreate}>
               新建模板
             </Button>
           }
         />
+      ) : filteredTemplates.length === 0 ? (
+        <EmptyState
+          title="没有匹配的部署模板"
+          description="尝试调整搜索关键词或切换应用类型筛选条件。"
+          action={
+            hasActiveFilters ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  setSearchQuery('')
+                  setKindFilter('all')
+                }}
+              >
+                重置筛选条件
+              </Button>
+            ) : undefined
+          }
+        />
       ) : (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          {templates.map((tpl) => {
-            const schema = schemaByKind.get(tpl.kind)
-            const isDraftTemplate = Boolean(schema && !schema.deployable)
-            return (
-              <Panel
-                key={tpl.id}
-                className={tpl.is_default ? 'border-accent-border' : undefined}
-              >
-                <PanelHeader
-                  title={
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span>{tpl.name}</span>
-                      {tpl.is_default ? <Badge tone="active">默认模板</Badge> : null}
-                      {isDraftTemplate ? <Badge tone="warn">草稿</Badge> : null}
-                    </div>
-                  }
-                  description={`类型：${KIND_LABELS[tpl.kind]} · 更新于 ${formatDateTime(tpl.updated_at)}`}
-                  action={
-                    <Tooltip content={isDraftTemplate ? '草稿模板暂不支持直接部署，您仍可编辑、复制、导出或删除' : undefined}>
-                      <span className="inline-flex">
-                        <Button variant="primary" size="sm" disabled={isDraftTemplate} onClick={() => handleUseTemplate(tpl)}>
-                          <Rocket className="h-3.5 w-3.5" />
-                          去部署
-                        </Button>
-                      </span>
-                    </Tooltip>
-                  }
-                />
-                <PanelBody className="space-y-3">
-                  {isDraftTemplate ? (
-                    <Callout tone="warn" size="sm">
-                      草稿模板暂不支持直接部署，您仍可编辑、复制、导出或删除此模板。
-                    </Callout>
-                  ) : null}
-                  <div className="rounded-md border border-border-subtle bg-bg-inset px-3 py-2 font-mono text-caption text-text-secondary overflow-x-auto">
-                    {Object.keys(tpl.parameters).length === 0
-                      ? '{}'
-                      : JSON.stringify(tpl.parameters)}
-                  </div>
-                  <div className="flex flex-wrap items-center justify-end gap-1 border-t border-border-subtle pt-2.5">
-                    {!tpl.is_default ? (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        loading={defaultMutation.isPending && defaultMutation.variables === tpl.id}
-                        onClick={() => defaultMutation.mutate(tpl.id)}
-                      >
-                        <Star className="h-3.5 w-3.5" />
-                        设为默认
-                      </Button>
-                    ) : null}
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => {
-                        const s = schemaByKind.get(tpl.kind)
-                        setEditor({
-                          id: tpl.id,
-                          name: tpl.name,
-                          kind: tpl.kind,
-                          params: s
-                            ? getSchemaDefaults(s.parameters_schema, tpl.parameters)
-                            : tpl.parameters,
-                          rawJson: JSON.stringify(tpl.parameters, null, 2),
-                          plugin: tpl.plugin ?? null,
-                        })
-                        setFormErrors({})
-                        setEditorOpen(true)
-                      }}
-                    >
-                      <PenLine className="h-3.5 w-3.5" />
-                      编辑
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      loading={copyMutation.isPending && copyMutation.variables === tpl.id}
-                      onClick={() => copyMutation.mutate(tpl.id)}
-                    >
-                      <Copy className="h-3.5 w-3.5" />
-                      复制
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      loading={exportingId === tpl.id}
-                      onClick={() => void handleExportSingle(tpl)}
-                    >
-                      <Download className="h-3.5 w-3.5" />
-                      导出
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="text-status-danger hover:text-status-danger"
-                      onClick={() => setDeleteTarget(tpl)}
-                    >
-                      <Trash className="h-3.5 w-3.5" />
-                      删除
-                    </Button>
-                  </div>
-                </PanelBody>
-              </Panel>
-            )
-          })}
+          {filteredTemplates.map((tpl) => (
+            <TemplateCard
+              key={tpl.id}
+              template={tpl}
+              schema={schemaByKind.get(tpl.kind)}
+              isSettingDefault={
+                defaultMutation.isPending && defaultMutation.variables === tpl.id
+              }
+              isCopying={copyMutation.isPending && copyMutation.variables === tpl.id}
+              isExporting={exportingId === tpl.id}
+              onUse={handleUseTemplate}
+              onEdit={handleOpenEdit}
+              onSetDefault={(target) => defaultMutation.mutate(target.id)}
+              onCopy={(target) => copyMutation.mutate(target.id)}
+              onExport={(target) => void handleExportSingle(target)}
+              onDelete={setDeleteTarget}
+            />
+          ))}
         </div>
       )}
 
-      {/* Schema-Driven Template Editor Dialog */}
-      <Dialog open={editorOpen} onOpenChange={setEditorOpen}>
-        <DialogContent
-          title={editor.id ? '编辑部署模板' : '新建部署模板'}
-          description="内置应用按后端参数规范校验并渲染；仅提交非敏感标量参数"
-        >
-          <form
-            className="space-y-3.5"
-            onSubmit={(e) => {
-              e.preventDefault()
-              if (!editor.name.trim()) {
-                toast.warning('请输入模板名称')
-                return
-              }
-              if (activeEditorSchema) {
-                const errs = validateSchemaParams(
-                  activeEditorSchema.parameters_schema,
-                  editor.params,
-                )
-                if (Object.keys(errs).length > 0) {
-                  setFormErrors(errs)
-                  return
-                }
-                const cleanParams = pickAllowedSchemaParams(
-                  activeEditorSchema.parameters_schema,
-                  editor.params,
-                )
-                saveMutation.mutate({
-                  id: editor.id,
-                  input: {
-                    name: editor.name.trim(),
-                    kind: editor.kind,
-                    parameters: cleanParams,
-                    plugin: editor.plugin,
-                  },
-                })
-                return
-              }
-              try {
-                const parsed = JSON.parse(editor.rawJson || '{}') as Record<
-                  string,
-                  ScalarParamValue
-                >
-                saveMutation.mutate({
-                  id: editor.id,
-                  input: {
-                    name: editor.name.trim(),
-                    kind: editor.kind,
-                    parameters: sanitizeNonSensitiveParams(parsed),
-                    plugin: editor.plugin,
-                  },
-                })
-              } catch {
-                toast.error('参数 JSON 格式无效')
-              }
-            }}
-          >
-            <div>
-              <Label htmlFor="tpl-name">模板名称</Label>
-              <Input
-                id="tpl-name"
-                required
-                value={editor.name}
-                onChange={(e) => setEditor({ ...editor, name: e.target.value })}
-              />
-            </div>
-            <div>
-              <Label htmlFor="tpl-kind">应用类型</Label>
-              <SelectField
-                id="tpl-kind"
-                value={editor.kind}
-                onChange={(e) => {
-                  const nextKind = e.target.value as Kind
-                  const s = schemaByKind.get(nextKind)
-                  setEditor({
-                    ...editor,
-                    kind: nextKind,
-                    params: s ? getSchemaDefaults(s.parameters_schema) : {},
-                  })
-                  setFormErrors({})
-                }}
-              >
-                {(Object.keys(KIND_LABELS) as Kind[]).map((k) => (
-                  <option key={k} value={k}>
-                    {KIND_LABELS[k]}
-                  </option>
-                ))}
-              </SelectField>
-            </div>
-
-            {activeEditorSchema ? (
-              <SchemaForm
-                schema={activeEditorSchema.parameters_schema}
-                values={editor.params}
-                errors={formErrors}
-                idPrefix="tpl-editor"
-                onChange={(next) => {
-                  setEditor({ ...editor, params: next })
-                  setFormErrors({})
-                }}
-              />
-            ) : (
-              <div>
-                <Label htmlFor="tpl-params">非敏感参数 JSON</Label>
-                <Textarea
-                  id="tpl-params"
-                  className="font-mono text-xs min-h-[110px]"
-                  value={editor.rawJson}
-                  onChange={(e) => setEditor({ ...editor, rawJson: e.target.value })}
-                />
-              </div>
-            )}
-
-            <div className="flex justify-end gap-2 pt-2">
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={() => setEditorOpen(false)}
-              >
-                取消
-              </Button>
-              <Button type="submit" variant="primary" loading={saveMutation.isPending}>
-                保存
-              </Button>
-            </div>
-          </form>
-        </DialogContent>
-      </Dialog>
+      <TemplateEditorDialog
+        open={editorOpen}
+        editor={editor}
+        formErrors={formErrors}
+        schemaByKind={schemaByKind}
+        isSaving={saveMutation.isPending}
+        onOpenChange={setEditorOpen}
+        onEditorChange={setEditor}
+        onFormErrorsChange={setFormErrors}
+        onSave={(payload) => saveMutation.mutate(payload)}
+      />
 
       <ConfirmDialog
         open={Boolean(deleteTarget)}

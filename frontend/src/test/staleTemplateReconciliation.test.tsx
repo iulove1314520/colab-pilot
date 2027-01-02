@@ -405,9 +405,13 @@ describe('Stale template reconciliation and draft filtering in Scheduler & Templ
   })
 
   it('disables deploy on draft cards on TemplatesPage with hint while keeping other actions usable', async () => {
+    const user = userEvent.setup()
     renderRoutes(['/templates'])
 
-    expect(await screen.findByText('MiniMax H3 Video Studio')).toBeInTheDocument()
+    const draftHeading = await screen.findByRole('heading', {
+      name: /MiniMax H3 Video Studio/,
+    })
+    expect(draftHeading).toBeInTheDocument()
 
     // Wait for schemas to load so the draft badge and disabled deploy button appear
     expect(await screen.findByText('草稿')).toBeInTheDocument()
@@ -421,16 +425,15 @@ describe('Stale template reconciliation and draft filtering in Scheduler & Templ
     expect(deployButtons[1]).toBeEnabled()
     expect(deployButtons[2]).toBeDisabled()
 
-    // Other actions on the draft card remain enabled
-    const draftCard = screen
-      .getByText('MiniMax H3 Video Studio')
-      .closest('div.rounded-lg') as HTMLElement | null
+    // Other actions on the draft card remain enabled (edit inline + copy/export/delete in overflow menu)
+    const draftCard = draftHeading.closest('div.rounded-lg') as HTMLElement | null
     expect(draftCard).not.toBeNull()
     if (draftCard) {
       expect(within(draftCard).getByRole('button', { name: /编辑/ })).toBeEnabled()
-      expect(within(draftCard).getByRole('button', { name: /复制/ })).toBeEnabled()
-      expect(within(draftCard).getByRole('button', { name: /导出/ })).toBeEnabled()
-      expect(within(draftCard).getByRole('button', { name: /删除/ })).toBeEnabled()
+      await user.click(within(draftCard).getByRole('button', { name: '更多操作' }))
+      expect(await screen.findByRole('button', { name: /复制/ })).toBeEnabled()
+      expect(screen.getByRole('button', { name: /导出/ })).toBeEnabled()
+      expect(screen.getByRole('button', { name: /删除/ })).toBeEnabled()
     }
 
     // schedulerDraft.templateId was not mutated
@@ -461,7 +464,8 @@ describe('Stale template reconciliation and draft filtering in Scheduler & Templ
       .getByText('ComfyUI Flux Studio')
       .closest('div.rounded-lg') as HTMLElement | null
     expect(comfyCard).not.toBeNull()
-    await user.click(within(comfyCard!).getByRole('button', { name: /删除/ }))
+    await user.click(within(comfyCard!).getByRole('button', { name: '更多操作' }))
+    await user.click(await screen.findByRole('button', { name: /删除/ }))
 
     const confirmBtn = await screen.findByRole('button', { name: '确认删除' })
     await user.click(confirmBtn)

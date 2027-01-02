@@ -67,23 +67,26 @@ function DeploymentStageGrid({
     )
   }
   return (
-    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
+    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 2xl:grid-cols-4">
       {stages.map((stage, idx) => (
         <div
           key={stage.name}
           className={cn(
-            'rounded-md border px-2.5 py-2.5 text-xs',
+            'min-w-0 rounded-md border px-2.5 py-2 text-xs',
             STAGE_CARD_CLASSES[stage.status],
+            stages.length === 7 && idx === 6 && 'col-span-2 sm:col-span-3 2xl:col-span-2',
           )}
         >
-          <div className="flex items-center justify-between gap-1">
-            <span className="mono-num text-micro text-text-tertiary">0{idx + 1}</span>
-            <StageStatusIcon status={stage.status} />
+          <div className="flex items-center gap-1.5">
+            <span className="shrink-0">
+              <StageStatusIcon status={stage.status} />
+            </span>
+            <span className="mono-num shrink-0 text-micro text-text-tertiary">0{idx + 1}</span>
+            <span className="truncate font-medium text-text-primary">
+              {STAGE_LABELS[stage.name] ?? stage.name}
+            </span>
           </div>
-          <div className="mt-1.5 font-medium text-text-primary">
-            {STAGE_LABELS[stage.name] ?? stage.name}
-          </div>
-          <div className="mt-0.5 text-micro text-text-tertiary">
+          <div className="mt-1 pl-5 text-micro text-text-tertiary">
             {STAGE_STATUS_TEXT[stage.status]}
           </div>
         </div>
@@ -282,7 +285,7 @@ export function DeploymentProgressPanel({
 
   return (
     <>
-      <Panel>
+      <Panel className="flex h-full flex-col">
         <PanelHeader
           title="部署分阶段进度与实时日志"
           description="按阶段返回顺序展示；已跳过阶段不视为已执行，取消部署不会停止运行实例"
@@ -300,14 +303,14 @@ export function DeploymentProgressPanel({
             ) : null
           }
         />
-        <PanelBody>
+        <PanelBody className="flex-1">
           {!deployment ? (
             <EmptyState
               title="暂无部署记录"
               description="发起部署后，此处将展示 7 阶段执行快照与实时日志。"
             />
           ) : (
-            <div className="space-y-4">
+            <div className="space-y-3.5">
               <DeploymentMetaBanner
                 deployment={deployment}
                 redirectSession={redeployTarget.redirectSession}
@@ -324,7 +327,7 @@ export function DeploymentProgressPanel({
               <LogViewer
                 logs={deployLogsPage?.items ?? EMPTY_LOGS}
                 title={`部署日志 · ${deployment.id}`}
-                maxHeightClass="max-h-56"
+                maxHeightClass="max-h-60"
               />
             </div>
           )}

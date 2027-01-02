@@ -192,17 +192,18 @@ describe('TemplatesPage mutation error toasts and per-template pending states', 
     await screen.findByText('模板 Alpha')
     const cardA = getCardByTitle('模板 Alpha')
 
-    await user.click(within(cardA).getByRole('button', { name: '复制' }))
+    await user.click(within(cardA).getByRole('button', { name: '更多操作' }))
+    await user.click(await screen.findByRole('button', { name: '复制' }))
     await waitFor(() => {
       expect(toastErrorSpy).toHaveBeenCalledWith('Copy failed 500')
     })
 
-    await user.click(within(cardA).getByRole('button', { name: '设为默认' }))
+    await user.click(await screen.findByRole('button', { name: '设为默认' }))
     await waitFor(() => {
       expect(toastErrorSpy).toHaveBeenCalledWith('Default failed 500')
     })
 
-    await user.click(within(cardA).getByRole('button', { name: '删除' }))
+    await user.click(await screen.findByRole('button', { name: '删除' }))
     const confirmDeleteBtn = await screen.findByRole('button', { name: '确认删除' })
     await user.click(confirmDeleteBtn)
 
@@ -224,20 +225,25 @@ describe('TemplatesPage mutation error toasts and per-template pending states', 
     const cardA = getCardByTitle('模板 Alpha')
     const cardB = getCardByTitle('模板 Beta')
 
-    const defaultBtnA = within(cardA).getByRole('button', { name: '设为默认' })
-    const defaultBtnB = within(cardB).getByRole('button', { name: '设为默认' })
-
+    await user.click(within(cardA).getByRole('button', { name: '更多操作' }))
+    const defaultBtnA = await screen.findByRole('button', { name: '设为默认' })
     await user.click(defaultBtnA)
 
     await waitFor(() => {
       expect(defaultBtnA).toBeDisabled()
     })
+
+    await user.keyboard('{Escape}')
+    await user.click(within(cardB).getByRole('button', { name: '更多操作' }))
+    const defaultBtnB = await screen.findByRole('button', { name: '设为默认' })
     expect(defaultBtnB).not.toBeDisabled()
 
+    await user.keyboard('{Escape}')
     deferred.resolve(makeTemplate({ id: 'tpl_a', name: '模板 Alpha', is_default: true }))
 
+    await user.click(within(cardA).getByRole('button', { name: '更多操作' }))
     await waitFor(() => {
-      expect(defaultBtnA).not.toBeDisabled()
+      expect(screen.getByRole('button', { name: '设为默认' })).not.toBeDisabled()
     })
   })
 
@@ -252,20 +258,25 @@ describe('TemplatesPage mutation error toasts and per-template pending states', 
     const cardA = getCardByTitle('模板 Alpha')
     const cardB = getCardByTitle('模板 Beta')
 
-    const copyBtnA = within(cardA).getByRole('button', { name: '复制' })
-    const copyBtnB = within(cardB).getByRole('button', { name: '复制' })
-
+    await user.click(within(cardA).getByRole('button', { name: '更多操作' }))
+    const copyBtnA = await screen.findByRole('button', { name: '复制' })
     await user.click(copyBtnA)
 
     await waitFor(() => {
       expect(copyBtnA).toBeDisabled()
     })
+
+    await user.keyboard('{Escape}')
+    await user.click(within(cardB).getByRole('button', { name: '更多操作' }))
+    const copyBtnB = await screen.findByRole('button', { name: '复制' })
     expect(copyBtnB).not.toBeDisabled()
 
+    await user.keyboard('{Escape}')
     deferred.resolve(makeTemplate({ id: 'tpl_a_copy', name: '模板 Alpha (副本)' }))
 
+    await user.click(within(cardA).getByRole('button', { name: '更多操作' }))
     await waitFor(() => {
-      expect(copyBtnA).not.toBeDisabled()
+      expect(screen.getByRole('button', { name: '复制' })).not.toBeDisabled()
     })
   })
 
@@ -281,22 +292,27 @@ describe('TemplatesPage mutation error toasts and per-template pending states', 
     const cardA = getCardByTitle('模板 Alpha')
     const cardB = getCardByTitle('模板 Beta')
 
-    const exportBtnA = within(cardA).getByRole('button', { name: '导出' })
-    const exportBtnB = within(cardB).getByRole('button', { name: '导出' })
-
+    await user.click(within(cardA).getByRole('button', { name: '更多操作' }))
+    const exportBtnA = await screen.findByRole('button', { name: '导出' })
     await user.click(exportBtnA)
 
     await waitFor(() => {
       expect(exportBtnA).toBeDisabled()
     })
+
+    await user.keyboard('{Escape}')
+    await user.click(within(cardB).getByRole('button', { name: '更多操作' }))
+    const exportBtnB = await screen.findByRole('button', { name: '导出' })
     expect(exportBtnB).not.toBeDisabled()
 
+    await user.keyboard('{Escape}')
     deferred.reject(new Error('Export backend 502'))
 
     await waitFor(() => {
       expect(toastErrorSpy).toHaveBeenCalledWith('Export backend 502')
-      expect(exportBtnA).not.toBeDisabled()
     })
+    await user.click(within(cardA).getByRole('button', { name: '更多操作' }))
+    expect(await screen.findByRole('button', { name: '导出' })).not.toBeDisabled()
   })
 
   it('preserves existing plugin metadata on edit and sends plugin: null for newly created templates', async () => {

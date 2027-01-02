@@ -70,19 +70,16 @@ export function DeployPage() {
         </Callout>
       ) : null}
 
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
-        {/* Left 5 cols: Built-in Plugin Schema Catalog */}
-        <div className="xl:col-span-5">
-          <PluginSchemaCatalog
-            schemas={schemas}
-            selectedKind={activeSchema.kind}
-            isMockProvider={isMockProvider}
-            onSelectKind={handleSelectKind}
-          />
-        </div>
+      <PluginSchemaCatalog
+        schemas={schemas}
+        selectedKind={activeSchema.kind}
+        isMockProvider={isMockProvider}
+        onSelectKind={handleSelectKind}
+      />
 
-        {/* Right 7 cols: Form + Plan Preview + Deploy */}
-        <div className="space-y-4 xl:col-span-7">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 items-stretch">
+        {/* Left 6 cols: Form + Plan Preview + Deploy */}
+        <div className="lg:col-span-6">
           <DeployConfigPanel
             activeSchema={activeSchema}
             activePilotSessions={activePilotSessions}
@@ -115,21 +112,23 @@ export function DeployPage() {
             onDeploy={() => deployMutation.mutate()}
           />
         </div>
-      </div>
 
-      {/* 7-Stage Deployment Progress & Logs */}
-      <DeploymentProgressPanel
-        deployment={currentDeployment}
-        activePilotSessions={activePilotSessions}
-        selectedSession={selectedSession}
-        isDeploymentActive={isDeploymentActive}
-        isCancelling={cancelMutation.isPending}
-        isRedeploying={redeployMutation.isPending}
-        onCancel={(id, onSuccess) => cancelMutation.mutate(id, { onSuccess })}
-        onRedeploy={(id, sessionId) =>
-          redeployMutation.mutate(sessionId ? { id, session_id: sessionId } : { id })
-        }
-      />
+        {/* Right 6 cols: 7-Stage Deployment Progress & Logs */}
+        <div className="lg:col-span-6">
+          <DeploymentProgressPanel
+            deployment={currentDeployment}
+            activePilotSessions={activePilotSessions}
+            selectedSession={selectedSession}
+            isDeploymentActive={isDeploymentActive}
+            isCancelling={cancelMutation.isPending}
+            isRedeploying={redeployMutation.isPending}
+            onCancel={(id, onSuccess) => cancelMutation.mutate(id, { onSuccess })}
+            onRedeploy={(id, sessionId) =>
+              redeployMutation.mutate(sessionId ? { id, session_id: sessionId } : { id })
+            }
+          />
+        </div>
+      </div>
     </div>
   )
 }
