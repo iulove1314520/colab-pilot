@@ -1,5 +1,6 @@
 import * as React from 'react'
 import { useLocation, useSearchParams } from 'react-router'
+import { PageHeader } from '@/components/layout/PageHeader'
 import { ActiveTaskPanel } from '@/components/scheduler/ActiveTaskPanel'
 import { DailyAutoScheduleView } from '@/components/scheduler/DailyAutoScheduleView'
 import type { DailySchedulePrefill } from '@/components/scheduler/dailyScheduleUtils'
@@ -192,22 +193,28 @@ export function SchedulerPage() {
   const workflow = useSchedulerWorkflow(activeTab)
 
   return (
-    <Tabs value={activeTab} onValueChange={handleTabChange} idPrefix="scheduler" className="space-y-4">
-      <TabsList aria-label="调度模式切换">
-        <TabsTrigger value="immediate">立即申请任务</TabsTrigger>
-        <TabsTrigger value="daily">每日自动定时</TabsTrigger>
-      </TabsList>
+    <div className="space-y-4">
+      <PageHeader
+        title="GPU 调度"
+        description="配置 GPU 候选顺位、退避重试策略，或启用每日自动定时申请"
+      />
+      <Tabs value={activeTab} onValueChange={handleTabChange} idPrefix="scheduler" className="space-y-4">
+        <TabsList aria-label="调度模式切换">
+          <TabsTrigger value="immediate">立即申请任务</TabsTrigger>
+          <TabsTrigger value="daily">每日自动定时</TabsTrigger>
+        </TabsList>
 
-      <TabsContent value="immediate">
-        <ImmediateTaskWorkspace workflow={workflow} />
-      </TabsContent>
+        <TabsContent value="immediate">
+          <ImmediateTaskWorkspace workflow={workflow} />
+        </TabsContent>
 
-      <TabsContent value="daily">
-        <DailyAutoScheduleView
-          draftPolicy={workflow.draft.policy}
-          initialPrefill={locationPrefill}
-        />
-      </TabsContent>
-    </Tabs>
+        <TabsContent value="daily">
+          <DailyAutoScheduleView
+            draftPolicy={workflow.draft.policy}
+            initialPrefill={locationPrefill}
+          />
+        </TabsContent>
+      </Tabs>
+    </div>
   )
 }

@@ -9,6 +9,7 @@ import {
   TriangleAlert,
 } from 'lucide-react'
 import { Link } from 'react-router'
+import { PageHeader } from '@/components/layout/PageHeader'
 import { SessionExtendControl } from '@/components/sessions/SessionExtendControl'
 import { StopSessionConfirmDialog } from '@/components/sessions/StopSessionConfirmDialog'
 import {
@@ -163,28 +164,26 @@ export function SessionsPage() {
 
   if (sessions.length === 0) {
     return (
-      <EmptyState
-        title="当前没有运行中的 GPU 实例"
-        description="您可以前往 GPU 调度页面申请新实例。"
-        action={
-          <Button asChild variant="primary">
-            <Link to="/scheduler">前往 GPU 调度</Link>
-          </Button>
-        }
-      />
+      <div className="space-y-4">
+        <PageHeader title="运行实例" status={<Badge tone="neutral">0 个实例</Badge>} description="管理托管 GPU 运行时生命周期、实时硬件遥测与日志输出" />
+        <EmptyState
+          title="当前没有运行中的 GPU 实例"
+          description="您可以前往 GPU 调度页面申请新实例。"
+          action={<Button asChild variant="primary"><Link to="/scheduler">前往 GPU 调度</Link></Button>}
+        />
+      </div>
     )
   }
 
   const isPilotOwned = activeSession?.ownership === 'pilot'
   const canMutate = canMutateSession(activeSession)
-
   const liveMetrics = metricsQuery.data ?? activeSession?.metrics ?? null
   const metricsSourceInfo = getMetricsSourceBadge(liveMetrics?.source, health?.provider)
-
   const { vramUsedGb, vramTotalGb } = getVramUsageGb(liveMetrics)
 
   return (
     <div className="space-y-4">
+      <PageHeader title="运行实例" status={<Badge tone="active" dot>{sessions.length} 个实例</Badge>} description="仅托管实例支持接管、延长与停止；外部及归属未知实例严格只读" />
       <StaleDataBanner
         updatedAt={activeSession?.metrics.sampled_at}
         onRefresh={() => void refetch()}

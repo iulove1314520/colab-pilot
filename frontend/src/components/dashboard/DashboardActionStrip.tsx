@@ -2,6 +2,7 @@ import * as React from 'react'
 import { ArrowRight, Cpu, LinkHorizontal, Pause, Play, Rocket, Square } from 'lucide-react'
 import { Link } from 'react-router'
 import { toast } from 'sonner'
+import { PageHeader } from '@/components/layout/PageHeader'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
@@ -182,7 +183,20 @@ export function DashboardActionStrip({
   hasActivePilotSession,
 }: DashboardActionStripProps) {
   if (!isAccountConnected) {
-    return <DisconnectedHero account={account} />
+    return (
+      <div className="space-y-4">
+        <PageHeader
+          title="概览"
+          status={
+            <Badge tone="warn" dot>
+              未连接账号
+            </Badge>
+          }
+          description="实时监控算力余额、调度状态与运行实例"
+        />
+        <DisconnectedHero account={account} />
+      </div>
+    )
   }
 
   const taskBadge = task
@@ -192,59 +206,69 @@ export function DashboardActionStrip({
   const showTaskControls = isActionableTask(task)
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border-subtle bg-bg-surface px-4 py-3">
-      <div className="flex flex-wrap items-center gap-2.5 text-xs">
-        <span className="text-text-tertiary">调度状态</span>
-        <Badge
-          tone={taskBadge.tone}
-          dot
-          pulse={
-            task?.status === 'requesting' ||
-            task?.status === 'waiting' ||
-            task?.status === 'reconciling'
-          }
-        >
-          {taskBadge.label}
-        </Badge>
-        {showTaskControls ? <InlineTaskControls task={task} /> : null}
-        {primarySession ? (
-          <PrimarySessionSummary
-            primarySession={primarySession}
-            vramUsedGb={vramUsedGb}
-            vramTotalGb={vramTotalGb}
-          />
-        ) : null}
-      </div>
-
-      <div className="flex items-center gap-2">
-        <Button asChild variant="primary" size="md">
-          <Link to="/scheduler">
-            <Cpu className="h-3.5 w-3.5" aria-hidden="true" />
-            快速申请 GPU
-          </Link>
-        </Button>
-        {hasActivePilotSession ? (
-          <Button asChild variant="secondary" size="md">
-            <Link to="/deploy">
-              <Rocket className="h-3.5 w-3.5" aria-hidden="true" />
-              快速部署应用
-            </Link>
-          </Button>
-        ) : (
-          <span title={DEPLOY_DISABLED_TOOLTIP} className="inline-flex">
-            <Button
-              type="button"
-              variant="secondary"
-              size="md"
-              disabled
-              title={DEPLOY_DISABLED_TOOLTIP}
-            >
-              <Rocket className="h-3.5 w-3.5" aria-hidden="true" />
-              快速部署应用
+    <div className="space-y-3">
+      <PageHeader
+        title="概览"
+        status={
+          <Badge
+            tone={taskBadge.tone}
+            dot
+            pulse={
+              task?.status === 'requesting' ||
+              task?.status === 'waiting' ||
+              task?.status === 'reconciling'
+            }
+          >
+            {taskBadge.label}
+          </Badge>
+        }
+        description="实时监控算力余额、调度状态与运行实例"
+        actions={
+          <>
+            <Button asChild variant="primary" size="md">
+              <Link to="/scheduler">
+                <Cpu className="h-3.5 w-3.5" aria-hidden="true" />
+                快速申请 GPU
+              </Link>
             </Button>
-          </span>
-        )}
-      </div>
+            {hasActivePilotSession ? (
+              <Button asChild variant="secondary" size="md">
+                <Link to="/deploy">
+                  <Rocket className="h-3.5 w-3.5" aria-hidden="true" />
+                  快速部署应用
+                </Link>
+              </Button>
+            ) : (
+              <span title={DEPLOY_DISABLED_TOOLTIP} className="inline-flex">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="md"
+                  disabled
+                  title={DEPLOY_DISABLED_TOOLTIP}
+                >
+                  <Rocket className="h-3.5 w-3.5" aria-hidden="true" />
+                  快速部署应用
+                </Button>
+              </span>
+            )}
+          </>
+        }
+      />
+
+      {showTaskControls || primarySession ? (
+        <div className="flex flex-wrap items-center gap-2.5 rounded-lg border border-border-subtle bg-bg-surface px-4 py-2.5 text-xs">
+          <span className="text-text-tertiary">运行状态</span>
+          {showTaskControls ? <InlineTaskControls task={task} /> : null}
+          {primarySession ? (
+            <PrimarySessionSummary
+              primarySession={primarySession}
+              vramUsedGb={vramUsedGb}
+              vramTotalGb={vramTotalGb}
+            />
+          ) : null}
+        </div>
+      ) : null}
     </div>
   )
 }

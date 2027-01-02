@@ -400,19 +400,19 @@ describe('Dashboard context-aware hero, inline GPU lifecycle actions, and mobile
         <MemoryRouter initialEntries={['/']}>
           <Routes>
             <Route path="/" element={<TopHeader />} />
-            <Route path="/account" element={<div>account-target</div>} />
+            <Route path="/settings" element={<div>settings-account-target</div>} />
           </Routes>
         </MemoryRouter>
       </QueryClientProvider>,
     )
 
     const accountLink = await screen.findByRole('link', { name: /未授权 Google 账号/ })
-    expect(accountLink).toHaveAttribute('href', '/account')
+    expect(accountLink).toHaveAttribute('href', '/settings?tab=account')
     // Must NOT be hidden on mobile viewports
     expect(accountLink.className).not.toMatch(/(^|\s)hidden(\s|$)/)
     expect(accountLink.className).toContain('flex')
 
     await user.click(accountLink)
-    expect(await screen.findByText('account-target')).toBeInTheDocument()
+    expect(await screen.findByText('settings-account-target')).toBeInTheDocument()
   })
 })

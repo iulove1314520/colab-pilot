@@ -3,9 +3,17 @@ import { Ellipsis } from 'lucide-react'
 import { Badge } from '@/components/ui/Badge'
 import { Drawer, DrawerContent } from '@/components/ui/Drawer'
 import { useHealth } from '@/hooks'
+import { HEALTH_PROVIDER_BADGE } from '@/lib/domainLabels'
 import { cn } from '@/lib/utils'
 import { useUiStore } from '@/stores/uiStore'
-import { BOTTOM_NAV, MOBILE_BAR_PATHS, PRIMARY_NAV, type NavItem } from './navigation'
+import {
+  getNavGroupsWithItems,
+  MOBILE_BAR_ITEMS,
+  MOBILE_BAR_PATHS,
+  type NavItem,
+} from './navigation'
+
+const MOBILE_DRAWER_GROUPS = getNavGroupsWithItems(MOBILE_BAR_PATHS)
 
 function MobileDrawerLink({ item, onSelect }: { item: NavItem; onSelect: () => void }) {
   const Icon = item.icon
@@ -31,7 +39,6 @@ function MobileDrawerLink({ item, onSelect }: { item: NavItem; onSelect: () => v
 
 export function MobileBottomNav() {
   const setDrawerOpen = useUiStore((s) => s.setMobileDrawerOpen)
-  const barItems = PRIMARY_NAV.filter((item) => MOBILE_BAR_PATHS.includes(item.path))
 
   return (
     <nav
@@ -39,7 +46,7 @@ export function MobileBottomNav() {
       className="pb-safe fixed inset-x-0 bottom-0 z-30 border-t border-border-subtle bg-bg-surface/95 backdrop-blur-xs lg:hidden"
     >
       <div className="grid grid-cols-5">
-        {barItems.map((item) => {
+        {MOBILE_BAR_ITEMS.map((item) => {
           const Icon = item.icon
           return (
             <NavLink
@@ -76,29 +83,44 @@ export function MobileDrawer() {
   const setOpen = useUiStore((s) => s.setMobileDrawerOpen)
   const { data: health } = useHealth()
 
+  const providerBadge = health?.provider
+    ? {
+        tone: HEALTH_PROVIDER_BADGE[health.provider].tone,
+        label: HEALTH_PROVIDER_BADGE[health.provider].headerLabel,
+      }
+    : null
+
   return (
     <Drawer open={open} onOpenChange={setOpen}>
       <DrawerContent
         side="left"
         title="Colab Pilot"
-        titleExtra={health?.provider === 'mock' ? <Badge tone="warn">Mock</Badge> : null}
+        titleExtra={
+          providerBadge ? <Badge tone={providerBadge.tone}>{providerBadge.label}</Badge> : null
+        }
         closeLabel="关闭菜单"
         overlayClassName="lg:hidden"
         className="w-72 max-w-[82vw] lg:hidden"
-        headerClassName="h-13 items-center px-4 py-0"
+        headerClassName="min-h-13 items-center px-4 py-3"
         bodyClassName="px-3 py-3"
       >
-        <nav aria-label="移动端导航">
-          <div className="space-y-0.5">
-            {PRIMARY_NAV.map((item) => (
-              <MobileDrawerLink key={item.path} item={item} onSelect={() => setOpen(false)} />
-            ))}
-          </div>
-          <div className="mt-4 space-y-0.5 border-t border-border-subtle pt-3">
-            {BOTTOM_NAV.map((item) => (
-              <MobileDrawerLink key={item.path} item={item} onSelect={() => setOpen(false)} />
-            ))}
-          </div>
+        <nav aria-label="移动端导航" className="space-y-4">
+          {MOBILE_DRAWER_GROUPS.map((group) => (
+            <div key={group.id} className="space-y-1">
+              <div className="px-3 pb-0.5 text-caption font-medium tracking-wide text-text-tertiary">
+                {group.label}
+              </div>
+              <div className="space-y-0.5">
+                {group.items.map((item) => (
+                  <MobileDrawerLink
+                    key={item.path}
+                    item={item}
+                    onSelect={() => setOpen(false)}
+                  />
+                ))}
+              </div>
+            </div>
+          ))}
         </nav>
       </DrawerContent>
     </Drawer>

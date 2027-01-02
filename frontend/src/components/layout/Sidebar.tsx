@@ -1,9 +1,34 @@
 import { NavLink } from 'react-router'
 import { PanelLeftClose, PanelLeftOpen } from 'lucide-react'
 import { Tooltip } from '@/components/ui/Tooltip'
+import { useAccounts, useDashboard } from '@/hooks'
 import { cn } from '@/lib/utils'
 import { useUiStore } from '@/stores/uiStore'
-import { BOTTOM_NAV, PRIMARY_NAV, type NavItem } from './navigation'
+import type { TaskState } from '@/types/api'
+import {
+  FOOTER_NAV_GROUPS,
+  MAIN_NAV_GROUPS,
+  type NavGroupWithItems,
+  type NavItem,
+} from './navigation'
+
+const ACTIVE_TASK_STATES = new Set<TaskState>([
+  'queued',
+  'requesting',
+  'waiting',
+  'paused',
+  'reconciling',
+])
+
+const RUNNING_TASK_STATES = new Set<TaskState>(['queued', 'requesting', 'waiting', 'reconciling'])
+
+interface SidebarIndicator {
+  kind: 'dot' | 'count'
+  tone: 'active' | 'warn' | 'neutral'
+  pulse?: boolean
+  count?: number
+  label: string
+}
 
 function BrandMark() {
   return (
@@ -19,17 +44,79 @@ function BrandMark() {
   )
 }
 
-function SidebarLink({ item, collapsed }: { item: NavItem; collapsed: boolean }) {
-  const Icon = item.icon
+function SidebarIndicatorBadge({ indicator }: { indicator: SidebarIndicator }) {
+  if (indicator.kind === 'count') {
+    const hasCount = (indicator.count ?? 0) > 0
+    return (
+      <span
+        aria-label={indicator.label}
+        title={indicator.label}
+        className={cn(
+          'mono-num ml-auto rounded-xs border px-1.5 py-0.5 text-caption leading-none',
+          hasCount
+            ? 'border-accent-border/45 bg-accent-muted text-accent-text font-medium'
+            : 'border-border-subtle bg-bg-subtle text-text-tertiary',
+        )}
+      >
+        {indicator.count}
+      </span>
+    )
+  }
+
   return (
-    <Tooltip content={collapsed ? item.label : undefined} side="right">
+    <span
+      aria-label={indicator.label}
+      title={indicator.label}
+      className={cn(
+        'ml-auto h-2 w-2 shrink-0 rounded-full',
+        indicator.tone === 'active' && 'bg-status-active',
+        indicator.tone === 'warn' && 'bg-status-warn',
+        indicator.tone === 'neutral' && 'bg-status-neutral',
+        indicator.pulse && 'animate-pulse',
+      )}
+    />
+  )
+}
+
+function CollapsedCornerDot({ indicator }: { indicator: SidebarIndicator }) {
+  if (indicator.kind === 'count' && (indicator.count ?? 0) === 0) {
+    return null
+  }
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        'absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full',
+        indicator.tone === 'warn' ? 'bg-status-warn' : 'bg-status-active',
+        indicator.pulse && 'animate-pulse',
+      )}
+    />
+  )
+}
+
+function SidebarLink({
+  item,
+  collapsed,
+  indicator,
+}: {
+  item: NavItem
+  collapsed: boolean
+  indicator?: SidebarIndicator
+}) {
+  const Icon = item.icon
+  const tooltipText =
+    collapsed && indicator ? `${item.label} · ${indicator.label}` : collapsed ? item.label : undefined
+
+  return (
+    <Tooltip content={tooltipText} side="right">
       <NavLink
         to={item.path}
         end={item.path === '/'}
         aria-label={collapsed ? item.label : undefined}
+        title={collapsed ? item.label : undefined}
         className={({ isActive }) =>
           cn(
-            'group flex items-center gap-2.5 rounded-md px-2.5 py-2 text-body-sm font-medium transition-colors',
+            'group relative flex items-center gap-2.5 rounded-md px-2.5 py-2 text-body-sm font-medium transition-colors',
             collapsed && 'justify-center px-0',
             isActive
               ? 'bg-accent-muted text-text-primary'
@@ -47,6 +134,8 @@ function SidebarLink({ item, collapsed }: { item: NavItem; collapsed: boolean })
               aria-hidden="true"
             />
             {!collapsed ? <span className="truncate">{item.label}</span> : null}
+            {!collapsed && indicator ? <SidebarIndicatorBadge indicator={indicator} /> : null}
+            {collapsed && indicator ? <CollapsedCornerDot indicator={indicator} /> : null}
           </>
         )}
       </NavLink>
@@ -54,9 +143,96 @@ function SidebarLink({ item, collapsed }: { item: NavItem; collapsed: boolean })
   )
 }
 
+function SidebarGroupSection({
+  group,
+  collapsed,
+  indicators,
+}: {
+  group: NavGroupWithItems
+  collapsed: boolean
+  indicators: Record<string, SidebarIndicator | undefined>
+}) {
+  return (
+    <div className="space-y-0.5">
+      {!collapsed ? (
+        <div className="px-2.5 pb-1 text-caption font-medium tracking-wide text-text-tertiary">
+          {group.label}
+        </div>
+      ) : null}
+      {group.items.map((item) => (
+        <SidebarLink
+          key={item.path}
+          item={item}
+          collapsed={collapsed}
+          indicator={indicators[item.path]}
+        />
+      ))}
+    </div>
+  )
+}
+
+const ACTIVE_SESSION_STATES = new Set(['active', 'unclaimed', 'verifying'])
+
+function getSchedulerIndicator(
+  dashboard: ReturnType<typeof useDashboard>['data'],
+): SidebarIndicator | undefined {
+  const task = dashboard?.task
+  if (!task || !ACTIVE_TASK_STATES.has(task.status)) return undefined
+  const isRunning = RUNNING_TASK_STATES.has(task.status)
+  return {
+    kind: 'dot',
+    tone: isRunning ? 'active' : 'warn',
+    pulse: isRunning,
+    label: isRunning ? '调度任务运行中' : '调度任务已暂停',
+  }
+}
+
+function getSessionsIndicator(
+  dashboard: ReturnType<typeof useDashboard>['data'],
+): SidebarIndicator | undefined {
+  if (!dashboard) return undefined
+  const hasActive = Boolean(dashboard.session && ACTIVE_SESSION_STATES.has(dashboard.session.status))
+  const count = Math.max(hasActive ? 1 : 0, dashboard.account?.assignment_count ?? 0)
+  return {
+    kind: 'count',
+    tone: count > 0 ? 'active' : 'neutral',
+    count,
+    label: `${count} 个运行中实例`,
+  }
+}
+
+function getSettingsIndicator(
+  accountsPage: ReturnType<typeof useAccounts>['data'],
+): SidebarIndicator | undefined {
+  const accounts = accountsPage?.items
+  if (accounts === undefined) return undefined
+  const hasConnected = accounts.some((account) => account.status === 'connected')
+  if (hasConnected) return undefined
+  return {
+    kind: 'dot',
+    tone: 'warn',
+    label: 'Google 账号未连接或已过期',
+  }
+}
+
+function buildSidebarIndicators(
+  dashboard: ReturnType<typeof useDashboard>['data'],
+  accountsPage: ReturnType<typeof useAccounts>['data'],
+): Record<string, SidebarIndicator | undefined> {
+  return {
+    '/scheduler': getSchedulerIndicator(dashboard),
+    '/sessions': getSessionsIndicator(dashboard),
+    '/settings': getSettingsIndicator(accountsPage),
+  }
+}
+
 export function Sidebar() {
   const collapsed = useUiStore((s) => s.sidebarCollapsed)
   const toggleSidebar = useUiStore((s) => s.toggleSidebar)
+
+  const { data: dashboard } = useDashboard()
+  const { data: accountsPage } = useAccounts()
+  const indicators = buildSidebarIndicators(dashboard, accountsPage)
 
   return (
     <aside
@@ -106,15 +282,30 @@ export function Sidebar() {
       </div>
 
       <nav className="flex min-h-0 flex-1 flex-col">
-        <div className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2.5 py-3">
-          {PRIMARY_NAV.map((item) => (
-            <SidebarLink key={item.path} item={item} collapsed={collapsed} />
+        <div
+          className={cn(
+            'min-h-0 flex-1 overflow-y-auto px-2.5 py-3',
+            collapsed ? 'space-y-1.5' : 'space-y-4',
+          )}
+        >
+          {MAIN_NAV_GROUPS.map((group) => (
+            <SidebarGroupSection
+              key={group.id}
+              group={group}
+              collapsed={collapsed}
+              indicators={indicators}
+            />
           ))}
         </div>
 
-        <div className="shrink-0 space-y-0.5 border-t border-border-subtle px-2.5 py-3">
-          {BOTTOM_NAV.map((item) => (
-            <SidebarLink key={item.path} item={item} collapsed={collapsed} />
+        <div className="shrink-0 border-t border-border-subtle px-2.5 py-3">
+          {FOOTER_NAV_GROUPS.map((group) => (
+            <SidebarGroupSection
+              key={group.id}
+              group={group}
+              collapsed={collapsed}
+              indicators={indicators}
+            />
           ))}
         </div>
       </nav>

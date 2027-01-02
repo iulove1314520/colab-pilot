@@ -5,7 +5,6 @@ import {
   ChevronDown,
   Fingerprint,
   LogOut,
-  Menu,
   Moon,
   RefreshCw,
   ShieldCheck,
@@ -78,6 +77,106 @@ function getSessionSummary(
   }
 }
 
+interface ProviderBadgeDisplay {
+  tone: (typeof HEALTH_PROVIDER_BADGE)[keyof typeof HEALTH_PROVIDER_BADGE]['tone']
+  label: string
+}
+
+function SessionMenuPopover({
+  open,
+  onOpenChange,
+  loggingOut,
+  sessionSummary,
+  providerBadge,
+  resolvedTheme,
+  themeActionLabel,
+  onToggleTheme,
+  onLogout,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  loggingOut: boolean
+  sessionSummary: ReturnType<typeof getSessionSummary>
+  providerBadge: ProviderBadgeDisplay | null
+  resolvedTheme: 'dark' | 'light'
+  themeActionLabel: string
+  onToggleTheme: () => void
+  onLogout: () => void
+}) {
+  return (
+    <Popover open={open} onOpenChange={onOpenChange}>
+      <Tooltip content="管理端会话与退出登录">
+        <PopoverTrigger asChild>
+          <Button
+            variant="ghost"
+            size="sm"
+            loading={loggingOut}
+            aria-label="管理端会话菜单"
+            className="gap-1.5"
+          >
+            <ShieldCheck className="h-3.5 w-3.5 text-status-active" aria-hidden="true" />
+            <span className="hidden sm:inline">会话</span>
+            <ChevronDown className="h-3 w-3 text-text-tertiary" aria-hidden="true" />
+          </Button>
+        </PopoverTrigger>
+      </Tooltip>
+      <PopoverContent aria-label="管理端会话菜单" className="w-72 max-w-[calc(100vw-1.5rem)]">
+        <div className="space-y-1.5 border-b border-border-subtle px-3.5 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-text-primary">管理端会话</span>
+            <div className="flex items-center gap-1.5">
+              {providerBadge ? (
+                <Badge tone={providerBadge.tone}>{providerBadge.label}</Badge>
+              ) : null}
+              <Badge tone={sessionSummary.badgeTone} dot>
+                {sessionSummary.badgeLabel}
+              </Badge>
+            </div>
+          </div>
+          <p className="text-xs font-medium text-text-primary">{sessionSummary.methodLabel}</p>
+          <p className="text-caption leading-relaxed text-text-tertiary">
+            {sessionSummary.detail}
+          </p>
+        </div>
+
+        <div className="p-1.5 space-y-0.5">
+          <Link
+            to="/settings?tab=security"
+            onClick={() => onOpenChange(false)}
+            className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-xs text-text-secondary hover:bg-bg-subtle hover:text-text-primary transition-colors"
+          >
+            <Fingerprint className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>Passkey 与安全设置</span>
+          </Link>
+
+          <button
+            type="button"
+            onClick={onToggleTheme}
+            className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-xs text-text-secondary hover:bg-bg-subtle hover:text-text-primary transition-colors cursor-pointer sm:hidden"
+          >
+            {resolvedTheme === 'dark' ? (
+              <Sun className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            ) : (
+              <Moon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            )}
+            <span>{themeActionLabel}</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={loggingOut}
+            onClick={onLogout}
+            className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-xs text-status-danger hover:bg-status-danger-bg transition-colors cursor-pointer disabled:pointer-events-none disabled:opacity-45"
+          >
+            <LogOut className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>{loggingOut ? '正在退出...' : '退出登录'}</span>
+          </button>
+        </div>
+      </PopoverContent>
+    </Popover>
+  )
+}
+
 export function TopHeader() {
   const { pathname } = useLocation()
   const title = getPageTitle(pathname)
@@ -89,7 +188,6 @@ export function TopHeader() {
   const wsCloseReason = useUiStore((s) => s.wsCloseReason)
   const notifications = useUiStore((s) => s.notifications)
   const markAllRead = useUiStore((s) => s.markAllNotificationsRead)
-  const setMobileDrawerOpen = useUiStore((s) => s.setMobileDrawerOpen)
 
   const authenticated = useAuthStore((s) => s.authenticated)
   const authMethod = useAuthStore((s) => s.authMethod)
@@ -117,7 +215,6 @@ export function TopHeader() {
   }
 
   const sessionSummary = getSessionSummary(authenticated, authMethod, passkeyRegistered)
-
   const unreadCount = notifications.filter((n) => !n.read).length
 
   const { data: health } = useHealth()
@@ -128,6 +225,7 @@ export function TopHeader() {
 
   const wsDisplay = getWsConnectionDisplay(wsState, wsCloseReason)
   const ConnIcon = wsState === 'connected' || wsState === 'reconnecting' ? Wifi : WifiOff
+  const themeActionLabel = resolvedTheme === 'dark' ? '切换浅色主题' : '切换深色主题'
 
   const providerBadge = health?.provider
     ? {
@@ -140,17 +238,9 @@ export function TopHeader() {
     <header className="pt-safe sticky top-0 z-30 border-b border-border-subtle bg-bg-surface/95 backdrop-blur-xs">
       <div className="flex h-13 items-center justify-between gap-2 px-4 sm:px-6 lg:px-8">
         <div className="flex min-w-0 items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setMobileDrawerOpen(true)}
-            aria-label="打开导航菜单"
-            className="flex h-9 w-9 items-center justify-center rounded-md text-text-secondary hover:bg-bg-subtle hover:text-text-primary lg:hidden"
-          >
-            <Menu className="h-4.5 w-4.5" />
-          </button>
-          <h1 className="truncate text-sm font-semibold tracking-[-0.01em] text-text-primary sm:text-title-sm">
+          <span className="truncate text-sm font-semibold tracking-[-0.01em] text-text-primary sm:text-title-sm">
             {title}
-          </h1>
+          </span>
           {providerBadge ? (
             <Badge tone={providerBadge.tone} className="hidden sm:inline-flex">
               {providerBadge.label}
@@ -247,7 +337,7 @@ export function TopHeader() {
           {/* Current Google Account (compact icon button on mobile, full pill on md+) */}
           <Tooltip content={googleAccount.ariaLabel}>
             <Link
-              to="/account"
+              to="/settings?tab=account"
               aria-label={googleAccount.ariaLabel}
               className={cn(
                 'relative flex h-8 w-8 items-center justify-center rounded-md border text-xs transition-colors md:h-auto md:w-auto md:justify-start md:gap-2 md:px-2.5 md:py-1',
@@ -279,74 +369,28 @@ export function TopHeader() {
             </Link>
           </Tooltip>
 
-          {/* Theme Toggle */}
+          {/* Theme Toggle (desktop/tablet top bar; moved into session menu on small screens) */}
           <button
             type="button"
             onClick={toggleTheme}
-            aria-label={resolvedTheme === 'dark' ? '切换浅色主题' : '切换深色主题'}
-            className="flex h-8 w-8 items-center justify-center rounded-md text-text-secondary hover:bg-bg-subtle hover:text-text-primary cursor-pointer"
+            aria-label={themeActionLabel}
+            className="hidden h-8 w-8 items-center justify-center rounded-md text-text-secondary hover:bg-bg-subtle hover:text-text-primary cursor-pointer sm:flex"
           >
             {resolvedTheme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
           </button>
 
           {/* Unified Session Menu */}
-          <Popover open={sessionMenuOpen} onOpenChange={setSessionMenuOpen}>
-            <Tooltip content="管理端会话与退出登录">
-              <PopoverTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  loading={loggingOut}
-                  aria-label="管理端会话菜单"
-                  className="gap-1.5"
-                >
-                  <ShieldCheck className="h-3.5 w-3.5 text-status-active" aria-hidden="true" />
-                  <span className="hidden sm:inline">会话</span>
-                  <ChevronDown className="h-3 w-3 text-text-tertiary" aria-hidden="true" />
-                </Button>
-              </PopoverTrigger>
-            </Tooltip>
-            <PopoverContent
-              aria-label="管理端会话菜单"
-              className="w-72 max-w-[calc(100vw-1.5rem)]"
-            >
-              <div className="space-y-1.5 border-b border-border-subtle px-3.5 py-3">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-text-primary">管理端会话</span>
-                  <Badge tone={sessionSummary.badgeTone} dot>
-                    {sessionSummary.badgeLabel}
-                  </Badge>
-                </div>
-                <p className="text-xs font-medium text-text-primary">
-                  {sessionSummary.methodLabel}
-                </p>
-                <p className="text-caption leading-relaxed text-text-tertiary">
-                  {sessionSummary.detail}
-                </p>
-              </div>
-
-              <div className="p-1.5 space-y-0.5">
-                <Link
-                  to="/settings"
-                  onClick={() => setSessionMenuOpen(false)}
-                  className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-xs text-text-secondary hover:bg-bg-subtle hover:text-text-primary transition-colors"
-                >
-                  <Fingerprint className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span>Passkey 与安全设置</span>
-                </Link>
-
-                <button
-                  type="button"
-                  disabled={loggingOut}
-                  onClick={() => void handleLogout()}
-                  className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-xs text-status-danger hover:bg-status-danger-bg transition-colors cursor-pointer disabled:pointer-events-none disabled:opacity-45"
-                >
-                  <LogOut className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span>{loggingOut ? '正在退出...' : '退出登录'}</span>
-                </button>
-              </div>
-            </PopoverContent>
-          </Popover>
+          <SessionMenuPopover
+            open={sessionMenuOpen}
+            onOpenChange={setSessionMenuOpen}
+            loggingOut={loggingOut}
+            sessionSummary={sessionSummary}
+            providerBadge={providerBadge}
+            resolvedTheme={resolvedTheme}
+            themeActionLabel={themeActionLabel}
+            onToggleTheme={toggleTheme}
+            onLogout={() => void handleLogout()}
+          />
         </div>
       </div>
     </header>

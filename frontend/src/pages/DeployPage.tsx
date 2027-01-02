@@ -1,4 +1,5 @@
 import { TriangleAlert } from 'lucide-react'
+import { PageHeader } from '@/components/layout/PageHeader'
 import { DeployConfigPanel } from '@/components/deploy/DeployConfigPanel'
 import { DeploymentProgressPanel } from '@/components/deploy/DeploymentProgressPanel'
 import { PluginSchemaCatalog } from '@/components/deploy/PluginSchemaCatalog'
@@ -52,6 +53,11 @@ export function DeployPage() {
 
   return (
     <div className="space-y-4">
+      <PageHeader
+        title="应用部署"
+        description="选择内置插件规范或已保存模板，部署并跟踪分阶段运行日志"
+      />
+
       {isMockProvider ? (
         <Callout
           tone="warn"

@@ -404,9 +404,11 @@ describe('Colab Pilot Frontend (Contract v0.2.0)', () => {
     expect(screen.queryByRole('button', { name: /配置令牌|令牌已配置/ })).not.toBeInTheDocument()
     expect(screen.queryByText(/Operator Bearer Token/)).not.toBeInTheDocument()
 
-    // Existing Google Colab account link (/account) remains intact
+    // Existing Google Colab account link (/settings?tab=account) remains intact
     const accountLinks = screen.getAllByRole('link', { name: /@|未授权 Google/ })
-    expect(accountLinks.some((link) => link.getAttribute('href') === '/account')).toBe(true)
+    expect(accountLinks.some((link) => link.getAttribute('href') === '/settings?tab=account')).toBe(
+      true,
+    )
 
     // Open unified session menu
     const sessionTrigger = screen.getByRole('button', { name: '管理端会话菜单' })
@@ -415,7 +417,7 @@ describe('Colab Pilot Frontend (Contract v0.2.0)', () => {
     expect(await screen.findByText('7 天 HttpOnly 安全会话 Cookie')).toBeInTheDocument()
     expect(screen.getByText('已认证')).toBeInTheDocument()
     const settingsLink = screen.getByRole('link', { name: /Passkey 与安全设置/ })
-    expect(settingsLink).toHaveAttribute('href', '/settings')
+    expect(settingsLink).toHaveAttribute('href', '/settings?tab=security')
 
     // Sign out from session menu
     const logoutBtn = screen.getByRole('button', { name: /退出登录/ })
@@ -437,7 +439,7 @@ describe('Colab Pilot Frontend (Contract v0.2.0)', () => {
     expect(useAuthStore.getState().authenticated).toBe(true)
     expect(useAuthStore.getState().authMethod).toBe('bearer')
 
-    renderAt('/settings')
+    renderAt('/settings?tab=security')
     expect(await screen.findByText('安全与 Passkey 管理')).toBeInTheDocument()
     expect(await screen.findByText('1Password Passkey')).toBeInTheDocument()
     expect(
@@ -516,15 +518,15 @@ describe('Colab Pilot Frontend (Contract v0.2.0)', () => {
   })
 
   it('displays mock provider indicators from runtime /system/health instead of build-time flags', async () => {
-    renderAt('/settings')
-    expect(await screen.findByText('运行模式：模拟')).toBeInTheDocument()
+    renderAt('/settings?tab=system')
+    expect((await screen.findAllByText('运行模式：模拟')).length).toBeGreaterThan(0)
     expect(await screen.findByText('模拟分配环境')).toBeInTheDocument()
 
     fetchHandle.restore()
     fetchHandle = installApiFetchMock({ provider: 'colab', colabAllowAllocate: false })
 
-    renderAt('/settings')
-    expect(await screen.findByText('运行模式：Colab')).toBeInTheDocument()
+    renderAt('/settings?tab=system')
+    expect((await screen.findAllByText('运行模式：Colab')).length).toBeGreaterThan(0)
     expect(await screen.findByText('只读模式（未启用分配）')).toBeInTheDocument()
   })
 

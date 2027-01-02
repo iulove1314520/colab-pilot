@@ -1,16 +1,8 @@
 import * as React from 'react'
-import {
-  Copy,
-  Download,
-  PenLine,
-  Plus,
-  Rocket,
-  Star,
-  Trash,
-  Upload,
-} from 'lucide-react'
+import { Copy, Download, PenLine, Plus, Rocket, Star, Trash, Upload } from 'lucide-react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
+import { PageHeader } from '@/components/layout/PageHeader'
 import { SchemaForm } from '@/components/deploy/SchemaForm'
 import {
   getSchemaDefaults,
@@ -186,41 +178,42 @@ export function TemplatesPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border-subtle bg-bg-surface px-4 py-3">
-        <div className="text-xs text-text-secondary">
-          支持按后端应用规范编辑内置模板草稿；导入导出仅包含模板配置本身，不含 ID、默认值标记、密钥或信任状态。
-        </div>
-        <div className="flex items-center gap-2">
-          <FileInput
-            ref={fileInputRef}
-            accept="application/json"
-            disabled={importMutation.isPending}
-            onChange={(e) => void handleImportFile(e)}
-          />
-          <Button
-            variant="secondary"
-            size="sm"
-            loading={importMutation.isPending}
-            disabled={importMutation.isPending}
-            onClick={() => fileInputRef.current?.click()}
-          >
-            <Upload className="h-3.5 w-3.5" />
-            导入 JSON
-          </Button>
-          <Button
-            variant="primary"
-            size="sm"
-            onClick={() => {
-              setEditor(EMPTY_EDITOR)
-              setFormErrors({})
-              setEditorOpen(true)
-            }}
-          >
-            <Plus className="h-3.5 w-3.5" />
-            新建模板
-          </Button>
-        </div>
-      </div>
+      <PageHeader
+        title="部署模板"
+        description="支持按后端应用规范编辑内置模板草稿；导入导出仅包含模板配置本身，不含 ID、默认值标记、密钥或信任状态。"
+        actions={
+          <>
+            <FileInput
+              ref={fileInputRef}
+              accept="application/json"
+              disabled={importMutation.isPending}
+              onChange={(e) => void handleImportFile(e)}
+            />
+            <Button
+              variant="secondary"
+              size="sm"
+              loading={importMutation.isPending}
+              disabled={importMutation.isPending}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <Upload className="h-3.5 w-3.5" />
+              导入 JSON
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => {
+                setEditor(EMPTY_EDITOR)
+                setFormErrors({})
+                setEditorOpen(true)
+              }}
+            >
+              <Plus className="h-3.5 w-3.5" />
+              新建模板
+            </Button>
+          </>
+        }
+      />
 
       {templates.length === 0 ? (
         <EmptyState
