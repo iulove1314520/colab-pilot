@@ -1,6 +1,7 @@
 import * as React from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { ChartColumn, Clock, Cpu, TrendingUp } from 'lucide-react'
+import { PageHeader } from '@/components/layout/PageHeader'
 import { GpuBreakdownPanel } from '@/components/analytics/GpuBreakdownPanel'
 import { summarizeGpuBuckets } from '@/components/analytics/gpuBreakdownViewModel'
 import { EMPTY_BUCKETS } from '@/components/analytics/heatmapUtils'
@@ -188,6 +189,11 @@ export function AnalyticsPage() {
 
   return (
     <div className="space-y-4">
+      <PageHeader
+        title="数据分析"
+        description="统计实测算力消费趋势、各型号 GPU 效率与 7×24 申请成功率热力图"
+      />
+
       <AnalyticsKpiSection
         summary={summary}
         isLoading={gpuQuery.isLoading}

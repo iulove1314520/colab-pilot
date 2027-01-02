@@ -1,6 +1,7 @@
 import * as React from 'react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
+import { PageHeader } from '@/components/layout/PageHeader'
 import { HistoryFilterBar } from '@/components/history/HistoryFilterBar'
 import { buildHistoryQueryParams, exportHistoryCsv } from '@/components/history/historyHelpers'
 import { HistoryLogDialog } from '@/components/history/HistoryLogDialog'
@@ -82,6 +83,11 @@ export function HistoryPage() {
 
   return (
     <div className="space-y-4">
+      <PageHeader
+        title="历史记录"
+        description="按 GPU、状态与日期检索历史调度任务与实例运行记录"
+      />
+
       <HistoryFilterBar
         gpu={gpu}
         status={status}

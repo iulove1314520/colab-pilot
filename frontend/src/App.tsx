@@ -15,9 +15,6 @@ configureApiAuth({
   onSessionExpired: (reason) => useAuthStore.getState().markSessionExpired(reason),
 })
 
-const AccountPage = lazy(() =>
-  import('@/pages/AccountPage').then((m) => ({ default: m.AccountPage })),
-)
 const AnalyticsPage = lazy(() =>
   import('@/pages/AnalyticsPage').then((m) => ({ default: m.AnalyticsPage })),
 )
@@ -38,9 +35,6 @@ const SessionsPage = lazy(() =>
 )
 const SettingsPage = lazy(() =>
   import('@/pages/SettingsPage').then((m) => ({ default: m.SettingsPage })),
-)
-const TelegramPage = lazy(() =>
-  import('@/pages/TelegramPage').then((m) => ({ default: m.TelegramPage })),
 )
 const TemplatesPage = lazy(() =>
   import('@/pages/TemplatesPage').then((m) => ({ default: m.TemplatesPage })),
@@ -74,8 +68,8 @@ export function AppRoutes() {
           <Route path="/templates" element={<TemplatesPage />} />
           <Route path="/history" element={<HistoryPage />} />
           <Route path="/analytics" element={<AnalyticsPage />} />
-          <Route path="/telegram" element={<TelegramPage />} />
-          <Route path="/account" element={<AccountPage />} />
+          <Route path="/telegram" element={<Navigate to="/settings?tab=telegram" replace />} />
+          <Route path="/account" element={<Navigate to="/settings?tab=account" replace />} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>

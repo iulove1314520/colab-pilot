@@ -102,6 +102,7 @@ describe('SettingsPage allocation capability, lock state, and dirty controls', (
   })
 
   it('shows live Colab allocation copy and capability badge when colab_allow_allocate is true', async () => {
+    const user = userEvent.setup()
     fetchHandle = installApiFetchMock({
       provider: 'colab',
       colabAllowAllocate: true,
@@ -115,11 +116,14 @@ describe('SettingsPage allocation capability, lock state, and dirty controls', (
         'Colab 实时分配已启用：保存的调度与成本保护策略将应用于真实 GPU 分配与计费',
       ),
     ).toBeInTheDocument()
-    expect(screen.getByText('GPU 分配能力')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('tab', { name: '外观与系统' }))
+    expect(await screen.findByText('GPU 分配能力')).toBeInTheDocument()
     expect(screen.getByText('实时分配已启用')).toBeInTheDocument()
   })
 
   it('shows read-only Colab copy and capability badge when colab_allow_allocate is false', async () => {
+    const user = userEvent.setup()
     fetchHandle = installApiFetchMock({
       provider: 'colab',
       colabAllowAllocate: false,
@@ -133,7 +137,9 @@ describe('SettingsPage allocation capability, lock state, and dirty controls', (
         'Colab 只读模式：保存设置仅更新本地调度策略与低余额告警阈值，不会触发真实 GPU 分配',
       ),
     ).toBeInTheDocument()
-    expect(screen.getByText('只读模式（未启用分配）')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('tab', { name: '外观与系统' }))
+    expect(await screen.findByText('只读模式（未启用分配）')).toBeInTheDocument()
   })
 
   it('renders platform concurrency limits as read-only summary rows instead of editable inputs', async () => {

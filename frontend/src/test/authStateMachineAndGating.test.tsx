@@ -524,11 +524,12 @@ describe('Capability gating in SettingsPage and AccountPage', () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false } },
     })
+    const routePath = path.split('?')[0]
     return render(
       <QueryClientProvider client={queryClient}>
         <MemoryRouter initialEntries={[path]}>
           <Routes>
-            <Route path={path} element={ui} />
+            <Route path={routePath} element={ui} />
           </Routes>
         </MemoryRouter>
       </QueryClientProvider>,
@@ -540,7 +541,7 @@ describe('Capability gating in SettingsPage and AccountPage', () => {
     vi.spyOn(webauthn, 'isWebAuthnSupported').mockReturnValue(true)
     resetAuthStore({ passkeySupported: false })
 
-    renderPage(<SettingsPage />, '/settings')
+    renderPage(<SettingsPage />, '/settings?tab=security')
 
     expect(await screen.findByText('服务端未配置 PILOT_ORIGIN')).toBeInTheDocument()
     expect(screen.getByText(/服务端尚未配置 PILOT_ORIGIN/)).toBeInTheDocument()
@@ -552,7 +553,7 @@ describe('Capability gating in SettingsPage and AccountPage', () => {
     vi.spyOn(webauthn, 'isWebAuthnSupported').mockReturnValue(false)
     resetAuthStore({ passkeySupported: true })
 
-    renderPage(<SettingsPage />, '/settings')
+    renderPage(<SettingsPage />, '/settings?tab=security')
 
     expect(await screen.findByText('浏览器环境不支持 WebAuthn')).toBeInTheDocument()
     expect(

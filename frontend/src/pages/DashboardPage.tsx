@@ -231,7 +231,7 @@ export function DashboardPage() {
           tone="warn"
           icon={<TriangleAlert className="h-3.5 w-3.5" />}
           action={
-            <Link to="/settings" className="underline hover:opacity-80">
+            <Link to="/settings?tab=system" className="underline hover:opacity-80">
               查看系统状态
             </Link>
           }
