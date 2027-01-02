@@ -152,7 +152,7 @@ function DeployPlanPreview({
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
         <div>
           <div className="text-micro text-text-tertiary">
-            预期文件（仅声明，非已检测）
+            所需模型与文件（部署时校验）
           </div>
           <div className="mono-num mt-1 text-text-secondary break-all">
             {plan.required_files.length > 0 ? plan.required_files.join(', ') : '无'}
@@ -160,7 +160,7 @@ function DeployPlanPreview({
         </div>
         <div>
           <div className="text-micro text-text-tertiary">
-            本地回环服务（仅文本，无公网入口）
+            仅限实例本地访问的服务（不开放公网）
           </div>
           <div className="mono-num mt-1 text-text-primary">
             {plan.services.length > 0 ? plan.services.join(', ') : '无'}
@@ -354,7 +354,7 @@ export function DeployConfigPanel({
     <Panel className="flex h-full flex-col">
       <PanelHeader
         title={`参数配置 · ${KIND_LABELS[activeSchema.kind]}`}
-        description="按应用参数规范动态渲染并校验，不含密钥或未知字段"
+        description="调整应用运行参数，可直接部署或保存为模板复用"
       />
       <PanelBody className="flex flex-1 flex-col justify-between gap-4">
         <div className="space-y-3.5">
@@ -385,7 +385,7 @@ export function DeployConfigPanel({
               >
                 {activePilotSessions.map((s) => (
                   <option key={s.id} value={s.id}>
-                    {s.id} ({s.gpu ?? '未知'} · {SESSION_STATE_BADGE[s.status].label})
+                    {s.gpu ?? '未知'} · {SESSION_STATE_BADGE[s.status].label} · {s.id.slice(0, 8)}
                   </option>
                 ))}
               </SelectField>

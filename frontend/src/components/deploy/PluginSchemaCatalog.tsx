@@ -1,4 +1,5 @@
 import { KeyRound } from 'lucide-react'
+import { formatCredentialNeed } from '@/components/deploy/schemaUtils'
 import { Badge } from '@/components/ui/Badge'
 import { KIND_LABELS } from '@/lib/domainLabels'
 import { cn } from '@/lib/utils'
@@ -56,15 +57,17 @@ export function PluginSchemaCatalog({
                 </span>
               </div>
 
-              <div className="flex items-center justify-between gap-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
                 <Badge tone={schema.deployable ? 'active' : 'warn'}>{deployLabel}</Badge>
                 {schema.needs.length > 0 ? (
                   <span
                     className="inline-flex min-w-0 items-center gap-1 text-micro text-status-warn"
-                    title={`需服务端凭据：${schema.needs.join(', ')}`}
+                    title={`需服务端凭据：${schema.needs.map(formatCredentialNeed).join('、')}`}
                   >
                     <KeyRound className="h-3 w-3 shrink-0" aria-hidden="true" />
-                    <span className="truncate">需凭据：{schema.needs.join(', ')}</span>
+                    <span>
+                      需凭据：{schema.needs.map(formatCredentialNeed).join('、')}
+                    </span>
                   </span>
                 ) : null}
               </div>

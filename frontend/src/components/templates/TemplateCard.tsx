@@ -1,5 +1,6 @@
 import * as React from 'react'
 import { Copy, Download, MoreHorizontal, PenLine, Rocket, Star, Trash } from 'lucide-react'
+import { formatSchemaParamValue } from '@/components/deploy/schemaUtils'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Callout } from '@/components/ui/Callout'
@@ -25,11 +26,6 @@ interface TemplateCardProps {
   onDelete: (tpl: Template) => void
 }
 
-function formatParamValue(value: ScalarParamValue): string {
-  if (typeof value === 'boolean') return value ? '是' : '否'
-  return String(value)
-}
-
 function TemplateParametersPreview({
   parameters,
   schema,
@@ -49,7 +45,8 @@ function TemplateParametersPreview({
       ) : (
         <div className="flex flex-wrap gap-1.5" aria-label="模板参数">
           {entries.map(([key, value]) => {
-            const label = props?.[key]?.title ?? key
+            const prop = props?.[key]
+            const label = prop?.title ?? key
             return (
               <span
                 key={key}
@@ -57,7 +54,7 @@ function TemplateParametersPreview({
               >
                 <span className="shrink-0 text-text-tertiary">{label}</span>
                 <span className="mono-num truncate font-medium text-text-primary">
-                  {formatParamValue(value)}
+                  {formatSchemaParamValue(value, prop)}
                 </span>
               </span>
             )

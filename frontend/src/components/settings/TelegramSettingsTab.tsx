@@ -178,7 +178,7 @@ export function TelegramSettingsTab() {
       <Panel>
         <PanelHeader
           title="通知事件独立配置 (12 项)"
-          description="按事件键增量合并更新，未传字段保持原值；默认全部开启"
+          description="可单独开启或关闭各类通知，默认全部开启，修改后即时生效"
         />
         <PanelBody className="divide-y divide-border-subtle p-0">
           {NOTIFICATION_ROWS.map((row) => {

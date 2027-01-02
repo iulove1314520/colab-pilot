@@ -418,7 +418,7 @@ describe('Colab Pilot Frontend (Contract v0.2.0)', () => {
     const sessionTrigger = screen.getByRole('button', { name: '管理端会话菜单' })
     await user.click(sessionTrigger)
 
-    expect(await screen.findByText('7 天 HttpOnly 安全会话 Cookie')).toBeInTheDocument()
+    expect(await screen.findByText('安全登录会话（有效期 7 天）')).toBeInTheDocument()
     expect(screen.getByText('已认证')).toBeInTheDocument()
     const settingsLink = screen.getByRole('link', { name: /Passkey 与安全设置/ })
     expect(settingsLink).toHaveAttribute('href', '/settings?tab=security')
@@ -453,7 +453,7 @@ describe('Colab Pilot Frontend (Contract v0.2.0)', () => {
     // Session menu reflects programmatic bearer token compatibility without token config button
     expect(screen.queryByRole('button', { name: /配置令牌|令牌已配置/ })).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '管理端会话菜单' }))
-    expect(await screen.findByText('内存 Bearer 令牌会话')).toBeInTheDocument()
+    expect(await screen.findByText('临时访问令牌会话')).toBeInTheDocument()
   })
 
   it('starts with an empty notification list (no hardcoded fake notifications)', () => {

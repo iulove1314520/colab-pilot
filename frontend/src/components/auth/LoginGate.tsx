@@ -207,7 +207,7 @@ export function LoginScreen() {
   const handleAuthenticated = (status: AuthSessionStatus, method: 'passkey' | 'token') => {
     applySessionStatus(status)
     toast.success(
-      method === 'passkey' ? 'Passkey 登录成功' : '登录成功，会话 Cookie 有效期 7 天',
+      method === 'passkey' ? 'Passkey 登录成功' : '登录成功，7 天内免重复登录',
     )
   }
 
@@ -232,7 +232,7 @@ export function LoginScreen() {
           />
 
           <p className="text-center text-caption text-text-tertiary leading-relaxed">
-            登录成功后由服务端下发 7 天 HttpOnly 安全会话 Cookie，刷新页面无需重复输入。
+            登录成功后将保持 7 天安全登录状态，刷新页面无需重复输入。
           </p>
         </div>
       </div>

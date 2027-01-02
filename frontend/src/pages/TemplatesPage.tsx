@@ -290,7 +290,7 @@ export function TemplatesPage() {
       {templates.length === 0 ? (
         <EmptyState
           title="尚未创建部署模板"
-          description="创建模板以复用非敏感标量参数，并支持在 GPU 调度成功后自动部署。"
+          description="创建模板以保存常用运行参数，并支持在 GPU 调度成功后自动部署。"
           action={
             <Button variant="primary" size="sm" onClick={handleOpenCreate}>
               新建模板
