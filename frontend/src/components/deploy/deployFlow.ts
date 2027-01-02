@@ -45,15 +45,6 @@ export function resolveSelectedSession(
   return { session: activePilotSessions[0] ?? null, queryMatched: false }
 }
 
-export function resolveCurrentDeployment(
-  hasDeployments: boolean,
-  lastDeployment: Deployment | null | undefined,
-  firstDeployment: Deployment | undefined,
-): Deployment | null {
-  if (!hasDeployments) return null
-  return lastDeployment ?? firstDeployment ?? null
-}
-
 export interface DeployFlowParams {
   activeSchema: PluginSchema | null
   selectedSessionId: string

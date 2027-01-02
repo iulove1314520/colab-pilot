@@ -37,13 +37,15 @@ export async function invalidateSessionState(
 
 export async function invalidateDeploymentState(
   queryClient: QueryClient,
-  options?: { includeSessions?: boolean },
+  options?: { includeSessions?: boolean; includeList?: boolean },
 ): Promise<void> {
   const tasks: Array<Promise<void>> = [
-    queryClient.invalidateQueries({ queryKey: queryKeys.deployments }),
     queryClient.invalidateQueries({ queryKey: queryKeys.lastDeployment }),
     queryClient.invalidateQueries({ queryKey: queryKeys.dashboard }),
   ]
+  if (options?.includeList !== false) {
+    tasks.push(queryClient.invalidateQueries({ queryKey: queryKeys.deployments }))
+  }
   if (options?.includeSessions) {
     tasks.push(queryClient.invalidateQueries({ queryKey: queryKeys.sessions }))
   }

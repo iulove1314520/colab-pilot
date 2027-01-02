@@ -139,7 +139,6 @@ describe('Idle view polling suppression and WebSocket fallback gating', () => {
     await renderWithProviders(<DeployPage />, ['/deploy'])
 
     const initialLastDep = lastDepSpy.mock.calls.length
-    const initialDeps = depsSpy.mock.calls.length
     const initialLogs = logsSpy.mock.calls.length
 
     await act(async () => {
@@ -147,7 +146,7 @@ describe('Idle view polling suppression and WebSocket fallback gating', () => {
     })
 
     expect(lastDepSpy.mock.calls.length).toBe(initialLastDep)
-    expect(depsSpy.mock.calls.length).toBe(initialDeps)
+    expect(depsSpy).not.toHaveBeenCalled()
     expect(logsSpy.mock.calls.length).toBe(initialLogs)
   })
 
@@ -160,7 +159,6 @@ describe('Idle view polling suppression and WebSocket fallback gating', () => {
     await renderWithProviders(<DeployPage />, ['/deploy'])
 
     const afterMountLastDep = lastDepSpy.mock.calls.length
-    const afterMountDeps = depsSpy.mock.calls.length
     const afterMountLogs = logsSpy.mock.calls.length
 
     // While WS is connected, no deployment polls fire
@@ -168,7 +166,7 @@ describe('Idle view polling suppression and WebSocket fallback gating', () => {
       await vi.advanceTimersByTimeAsync(12_000)
     })
     expect(lastDepSpy.mock.calls.length).toBe(afterMountLastDep)
-    expect(depsSpy.mock.calls.length).toBe(afterMountDeps)
+    expect(depsSpy).not.toHaveBeenCalled()
     expect(logsSpy.mock.calls.length).toBe(afterMountLogs)
 
     // Transition WS to reconnecting -> active deployment hooks immediately resume 4s fallback polling
@@ -179,7 +177,7 @@ describe('Idle view polling suppression and WebSocket fallback gating', () => {
       await vi.advanceTimersByTimeAsync(8_500)
     })
     expect(lastDepSpy.mock.calls.length).toBeGreaterThan(afterMountLastDep)
-    expect(depsSpy.mock.calls.length).toBeGreaterThan(afterMountDeps)
+    expect(depsSpy).not.toHaveBeenCalled()
     expect(logsSpy.mock.calls.length).toBeGreaterThan(afterMountLogs)
 
     // Transition WS back to connected -> polling pauses again
@@ -187,14 +185,13 @@ describe('Idle view polling suppression and WebSocket fallback gating', () => {
       useUiStore.setState({ wsState: 'connected' })
     })
     const afterReconnectLastDep = lastDepSpy.mock.calls.length
-    const afterReconnectDeps = depsSpy.mock.calls.length
     const afterReconnectLogs = logsSpy.mock.calls.length
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(12_000)
     })
     expect(lastDepSpy.mock.calls.length).toBe(afterReconnectLastDep)
-    expect(depsSpy.mock.calls.length).toBe(afterReconnectDeps)
+    expect(depsSpy).not.toHaveBeenCalled()
     expect(logsSpy.mock.calls.length).toBe(afterReconnectLogs)
   })
 

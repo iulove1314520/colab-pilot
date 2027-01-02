@@ -42,6 +42,7 @@ import {
   useUpdateSettings,
 } from '@/hooks'
 import { useInvalidatingMutation } from '@/hooks/useInvalidatingMutation'
+import { handleRealtimeEvent } from '@/hooks/useRealtimeConnection'
 import { useUiStore } from '@/stores/uiStore'
 
 function createPopulatedQueryClient() {
@@ -224,7 +225,7 @@ describe('shared invalidation helpers', () => {
     expect(isInvalidated(qc2, queryKeys.lastDeployment)).toBe(true)
   })
 
-  it('invalidateDeploymentState invalidates deployments, lastDeployment, dashboard, and optionally sessions', async () => {
+  it('invalidateDeploymentState invalidates deployments, lastDeployment, dashboard, and supports includeList and includeSessions', async () => {
     const qc1 = createPopulatedQueryClient()
     await invalidateDeploymentState(qc1)
 
@@ -236,7 +237,49 @@ describe('shared invalidation helpers', () => {
     const qc2 = createPopulatedQueryClient()
     await invalidateDeploymentState(qc2, { includeSessions: true })
 
+    expect(isInvalidated(qc2, queryKeys.deployments)).toBe(true)
     expect(isInvalidated(qc2, queryKeys.sessions)).toBe(true)
+
+    const qc3 = createPopulatedQueryClient()
+    await invalidateDeploymentState(qc3, { includeList: false })
+
+    expect(isInvalidated(qc3, queryKeys.deployments)).toBe(false)
+    expect(isInvalidated(qc3, queryKeys.lastDeployment)).toBe(true)
+    expect(isInvalidated(qc3, queryKeys.dashboard)).toBe(true)
+    expect(isInvalidated(qc3, queryKeys.sessions)).toBe(false)
+  })
+
+  it('handleRealtimeEvent skips deployments list invalidation on deployment.updated while keeping lastDeployment and dashboard active', async () => {
+    const qcUpdated = createPopulatedQueryClient()
+    handleRealtimeEvent(qcUpdated, {
+      sequence: 1,
+      type: 'deployment.updated',
+      at: '2026-01-01T00:00:00Z',
+      resource_id: 'dep_01',
+      request_id: null,
+      log: null,
+    })
+    await Promise.resolve()
+
+    expect(isInvalidated(qcUpdated, queryKeys.deployments)).toBe(false)
+    expect(isInvalidated(qcUpdated, queryKeys.lastDeployment)).toBe(true)
+    expect(isInvalidated(qcUpdated, queryKeys.dashboard)).toBe(true)
+    expect(isInvalidated(qcUpdated, queryKeys.sessions)).toBe(false)
+
+    const qcSucceeded = createPopulatedQueryClient()
+    handleRealtimeEvent(qcSucceeded, {
+      sequence: 2,
+      type: 'deployment.succeeded',
+      at: '2026-01-01T00:01:00Z',
+      resource_id: 'dep_01',
+      request_id: null,
+      log: null,
+    })
+    await Promise.resolve()
+
+    expect(isInvalidated(qcSucceeded, queryKeys.deployments)).toBe(true)
+    expect(isInvalidated(qcSucceeded, queryKeys.lastDeployment)).toBe(true)
+    expect(isInvalidated(qcSucceeded, queryKeys.dashboard)).toBe(true)
   })
 
   it('invalidateAccountState, invalidateTemplateState, invalidateSettingsState, and invalidatePasskeys target their domains', async () => {

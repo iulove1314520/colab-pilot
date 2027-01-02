@@ -4,7 +4,6 @@
   "complexity": {
     "src/api/client.ts": 23,
     "src/components/deploy/schemaUtils.ts": 19,
-    "src/components/deploy/useDeployWorkflow.ts": 16,
     "src/components/layout/TopHeader.tsx": 16,
     "src/components/scheduler/ActiveTaskPanel.tsx": 21,
     "src/pages/DashboardPage.tsx": 45,
@@ -15,7 +14,7 @@
     "src/api/endpoints.ts": 410,
     "src/components/auth/LoginGate.tsx": 404,
     "src/components/deploy/DeployConfigPanel.tsx": 404,
-    "src/components/deploy/useDeployWorkflow.ts": 474,
+    "src/components/deploy/useDeployWorkflow.ts": 463,
     "src/lib/domainLabels.ts": 453
   }
 }
