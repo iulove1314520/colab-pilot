@@ -10,11 +10,12 @@ import {
   usePauseTask,
   usePreflightScheduler,
   useResumeTask,
+  useSettings,
   useTasks,
 } from '@/hooks'
 import { formatApiError, formatErrorCode } from '@/lib/domainLabels'
 import { formatDateTime } from '@/lib/utils'
-import { useDraftStore } from '@/stores/draftStore'
+import { useDraftStore, type SchedulerFormDraft } from '@/stores/draftStore'
 import type {
   Bucket,
   Gpu,
@@ -26,6 +27,14 @@ import type {
   Task,
   TaskState,
 } from '@/types/api'
+import {
+  buildSingleModePolicy,
+  movePriorityCandidate,
+  reorderPriorityCandidate,
+  resolveEffectiveDraft,
+  togglePriorityCandidate,
+  updatePriorityCandidateMinVram,
+} from './schedulerPolicyDraftUtils'
 import type { BoundTemplateIssue } from './templateSelectionUtils'
 import { useBoundTemplateCatalog } from './useBoundTemplateCatalog'
 
@@ -83,15 +92,56 @@ function createGuardedScheduleMutation({
 
 export function useSchedulerWorkflow(activeTab: 'immediate' | 'daily' = 'immediate') {
   const isImmediateTab = activeTab === 'immediate'
-  const draft = useDraftStore((s) => s.schedulerDraft)
+  const storedDraft = useDraftStore((s) => s.schedulerDraft)
+  const policySource = useDraftStore((s) => s.policySource)
   const lastSubmitted = useDraftStore((s) => s.lastSubmittedScheduler)
-  const updateDraft = useDraftStore((s) => s.updateSchedulerDraft)
-  const updatePolicy = useDraftStore((s) => s.updateSchedulerPolicy)
+  const updateDraftStore = useDraftStore((s) => s.updateSchedulerDraft)
   const setDraft = useDraftStore((s) => s.setSchedulerDraft)
+  const resetPolicyToSystem = useDraftStore((s) => s.resetSchedulerPolicyToSystem)
   const recordLastSubmitted = useDraftStore((s) => s.recordLastSubmittedScheduler)
 
   const [preflightResult, setPreflightResult] = React.useState<Preflight | null>(null)
   const [adjustWaitError, setAdjustWaitError] = React.useState<string | null>(null)
+
+  const {
+    data: settingsData,
+    isLoading: settingsLoading,
+    isError: settingsError,
+  } = useSettings()
+
+  const systemDefaultPolicy = settingsData?.policy ?? null
+  const isPolicyCustomized = policySource === 'custom'
+
+  const draft = React.useMemo(
+    () => resolveEffectiveDraft(storedDraft, isPolicyCustomized, systemDefaultPolicy),
+    [storedDraft, isPolicyCustomized, systemDefaultPolicy],
+  )
+
+  const updateDraft = React.useCallback(
+    (patch: Partial<SchedulerFormDraft>) => {
+      if (patch.mode !== undefined || patch.policy !== undefined) {
+        updateDraftStore({
+          mode: patch.mode ?? draft.mode,
+          policy: patch.policy ?? draft.policy,
+          ...(patch.accountId !== undefined ? { accountId: patch.accountId } : {}),
+          ...(patch.templateId !== undefined ? { templateId: patch.templateId } : {}),
+        })
+        return
+      }
+      updateDraftStore(patch)
+    },
+    [draft.mode, draft.policy, updateDraftStore],
+  )
+
+  const updatePolicy = React.useCallback(
+    (patch: Partial<Policy>) => {
+      updateDraftStore({
+        mode: draft.mode,
+        policy: { ...draft.policy, ...patch },
+      })
+    },
+    [draft.mode, draft.policy, updateDraftStore],
+  )
 
   const { data: accountsPage } = useAccounts()
 
@@ -220,13 +270,7 @@ export function useSchedulerWorkflow(activeTab: 'immediate' | 'daily' = 'immedia
   const handleModeChange = React.useCallback(
     (mode: 'single' | 'priority') => {
       if (mode === 'single') {
-        updateDraft({
-          mode: 'single',
-          policy: {
-            ...draft.policy,
-            priority: [draft.policy.priority[0] ?? { gpu: 'L4', min_vram_mib: 0 }],
-          },
-        })
+        updateDraft({ mode: 'single', policy: buildSingleModePolicy(draft.policy) })
         return
       }
       updateDraft({ mode: 'priority' })
@@ -236,53 +280,32 @@ export function useSchedulerWorkflow(activeTab: 'immediate' | 'daily' = 'immedia
 
   const handleToggleGpu = React.useCallback(
     (gpu: Gpu) => {
-      const defaultMinVram = gpu === 'A100' ? 80000 : 0
-      if (draft.mode === 'single') {
-        updatePolicy({ priority: [{ gpu, min_vram_mib: defaultMinVram }] })
+      const { next, blockedLastRemoval } = togglePriorityCandidate(
+        draft.policy.priority,
+        draft.mode,
+        gpu,
+      )
+      if (blockedLastRemoval) {
+        toast.warning('至少保留一个目标 GPU 型号')
         return
       }
-      const exists = draft.policy.priority.some((c) => c.gpu === gpu)
-      if (exists) {
-        if (draft.policy.priority.length === 1) {
-          toast.warning('至少保留一个目标 GPU 型号')
-          return
-        }
-        updatePolicy({
-          priority: draft.policy.priority.filter((c) => c.gpu !== gpu),
-        })
-      } else {
-        updatePolicy({
-          priority: [...draft.policy.priority, { gpu, min_vram_mib: defaultMinVram }],
-        })
-      }
+      updatePolicy({ priority: next })
     },
     [draft.mode, draft.policy.priority, updatePolicy],
   )
 
   const handleMovePriority = React.useCallback(
     (gpu: Gpu, dir: -1 | 1) => {
-      const idx = draft.policy.priority.findIndex((c) => c.gpu === gpu)
-      if (idx === -1) return
-      const nextIdx = idx + dir
-      if (nextIdx < 0 || nextIdx >= draft.policy.priority.length) return
-      const copy = [...draft.policy.priority]
-      const [moved] = copy.splice(idx, 1)
-      copy.splice(nextIdx, 0, moved)
-      updatePolicy({ priority: copy })
+      const next = movePriorityCandidate(draft.policy.priority, gpu, dir)
+      if (next) updatePolicy({ priority: next })
     },
     [draft.policy.priority, updatePolicy],
   )
 
   const handleReorderPriority = React.useCallback(
     (fromGpu: Gpu, toGpu: Gpu) => {
-      if (fromGpu === toGpu) return
-      const copy = [...draft.policy.priority]
-      const fromIdx = copy.findIndex((c) => c.gpu === fromGpu)
-      const toIdx = copy.findIndex((c) => c.gpu === toGpu)
-      if (fromIdx === -1 || toIdx === -1) return
-      const [moved] = copy.splice(fromIdx, 1)
-      copy.splice(toIdx, 0, moved)
-      updatePolicy({ priority: copy })
+      const next = reorderPriorityCandidate(draft.policy.priority, fromGpu, toGpu)
+      if (next) updatePolicy({ priority: next })
     },
     [draft.policy.priority, updatePolicy],
   )
@@ -290,13 +313,18 @@ export function useSchedulerWorkflow(activeTab: 'immediate' | 'daily' = 'immedia
   const handleUpdateCandidateMinVram = React.useCallback(
     (gpu: Gpu, minVramMib: number) => {
       updatePolicy({
-        priority: draft.policy.priority.map((c) =>
-          c.gpu === gpu ? { ...c, min_vram_mib: minVramMib } : c,
-        ),
+        priority: updatePriorityCandidateMinVram(draft.policy.priority, gpu, minVramMib),
       })
     },
     [draft.policy.priority, updatePolicy],
   )
+
+  const handleResetPolicyToSystemDefault = React.useCallback(() => {
+    resetPolicyToSystem(systemDefaultPolicy)
+    toast.success(
+      systemDefaultPolicy ? '已恢复系统默认策略' : '已切换回系统默认策略（待系统设置同步）',
+    )
+  }, [resetPolicyToSystem, systemDefaultPolicy])
 
   const handleRestoreLastSubmitted = React.useCallback(() => {
     if (!lastSubmitted) return
@@ -306,6 +334,10 @@ export function useSchedulerWorkflow(activeTab: 'immediate' | 'daily' = 'immedia
 
   return {
     draft,
+    isPolicyCustomized,
+    systemDefaultPolicy,
+    settingsLoading,
+    settingsError,
     lastSubmitted,
     accounts,
     activeAccountId,
@@ -330,6 +362,7 @@ export function useSchedulerWorkflow(activeTab: 'immediate' | 'daily' = 'immedia
     handleMovePriority,
     handleReorderPriority,
     handleUpdateCandidateMinVram,
+    handleResetPolicyToSystemDefault,
     handleRestoreLastSubmitted,
     preflightMutation,
     startMutation,

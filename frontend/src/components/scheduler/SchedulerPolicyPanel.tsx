@@ -1,11 +1,14 @@
 import { Play, RotateCcw, ShieldCheck } from 'lucide-react'
+import { Link } from 'react-router'
 import { AutoDeployTemplateField } from '@/components/scheduler/AutoDeployTemplateField'
+import { formatGpuChain } from '@/components/scheduler/dailyScheduleUtils'
 import {
   PolicyAdvancedFieldsSection,
   PolicyTimingBudgetFields,
 } from '@/components/scheduler/PolicyNumericFields'
 import { PreflightResultCard } from '@/components/scheduler/PreflightResultCard'
 import type { BoundTemplateIssue } from '@/components/scheduler/templateSelectionUtils'
+import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
 import { Label, SelectField } from '@/components/ui/Input'
@@ -21,8 +24,68 @@ const SCHEDULER_ADVANCED_IDS = {
   retryMult: 'retry-mult',
 } as const
 
+interface PolicySourceStatusStripProps {
+  isPolicyCustomized: boolean
+  systemDefaultPolicy: Policy | null
+  settingsLoading: boolean
+  settingsError: boolean
+}
+
+function PolicySourceStatusStrip({
+  isPolicyCustomized,
+  systemDefaultPolicy,
+  settingsLoading,
+  settingsError,
+}: PolicySourceStatusStripProps) {
+  const defaultChainText = systemDefaultPolicy
+    ? `系统默认：${formatGpuChain(systemDefaultPolicy)}`
+    : settingsLoading
+      ? '正在同步系统默认策略...'
+      : settingsError
+        ? '系统默认策略加载失败，当前使用本地兜底配置'
+        : null
+
+  return (
+    <div
+      data-testid="scheduler-policy-source-strip"
+      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border-subtle bg-bg-inset/60 px-3 py-2"
+    >
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <Badge tone={isPolicyCustomized ? 'warn' : 'info'}>
+          {isPolicyCustomized ? '已自定义覆盖' : '已继承系统默认策略'}
+        </Badge>
+        {isPolicyCustomized && defaultChainText ? (
+          <span className="mono-num truncate text-caption text-text-tertiary">
+            {defaultChainText}
+          </span>
+        ) : !isPolicyCustomized && (settingsError || settingsLoading) && defaultChainText ? (
+          <span
+            className={
+              settingsError
+                ? 'text-caption text-status-warn'
+                : 'text-caption text-text-tertiary'
+            }
+          >
+            {defaultChainText}
+          </span>
+        ) : null}
+      </div>
+      <Link
+        to="/settings#default-policy"
+        className="shrink-0 text-xs font-medium text-accent-text transition-colors hover:underline"
+      >
+        前往系统设置 →
+      </Link>
+    </div>
+  )
+}
+
 interface SchedulerPolicyPanelProps {
   draft: SchedulerFormDraft
+  isPolicyCustomized: boolean
+  systemDefaultPolicy: Policy | null
+  settingsLoading: boolean
+  settingsError: boolean
   hasLastSubmitted: boolean
   accounts: Account[]
   activeAccountId: string
@@ -33,6 +96,7 @@ interface SchedulerPolicyPanelProps {
   isTaskInFlight: boolean
   isPreflighting: boolean
   isStarting: boolean
+  onResetPolicyToSystemDefault: () => void
   onRestoreLastSubmitted: () => void
   onUpdateDraft: (patch: Partial<SchedulerFormDraft>) => void
   onUpdatePolicy: (patch: Partial<Policy>) => void
@@ -42,6 +106,10 @@ interface SchedulerPolicyPanelProps {
 
 export function SchedulerPolicyPanel({
   draft,
+  isPolicyCustomized,
+  systemDefaultPolicy,
+  settingsLoading,
+  settingsError,
   hasLastSubmitted,
   accounts,
   activeAccountId,
@@ -52,12 +120,36 @@ export function SchedulerPolicyPanel({
   isTaskInFlight,
   isPreflighting,
   isStarting,
+  onResetPolicyToSystemDefault,
   onRestoreLastSubmitted,
   onUpdateDraft,
   onUpdatePolicy,
   onPreflight,
   onStart,
 }: SchedulerPolicyPanelProps) {
+  const headerAction =
+    isPolicyCustomized || hasLastSubmitted ? (
+      <>
+        {isPolicyCustomized ? (
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={onResetPolicyToSystemDefault}
+          >
+            <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+            恢复系统默认
+          </Button>
+        ) : null}
+        {hasLastSubmitted ? (
+          <Button type="button" variant="ghost" size="sm" onClick={onRestoreLastSubmitted}>
+            <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+            恢复上次
+          </Button>
+        ) : null}
+      </>
+    ) : null
+
   return (
     <Panel
       data-testid="scheduler-policy-panel"
@@ -66,16 +158,16 @@ export function SchedulerPolicyPanel({
       <PanelHeader
         title="调度策略参数"
         description="自动保存非敏感草稿；自动停止与费用上限由系统设置统一管控"
-        action={
-          hasLastSubmitted ? (
-            <Button variant="ghost" size="sm" onClick={onRestoreLastSubmitted}>
-              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-              恢复上次
-            </Button>
-          ) : null
-        }
+        action={headerAction}
       />
       <PanelBody className="space-y-4">
+        <PolicySourceStatusStrip
+          isPolicyCustomized={isPolicyCustomized}
+          systemDefaultPolicy={systemDefaultPolicy}
+          settingsLoading={settingsLoading}
+          settingsError={settingsError}
+        />
+
         <div>
           <Label htmlFor="sched-account">使用账号</Label>
           <SelectField
