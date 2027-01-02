@@ -110,7 +110,7 @@ export function DefaultPolicyEditor({
                 className={cn(
                   'cursor-pointer rounded-md border px-3 py-1 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50',
                   isSelected
-                    ? 'border-accent bg-accent-muted text-accent'
+                    ? 'border-accent bg-accent-muted text-accent-text'
                     : 'border-border-default bg-bg-inset text-text-secondary hover:border-border-strong hover:text-text-primary',
                 )}
               >
@@ -164,7 +164,7 @@ export function DefaultPolicyEditor({
                       onValueChange={(gb) => handleUpdateCandidateVram(candidate.gpu, gb)}
                       className="mono-num h-auto min-h-0 w-16 rounded-none border-0 bg-transparent px-2 py-1 text-right text-xs focus:border-transparent focus:outline-none"
                     />
-                    <span className="pr-2 text-[11px] text-text-tertiary">GB</span>
+                    <span className="pr-2 text-caption text-text-tertiary">GB</span>
                   </div>
 
                   <div className="flex items-center gap-1">

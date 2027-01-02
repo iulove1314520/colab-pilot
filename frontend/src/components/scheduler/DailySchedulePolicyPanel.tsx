@@ -67,7 +67,7 @@ function InheritedDefaultPolicyCard({
         <span className="text-xs text-text-secondary">默认 GPU 顺位</span>
         <Link
           to="/settings#default-policy"
-          className="text-xs font-medium text-accent transition-colors hover:underline"
+          className="text-xs font-medium text-accent-text transition-colors hover:underline"
         >
           前往系统设置编辑 →
         </Link>
@@ -81,26 +81,26 @@ function InheritedDefaultPolicyCard({
 
           <div className="grid grid-cols-2 gap-3 pt-0.5">
             <div>
-              <div className="text-[11px] text-text-tertiary">最大等待</div>
+              <div className="text-caption text-text-tertiary">最大等待</div>
               <div className="mono-num mt-0.5 text-xs font-medium text-text-primary">
                 {maxWaitMinutes} 分钟
               </div>
             </div>
             <div>
-              <div className="text-[11px] text-text-tertiary">重试退避</div>
+              <div className="text-caption text-text-tertiary">重试退避</div>
               <div className="mono-num mt-0.5 text-xs font-medium text-text-primary">
                 {defaultPolicy.retry.initial_seconds}s → {defaultPolicy.retry.cap_seconds}s · ×
                 {defaultPolicy.retry.multiplier}
               </div>
             </div>
             <div>
-              <div className="text-[11px] text-text-tertiary">全局最低显存</div>
+              <div className="text-caption text-text-tertiary">全局最低显存</div>
               <div className="mono-num mt-0.5 text-xs font-medium text-text-primary">
                 {globalVramGb > 0 ? `≥ ${globalVramGb} GB` : '不限'}
               </div>
             </div>
             <div>
-              <div className="text-[11px] text-text-tertiary">最高费率</div>
+              <div className="text-caption text-text-tertiary">最高费率</div>
               <div className="mono-num mt-0.5 text-xs font-medium text-text-primary">
                 {defaultPolicy.max_cu_per_hour !== null
                   ? `${defaultPolicy.max_cu_per_hour} CU/h`
@@ -119,7 +119,7 @@ function InheritedDefaultPolicyCard({
         </div>
       )}
 
-      <p className="border-t border-border-subtle/70 pt-2 text-[11px] leading-relaxed text-text-tertiary">
+      <p className="border-t border-border-subtle/70 pt-2 text-caption leading-relaxed text-text-tertiary">
         触发时将自动沿用系统设置中的默认策略；如需为每日定时单独配置，请勾选上方覆盖选项。
       </p>
     </div>
@@ -141,7 +141,7 @@ function CustomPolicyEditor({
     <div className="space-y-3 rounded-lg border border-border-subtle bg-bg-subtle/40 p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
-          <div className="text-[11px] text-text-tertiary">目标 GPU 顺位</div>
+          <div className="text-caption text-text-tertiary">目标 GPU 顺位</div>
           <div className="mt-0.5 text-xs font-medium text-text-primary mono-num">
             {formatGpuChain(policy)}
           </div>

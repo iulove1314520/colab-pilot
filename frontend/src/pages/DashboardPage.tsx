@@ -86,7 +86,7 @@ function RecentHistoryContent({
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-left text-xs">
-        <thead className="border-b border-border-subtle bg-bg-subtle/50 text-[11px] text-text-tertiary">
+        <thead className="border-b border-border-subtle bg-bg-subtle/50 text-caption text-text-tertiary">
           <tr>
             <th className="px-4 py-2.5 font-medium">任务 / 实例 ID</th>
             <th className="px-4 py-2.5 font-medium">GPU</th>
@@ -249,14 +249,14 @@ export function DashboardPage() {
           accent
           label="剩余 CU"
           value={balanceCu !== null ? formatNumber(balanceCu, 2) : '不可用'}
-          icon={<Zap className="h-4 w-4 text-accent" />}
+          icon={<Zap className="h-4 w-4 text-accent-text" />}
           subtext={
             isAccountConnected && account ? (
               `账号 ${account.email ?? account.id}`
             ) : (
               <Link
                 to="/account"
-                className="inline-flex items-center gap-1 text-accent hover:underline"
+                className="inline-flex items-center gap-1 text-accent-text hover:underline"
               >
                 连接 Google 账号
                 <ArrowRight className="h-3 w-3" />
@@ -292,7 +292,7 @@ export function DashboardPage() {
             ) : (
               <Link
                 to="/sessions"
-                className="inline-flex items-center gap-1 text-accent hover:underline"
+                className="inline-flex items-center gap-1 text-accent-text hover:underline"
               >
                 管理运行实例
                 <ArrowRight className="h-3 w-3" />
@@ -309,7 +309,7 @@ export function DashboardPage() {
             title="近期算力消费曲线"
             description="按日聚合近期算力消费趋势（未知消费不按 0 累加）"
             action={
-              <Link to="/analytics" className="text-xs text-accent hover:underline">
+              <Link to="/analytics" className="text-xs text-accent-text hover:underline">
                 完整分析
               </Link>
             }
@@ -359,7 +359,7 @@ export function DashboardPage() {
           action={
             <Link
               to="/history"
-              className="inline-flex items-center gap-1 text-xs text-accent hover:underline"
+              className="inline-flex items-center gap-1 text-xs text-accent-text hover:underline"
             >
               查看全部
               <ArrowRight className="h-3 w-3" />

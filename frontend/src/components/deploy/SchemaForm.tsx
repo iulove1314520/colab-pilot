@@ -34,9 +34,9 @@ function FieldFooter({ description, error }: { description?: string; error?: str
   return (
     <>
       {description ? (
-        <p className="mt-1 text-[11px] text-text-tertiary">{description}</p>
+        <p className="mt-1 text-caption text-text-tertiary">{description}</p>
       ) : null}
-      {error ? <p className="mt-1 text-[11px] text-status-danger">{error}</p> : null}
+      {error ? <p className="mt-1 text-caption text-status-danger">{error}</p> : null}
     </>
   )
 }
@@ -89,7 +89,7 @@ function SchemaField({
         <div>
           <div className="text-xs font-medium text-text-primary">{label}</div>
           {prop.description ? (
-            <div className="text-[11px] text-text-tertiary">{prop.description}</div>
+            <div className="text-caption text-text-tertiary">{prop.description}</div>
           ) : null}
         </div>
         <Switch

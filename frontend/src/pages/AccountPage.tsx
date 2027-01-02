@@ -96,8 +96,8 @@ function AccountCard({
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div className="rounded-md border border-border-subtle bg-bg-subtle/40 px-3.5 py-3">
-            <div className="flex items-center gap-1.5 text-[11px] text-text-tertiary">
-              <Zap className="h-3.5 w-3.5 text-accent" />
+            <div className="flex items-center gap-1.5 text-caption text-text-tertiary">
+              <Zap className="h-3.5 w-3.5 text-accent-text" />
               CU 余额
             </div>
             <div className="mono-num mt-1.5 text-lg font-semibold text-text-primary">
@@ -105,24 +105,24 @@ function AccountCard({
             </div>
           </div>
           <div className="rounded-md border border-border-subtle bg-bg-subtle/40 px-3.5 py-3">
-            <div className="text-[11px] text-text-tertiary">账号总消耗速率</div>
+            <div className="text-caption text-text-tertiary">账号总消耗速率</div>
             <div className="mono-num mt-1.5 text-lg font-semibold text-text-primary">
               {acc.rate.cu_per_hour !== null ? formatCuRate(acc.rate.cu_per_hour) : '不可用'}
             </div>
-            <div className="mt-0.5 text-[11px] text-text-tertiary">
+            <div className="mt-0.5 text-caption text-text-tertiary">
               来源：{RATE_SOURCE_LABEL[acc.rate.source]}
             </div>
           </div>
           <div className="rounded-md border border-border-subtle bg-bg-subtle/40 px-3.5 py-3">
-            <div className="text-[11px] text-text-tertiary">当前分配实例数</div>
+            <div className="text-caption text-text-tertiary">当前分配实例数</div>
             <div className="mono-num mt-1.5 text-lg font-semibold text-text-primary">
               {acc.assignment_count !== null ? acc.assignment_count : '不可用'}
             </div>
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 text-[11px] text-text-tertiary">
-          <ShieldCheck className="h-3.5 w-3.5 text-accent" />
+        <div className="flex items-center gap-1.5 text-caption text-text-tertiary">
+          <ShieldCheck className="h-3.5 w-3.5 text-accent-text" />
           <span>
             账号级速率覆盖该账号下的所有 Colab 运行时分配；退出登录前需先释放由 Colab Pilot 管理的实例。
           </span>

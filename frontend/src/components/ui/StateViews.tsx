@@ -85,7 +85,7 @@ export function InlineErrorBanner({
         <div className="min-w-0">
           <p className="font-medium text-text-primary">{title}</p>
           {message ? (
-            <p className="mt-0.5 break-words text-[11px] text-text-secondary">{message}</p>
+            <p className="mt-0.5 break-words text-caption text-text-secondary">{message}</p>
           ) : null}
         </div>
       </div>

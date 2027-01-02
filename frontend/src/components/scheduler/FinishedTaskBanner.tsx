@@ -34,7 +34,7 @@ export function FinishedTaskBanner({
     >
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <span className="font-medium text-text-primary">最近一次调度任务</span>
-        <span className="mono-num text-[11px] text-text-tertiary">{task.id}</span>
+        <span className="mono-num text-caption text-text-tertiary">{task.id}</span>
         <Badge tone={statusMeta.tone} dot>
           {statusMeta.label}
         </Badge>
@@ -48,7 +48,7 @@ export function FinishedTaskBanner({
         <Button
           variant="ghost"
           size="sm"
-          className="text-accent hover:text-accent"
+          className="text-accent-text hover:text-accent-text"
           onClick={onOpenDiagnostics}
         >
           查看日志与尝试记录

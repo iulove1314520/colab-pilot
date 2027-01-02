@@ -49,8 +49,8 @@ export function MobileBottomNav() {
               end={item.path === '/'}
               className={({ isActive }) =>
                 cn(
-                  'flex min-h-[54px] flex-col items-center justify-center gap-1 text-[10px] font-medium transition-colors',
-                  isActive ? 'text-accent' : 'text-text-tertiary',
+                  'flex min-h-[54px] flex-col items-center justify-center gap-1 text-micro font-medium transition-colors',
+                  isActive ? 'text-accent-text' : 'text-text-tertiary',
                 )
               }
             >
@@ -62,7 +62,7 @@ export function MobileBottomNav() {
         <button
           type="button"
           onClick={() => setDrawerOpen(true)}
-          className="flex min-h-[54px] flex-col items-center justify-center gap-1 text-[10px] font-medium text-text-tertiary hover:text-text-primary"
+          className="flex min-h-[54px] flex-col items-center justify-center gap-1 text-micro font-medium text-text-tertiary hover:text-text-primary"
         >
           <Ellipsis className="h-4.5 w-4.5" aria-hidden="true" />
           <span>更多</span>
@@ -81,12 +81,12 @@ export function MobileDrawer() {
   return (
     <DialogPrimitive.Root open={open} onOpenChange={setOpen}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/65 lg:hidden" />
+        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-bg-scrim lg:hidden" />
         <DialogPrimitive.Content
           aria-describedby={undefined}
           onOpenAutoFocus={onOpenAutoFocus}
           onCloseAutoFocus={onCloseAutoFocus}
-          className="pt-safe pb-safe fixed inset-y-0 left-0 z-50 flex w-72 max-w-[82vw] flex-col border-r border-border-default bg-bg-surface shadow-xl focus:outline-none lg:hidden"
+          className="pt-safe pb-safe fixed inset-y-0 left-0 z-50 flex w-72 max-w-[82vw] flex-col border-r border-border-default bg-bg-surface shadow-overlay focus:outline-none lg:hidden"
         >
           <div className="flex h-13 items-center justify-between border-b border-border-subtle px-4">
             <div className="flex items-center gap-2">

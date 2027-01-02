@@ -32,7 +32,7 @@ function DisconnectedHero({ account }: { account: Account | null }) {
       className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-accent-border bg-accent-muted/35 px-4 py-3.5"
     >
       <div className="flex min-w-0 items-start gap-3">
-        <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-accent/15 text-accent">
+        <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-accent/15 text-accent-text">
           <LinkHorizontal className="h-4 w-4" aria-hidden="true" />
         </span>
         <div className="min-w-0">

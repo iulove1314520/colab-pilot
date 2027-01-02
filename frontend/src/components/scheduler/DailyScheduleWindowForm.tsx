@@ -104,14 +104,14 @@ export function DailyScheduleWindowForm({
               {validation.startEndError}
             </p>
           ) : overnight ? (
-            <div className="mt-2 inline-flex items-center gap-1.5 rounded-md border border-accent-border bg-accent-muted px-2.5 py-1 text-[11px] font-medium text-accent">
+            <div className="mt-2 inline-flex items-center gap-1.5 rounded-md border border-accent-border bg-accent-muted px-2.5 py-1 text-caption font-medium text-accent-text">
               <Moon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               <span>
                 跨午夜窗口：结束时间将自动顺延至次日 {endTime} ({timezone})
               </span>
             </div>
           ) : (
-            <p className="mt-1.5 text-[11px] text-text-tertiary">
+            <p className="mt-1.5 text-caption text-text-tertiary">
               支持跨午夜窗口（当结束时间早于开始时间时自动延续至次日）
             </p>
           )}

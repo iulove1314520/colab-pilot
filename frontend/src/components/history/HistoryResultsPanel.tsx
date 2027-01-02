@@ -71,7 +71,7 @@ function HistoryTableRow({
     <tr className="hover:bg-bg-subtle/40 transition-colors">
       <td className="mono-num px-4 py-2.5">
         <div className="font-medium text-text-primary">{row.displayId}</div>
-        {row.region ? <div className="text-[11px] text-text-tertiary">{row.region}</div> : null}
+        {row.region ? <div className="text-caption text-text-tertiary">{row.region}</div> : null}
       </td>
       <td className="whitespace-nowrap px-4 py-2.5 text-text-secondary">{row.gpuLabel}</td>
       <td className="whitespace-nowrap px-4 py-2.5">
@@ -115,7 +115,7 @@ function HistoryMobileCard({
             {row.displayId}
           </div>
           {row.region ? (
-            <div className="mono-num mt-0.5 truncate text-[11px] text-text-tertiary">
+            <div className="mono-num mt-0.5 truncate text-caption text-text-tertiary">
               {row.region}
             </div>
           ) : null}
@@ -130,19 +130,19 @@ function HistoryMobileCard({
 
       <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
         <div className="flex min-w-0 items-center justify-between gap-2">
-          <span className="shrink-0 text-[11px] text-text-tertiary">等待时长</span>
+          <span className="shrink-0 text-caption text-text-tertiary">等待时长</span>
           <span className="mono-num truncate text-text-secondary">{row.waitLabel}</span>
         </div>
         <div className="flex min-w-0 items-center justify-between gap-2">
-          <span className="shrink-0 text-[11px] text-text-tertiary">运行时长</span>
+          <span className="shrink-0 text-caption text-text-tertiary">运行时长</span>
           <span className="mono-num truncate text-text-secondary">{row.uptimeLabel}</span>
         </div>
         <div className="flex min-w-0 items-center justify-between gap-2">
-          <span className="shrink-0 text-[11px] text-text-tertiary">实测消费</span>
+          <span className="shrink-0 text-caption text-text-tertiary">实测消费</span>
           <span className="mono-num truncate text-text-primary">{row.measuredCuLabel}</span>
         </div>
         <div className="flex min-w-0 items-center justify-between gap-2">
-          <span className="shrink-0 text-[11px] text-text-tertiary">时间</span>
+          <span className="shrink-0 text-caption text-text-tertiary">时间</span>
           <span className="mono-num truncate text-text-tertiary">{row.createdAtLabel}</span>
         </div>
       </div>
@@ -215,7 +215,7 @@ export function HistoryResultsPanel({
               <span
                 role="status"
                 aria-live="polite"
-                className="text-[11px] text-text-tertiary"
+                className="text-caption text-text-tertiary"
               >
                 更新中…
               </span>
@@ -270,7 +270,7 @@ export function HistoryResultsPanel({
             )}
           >
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-border-subtle bg-bg-subtle/50 text-[11px] text-text-tertiary">
+              <thead className="border-b border-border-subtle bg-bg-subtle/50 text-caption text-text-tertiary">
                 <tr>
                   <th className="whitespace-nowrap px-4 py-2.5 font-medium">任务 / 实例</th>
                   <th className="whitespace-nowrap px-4 py-2.5 font-medium">GPU</th>

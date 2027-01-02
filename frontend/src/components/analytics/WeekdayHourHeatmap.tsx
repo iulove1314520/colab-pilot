@@ -113,7 +113,7 @@ const WeekdayHourHeatmapGrid = React.memo(function WeekdayHourHeatmapGrid({
   return (
     <div className="overflow-x-auto pb-2">
       <div className="min-w-[880px]">
-        <div className="mb-1.5 grid grid-cols-[44px_repeat(24,minmax(0,1fr))] gap-1 text-center text-[10px] text-text-tertiary mono-num">
+        <div className="mb-1.5 grid grid-cols-[44px_repeat(24,minmax(0,1fr))] gap-1 text-center text-micro text-text-tertiary mono-num">
           <div />
           {HOURS.map((h) => (
             <div key={h}>{h}</div>
@@ -126,7 +126,7 @@ const WeekdayHourHeatmapGrid = React.memo(function WeekdayHourHeatmapGrid({
               key={day.iso}
               className="grid grid-cols-[44px_repeat(24,minmax(0,1fr))] items-center gap-1"
             >
-              <span className="text-[11px] text-text-secondary">{day.label}</span>
+              <span className="text-caption text-text-secondary">{day.label}</span>
               {HOURS.map((hour) => {
                 const key = `${day.iso}-${hour}`
                 const bucket = cellMap.get(key)
@@ -148,7 +148,7 @@ const WeekdayHourHeatmapGrid = React.memo(function WeekdayHourHeatmapGrid({
                     onMouseEnter={() => onHoverCell(cellData)}
                     onFocus={() => onHoverCell(cellData)}
                     aria-label={display.ariaLabel}
-                    className={`relative flex h-7 w-full items-center justify-center rounded-[3px] border text-[10px] font-medium mono-num leading-none transition-transform hover:scale-105 hover:border-text-primary/60 cursor-pointer ${
+                    className={`relative flex h-7 w-full items-center justify-center rounded-2xs border text-micro font-medium mono-num leading-none transition-transform hover:scale-105 hover:border-text-primary/60 cursor-pointer ${
                       isSelected
                         ? 'ring-2 ring-accent ring-offset-1 ring-offset-bg-surface'
                         : ''
@@ -179,33 +179,33 @@ const WeekdayHourHeatmapGrid = React.memo(function WeekdayHourHeatmapGrid({
 
 function HeatmapLegend() {
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1.5 text-[11px] text-text-tertiary sm:gap-2">
+    <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1.5 text-caption text-text-tertiary sm:gap-2">
       <span className="inline-flex items-center gap-1">
-        <span className="heat-insufficient-cell inline-block h-3 w-3 rounded-[2px] border border-border-default" />
+        <span className="heat-insufficient-cell inline-block h-3 w-3 rounded-2xs border border-border-default" />
         无样本 (0)
       </span>
       <span className="inline-flex items-center gap-1">
-        <span className="inline-block h-3 w-3 rounded-[2px]" style={HEAT_CELL_STYLE_0} />
+        <span className="inline-block h-3 w-3 rounded-2xs" style={HEAT_CELL_STYLE_0} />
         0%
       </span>
       <span className="inline-flex items-center gap-1">
-        <span className="inline-block h-3 w-3 rounded-[2px]" style={HEAT_CELL_STYLE_LOW} />
+        <span className="inline-block h-3 w-3 rounded-2xs" style={HEAT_CELL_STYLE_LOW} />
         1–39%
       </span>
       <span className="inline-flex items-center gap-1">
-        <span className="inline-block h-3 w-3 rounded-[2px]" style={HEAT_CELL_STYLE_MID} />
+        <span className="inline-block h-3 w-3 rounded-2xs" style={HEAT_CELL_STYLE_MID} />
         40–69%
       </span>
       <span className="inline-flex items-center gap-1">
-        <span className="inline-block h-3 w-3 rounded-[2px]" style={HEAT_CELL_STYLE_HIGH} />
+        <span className="inline-block h-3 w-3 rounded-2xs" style={HEAT_CELL_STYLE_HIGH} />
         70–99%
       </span>
       <span className="inline-flex items-center gap-1">
-        <span className="inline-block h-3 w-3 rounded-[2px]" style={HEAT_CELL_STYLE_100} />
+        <span className="inline-block h-3 w-3 rounded-2xs" style={HEAT_CELL_STYLE_100} />
         100%
       </span>
       <span className="inline-flex items-center gap-1">
-        <span className="relative inline-block h-3 w-3 rounded-[2px] border border-dashed border-text-secondary/70 bg-bg-subtle">
+        <span className="relative inline-block h-3 w-3 rounded-2xs border border-dashed border-text-secondary/70 bg-bg-subtle">
           <span className="absolute right-0.5 top-0.5 h-1 w-1 rounded-full bg-text-secondary" />
         </span>
         样本少 (1–4)
@@ -313,7 +313,7 @@ export function WeekdayHourHeatmap({ heatmapTimezone }: { heatmapTimezone: strin
                 <span
                   role="status"
                   aria-live="polite"
-                  className="text-[11px] text-text-tertiary"
+                  className="text-caption text-text-tertiary"
                 >
                   更新中…
                 </span>

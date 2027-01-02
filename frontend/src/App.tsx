@@ -84,7 +84,7 @@ export function AppRoutes() {
 }
 
 export function App() {
-  const theme = useUiStore((s) => s.theme)
+  const resolvedTheme = useUiStore((s) => s.resolvedTheme)
 
   return (
     <QueryClientProvider client={queryClient}>
@@ -97,12 +97,13 @@ export function App() {
         position="top-right"
         offset={{ top: 'calc(env(safe-area-inset-top, 0px) + 64px)' }}
         mobileOffset={{ top: 'calc(env(safe-area-inset-top, 0px) + 64px)' }}
-        theme={theme === 'light' ? 'light' : 'dark'}
+        theme={resolvedTheme}
         toastOptions={{
           style: {
             background: 'var(--bg-elevated)',
             border: '1px solid var(--border-default)',
             color: 'var(--text-primary)',
+            boxShadow: 'var(--elevation-popover)',
             fontSize: '12px',
           },
         }}

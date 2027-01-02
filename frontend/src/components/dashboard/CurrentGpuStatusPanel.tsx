@@ -285,7 +285,7 @@ export function CurrentGpuStatusPanel({
           title="当前 GPU 状态"
           description={formatPanelDescription(primarySession, provider)}
           action={
-            <Link to="/sessions" className="text-xs text-accent hover:underline">
+            <Link to="/sessions" className="text-xs text-accent-text hover:underline">
               详情
             </Link>
           }

@@ -174,7 +174,7 @@ function AuthCredentialsForm({
           </Button>
           <div className="relative flex items-center py-0.5">
             <div className="flex-1 border-t border-border-subtle" />
-            <span className="px-2.5 text-[11px] text-text-tertiary">或使用管理端令牌</span>
+            <span className="px-2.5 text-caption text-text-tertiary">或使用管理端令牌</span>
             <div className="flex-1 border-t border-border-subtle" />
           </div>
         </>
@@ -231,14 +231,14 @@ export function LoginScreen() {
           </p>
         </div>
 
-        <div className="rounded-lg border border-border-default bg-bg-surface p-5 shadow-sm space-y-4">
+        <div className="rounded-lg border border-border-default bg-bg-surface p-5 shadow-surface space-y-4">
           <AuthCredentialsForm
             tokenInputId="login-operator-token"
             submitLabel="登录管理面板"
             onAuthenticated={handleAuthenticated}
           />
 
-          <p className="text-center text-[11px] text-text-tertiary leading-relaxed">
+          <p className="text-center text-caption text-text-tertiary leading-relaxed">
             登录成功后由服务端下发 7 天 HttpOnly 安全会话 Cookie，刷新页面无需重复输入。
           </p>
         </div>
@@ -267,7 +267,7 @@ function BackendUnreachableScreen({
           </p>
         </div>
 
-        <div className="rounded-lg border border-border-default bg-bg-surface p-5 shadow-sm space-y-4">
+        <div className="rounded-lg border border-border-default bg-bg-surface p-5 shadow-surface space-y-4">
           <div
             role="alert"
             className="flex items-start gap-2.5 rounded-md border border-status-warn/30 bg-status-warn-bg px-3 py-2.5 text-xs text-status-warn"
@@ -391,7 +391,7 @@ export function AuthGate({
     return (
       <div className="flex min-h-dvh w-full items-center justify-center bg-bg-base text-text-secondary">
         <div className="flex items-center gap-2 text-xs">
-          <LoaderCircle className="h-4 w-4 animate-spin text-accent" />
+          <LoaderCircle className="h-4 w-4 animate-spin text-accent-text" />
           <span>正在验证会话状态...</span>
         </div>
       </div>

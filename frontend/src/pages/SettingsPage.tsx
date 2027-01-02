@@ -372,7 +372,7 @@ export function SettingsPage() {
                 onValueChange={(next) => updateForm({ max_session_cu: next })}
               />
               {showRaiseOnlyHint ? (
-                <p className="mt-1 text-[11px] text-status-warn">
+                <p className="mt-1 text-caption text-status-warn">
                   会话运行中仅允许调高于当前值（当前 {data.max_session_cu} CU）
                 </p>
               ) : null}
@@ -419,7 +419,7 @@ export function SettingsPage() {
               <span className="mono-num font-medium text-text-primary">
                 最大并发调度数：{form.max_concurrent_requests}
               </span>
-              <span className="text-[11px] text-text-tertiary">
+              <span className="text-caption text-text-tertiary">
                 单账号单实例并发由后端强制约束
               </span>
             </div>
@@ -435,7 +435,7 @@ export function SettingsPage() {
               <div className="text-xs font-medium text-text-primary">
                 部署失败自动释放实例
               </div>
-              <div className="text-[11px] text-text-tertiary">
+              <div className="text-caption text-text-tertiary">
                 当自动部署阶段失败时，立即释放 GPU 运行时避免空转计费
               </div>
             </div>
@@ -515,7 +515,7 @@ export function SettingsPage() {
                 >
                   <div>
                     <div className="font-medium text-text-primary">{pk.label}</div>
-                    <div className="mono-num mt-0.5 text-[11px] text-text-tertiary">
+                    <div className="mono-num mt-0.5 text-caption text-text-tertiary">
                       创建于 {formatDateTime(pk.created_at)}
                       {pk.last_used_at
                         ? ` · 最近使用 ${formatDateTime(pk.last_used_at)}`

@@ -110,7 +110,7 @@ export function HistoryFilterBar({
                   <Label htmlFor={dateToId} className="mb-0">
                     结束日期
                   </Label>
-                  <span className="whitespace-nowrap text-[11px] text-text-tertiary">
+                  <span className="whitespace-nowrap text-caption text-text-tertiary">
                     {timezoneLabel}
                   </span>
                 </div>

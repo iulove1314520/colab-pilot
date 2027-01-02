@@ -61,9 +61,9 @@ export function PolicyTimingBudgetFields({
                     })
                   }}
                   className={cn(
-                    'cursor-pointer rounded border px-2 py-0.5 text-[11px] transition-colors',
+                    'cursor-pointer rounded border px-2 py-0.5 text-caption transition-colors',
                     isActive
-                      ? 'border-accent bg-accent-muted font-medium text-accent'
+                      ? 'border-accent bg-accent-muted font-medium text-accent-text'
                       : 'border-border-subtle bg-bg-subtle/60 text-text-secondary hover:text-text-primary',
                   )}
                 >
@@ -141,7 +141,7 @@ export function PolicyAdvancedFieldsSection({
       >
         <div className="min-w-0">
           <div className="text-xs font-medium text-text-primary">{title}</div>
-          <div className="mt-0.5 truncate text-[11px] text-text-tertiary">
+          <div className="mt-0.5 truncate text-caption text-text-tertiary">
             {formatAdvancedPolicySummary(policy)}
           </div>
         </div>

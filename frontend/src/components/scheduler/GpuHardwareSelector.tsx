@@ -33,7 +33,7 @@ export function GpuHardwareSelector({
               type="button"
               onClick={() => onModeChange('single')}
               className={cn(
-                'rounded-[4px] px-2.5 py-1 font-medium transition-colors cursor-pointer',
+                'rounded-xs px-2.5 py-1 font-medium transition-colors cursor-pointer',
                 mode === 'single'
                   ? 'bg-accent text-white'
                   : 'text-text-secondary hover:text-text-primary',
@@ -45,7 +45,7 @@ export function GpuHardwareSelector({
               type="button"
               onClick={() => onModeChange('priority')}
               className={cn(
-                'rounded-[4px] px-2.5 py-1 font-medium transition-colors cursor-pointer',
+                'rounded-xs px-2.5 py-1 font-medium transition-colors cursor-pointer',
                 mode === 'priority'
                   ? 'bg-accent text-white'
                   : 'text-text-secondary hover:text-text-primary',
@@ -86,7 +86,7 @@ export function GpuHardwareSelector({
                   <div className="flex min-w-0 items-center gap-2.5">
                     <span
                       className={cn(
-                        'flex h-5 w-5 shrink-0 items-center justify-center rounded-[4px] border text-[11px] font-semibold mono-num',
+                        'flex h-5 w-5 shrink-0 items-center justify-center rounded-xs border text-caption font-semibold mono-num',
                         isSelected
                           ? 'border-accent bg-accent text-white'
                           : 'border-border-strong text-transparent',
@@ -115,7 +115,7 @@ export function GpuHardwareSelector({
 
               <div className="mt-3 grid grid-cols-3 gap-2 border-t border-border-subtle/70 pt-2.5 text-xs">
                 <div>
-                  <span className="block text-[10px] text-text-tertiary">参考费率</span>
+                  <span className="block text-micro text-text-tertiary">参考费率</span>
                   <span className="mono-num font-medium text-text-primary">
                     {hw.rate.cu_per_hour !== null
                       ? formatCuRate(hw.rate.cu_per_hour)
@@ -123,15 +123,15 @@ export function GpuHardwareSelector({
                   </span>
                 </div>
                 <div>
-                  <span className="block text-[10px] text-text-tertiary">历史成功率</span>
-                  <span className="mono-num font-medium text-accent">
+                  <span className="block text-micro text-text-tertiary">历史成功率</span>
+                  <span className="mono-num font-medium text-accent-text">
                     {stat && stat.success_ratio !== null
                       ? `${formatNumber(stat.success_ratio * 100, 1)}%`
                       : '--'}
                   </span>
                 </div>
                 <div>
-                  <span className="block text-[10px] text-text-tertiary">平均等待</span>
+                  <span className="block text-micro text-text-tertiary">平均等待</span>
                   <span className="mono-num font-medium text-text-secondary">
                     {stat && stat.average_wait_seconds !== null
                       ? formatDurationSeconds(stat.average_wait_seconds)
