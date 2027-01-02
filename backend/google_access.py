@@ -28,10 +28,12 @@ from google_refresh import (
     InflightRead,
     Vault,
     build_snapshot,
+    exchange,
     fetch_colab_snapshot,
     fetch_userinfo,
     list_hardware,
     merged_sessions,
+    read_degraded,
     refresh_credentials,
     remote_session,
     start_flow,
@@ -62,16 +64,6 @@ class ReadSession(AuthorizedSession):
 
 
 _BASE_READ_REQUEST = ReadSession.request
-
-
-def exchange(flow, code):
-    flow.oauth2session.scope = None
-    token = flow.fetch_token(code=code, timeout=15)
-    flow.oauth2session.scope = token.get("scope")
-    creds = flow.credentials
-    if not creds.refresh_token:
-        raise Problem("auth_expired", 403)
-    return creds
 
 
 class GoogleAccess:
@@ -194,8 +186,10 @@ class GoogleAccess:
                 sampled_at=None,
             )
 
+        result = self.db.mutate(ctx, data, save, finalize=True)
         self.invalidate_cache()
-        return self.db.mutate(ctx, data, save, finalize=True)
+        self.alert(identifier, "account.auth_expired", False)
+        return result
 
     def logout(self, ctx: CommandContext, id):
         with self.lock:
@@ -312,6 +306,9 @@ class GoogleAccess:
                     self._inflight = None
             inflight.event.set()
 
+    def read_degraded(self):
+        return read_degraded(self)
+
 
 def router(access):
     api = APIRouter(prefix="/api/v1")
@@ -329,14 +326,14 @@ def router(access):
         return access.logout(command_context(request), id)
 
     def read_account():
-        return access.read()[0]
+        return access.read_degraded()[0]
 
     def get_session(id: str):
         with access.db.transaction() as store:
             local = store.get(Session, id, False)
         if local is not None and local.status != "released":
             return local
-        _, remote = access.read()
+        _, remote = access.read_degraded()
         match = next((item for item in remote if item.id == id), local)
         if match is None:
             raise Problem("not_found", 404)
@@ -366,7 +363,9 @@ def router(access):
     mount_readonly(
         api,
         access.db,
-        session_exists=lambda sid: any(item.id == sid for item in access.read()[1]),
+        session_exists=lambda sid: any(
+            item.id == sid for item in access.read_degraded()[1]
+        ),
     )
     templates.mount(
         api,

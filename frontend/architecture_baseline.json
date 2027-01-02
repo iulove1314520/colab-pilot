@@ -5,7 +5,7 @@
     "src/api/client.ts": 23,
     "src/components/deploy/schemaUtils.ts": 31,
     "src/components/deploy/useDeployWorkflow.ts": 17,
-    "src/components/layout/TopHeader.tsx": 19,
+    "src/components/layout/TopHeader.tsx": 16,
     "src/components/scheduler/ActiveTaskPanel.tsx": 21,
     "src/pages/DashboardPage.tsx": 45,
     "src/pages/SessionsPage.tsx": 31,

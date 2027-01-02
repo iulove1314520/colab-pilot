@@ -149,18 +149,39 @@ def test_readonly(tmp_path, monkeypatch, caplog):
 
 
 @pytest.mark.parametrize(
-    "code,expected",
-    [(429, "rate_limited"), (401, "auth_expired"), (403, "permission_denied")],
+    "code,expected,degraded_status",
+    [
+        (429, "rate_limited", "unavailable"),
+        (401, "auth_expired", "expired"),
+        (403, "permission_denied", "expired"),
+    ],
 )
-def test_provider_errors(tmp_path, monkeypatch, code, expected):
+def test_provider_errors(tmp_path, monkeypatch, code, expected, degraded_status):
     seen = fake_google(monkeypatch, code)
     with live_client(tmp_path, monkeypatch) as c:
-        authorize(c)
+        account_id = authorize(c)
         res = c.get("/api/v1/accounts")
-        assert res.json()["code"] == expected
+        assert res.status_code == 200
+        item = res.json()["items"][0]
+        assert item["id"] == account_id
+        assert item["email"] == "demo@example.invalid"
+        assert item["status"] == degraded_status
+        assert item["balance_cu"] is None
+        assert item["assignment_count"] is None
+        assert item["sampled_at"] is None
+        assert item["rate"]["source"] == "unavailable"
+        preflight = c.post(
+            "/api/v1/scheduler/preflight",
+            json={"account_id": account_id},
+            headers={"Idempotency-Key": "preflight-error-check"},
+        )
+        assert preflight.json()["code"] == expected
         if code == 429:
-            assert res.headers["retry-after"] == "120"
-            assert c.get("/api/v1/accounts").status_code == 429
+            assert preflight.status_code == 429
+            assert int(preflight.headers["retry-after"]) > 0
+            second = c.get("/api/v1/accounts")
+            assert second.status_code == 200
+            assert second.json()["items"][0]["status"] == "unavailable"
             assert len(seen) == 2
 
 

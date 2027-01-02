@@ -36,6 +36,7 @@ READ_ERRORS = (
     client.ColabRequestError,
     requests.RequestException,
     RefreshError,
+    OAuth2Error,
     TransportError,
     AttributeError,
 )
@@ -93,6 +94,16 @@ def start_flow():
         authorization_url=url,
         expires_at=now() + timedelta(minutes=5),
     )
+
+
+def exchange(flow, code):
+    flow.oauth2session.scope = None
+    token = flow.fetch_token(code=code, timeout=15)
+    flow.oauth2session.scope = token.get("scope")
+    creds = flow.credentials
+    if not creds.refresh_token:
+        raise Problem("auth_expired", 403)
+    return creds
 
 
 def translate(exc):
@@ -215,8 +226,45 @@ def list_hardware(allow_allocate: bool):
     ]
 
 
+def build_degraded_account(
+    account_id: str, email: str | None, problem: Problem
+) -> Account:
+    """Synthesize a degraded Account when Vault exists but Google refresh/fetch fails."""
+    status = (
+        "expired"
+        if problem.code in ("auth_expired", "permission_denied")
+        else "unavailable"
+    )
+    return Account(
+        id=account_id,
+        email=email,
+        status=status,
+        balance_cu=None,
+        rate=runtime_common.unavailable_rate(),
+        assignment_count=None,
+        sampled_at=None,
+    )
+
+
+def read_degraded(access):
+    """Read Google account/sessions, degrading Problem failures to an Account snapshot."""
+    try:
+        return access.read()
+    except Problem as problem:
+        vault = access.vault()
+        if not vault:
+            return None, []
+        email = None
+        try:
+            _, email = json.loads(access.cipher.decrypt(vault.ciphertext.encode()))
+        except (InvalidToken, ValueError, TypeError):
+            email = None
+        return build_degraded_account(vault.id, email, problem), []
+
+
 def merged_sessions(access):
-    _, remote = access.read()
+    read_fn = getattr(access, "read_degraded", access.read)
+    _, remote = read_fn()
     with access.db.transaction() as store:
         local = {s.id: s for s in store.all(Session)}
     by_id = {s.id: s for s in remote}

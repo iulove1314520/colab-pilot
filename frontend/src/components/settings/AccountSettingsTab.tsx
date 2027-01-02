@@ -1,22 +1,16 @@
 import * as React from 'react'
-import {
-  ExternalLink,
-  LogIn,
-  LogOut,
-  RefreshCw,
-  ShieldCheck,
-  TriangleAlert,
-  Zap,
-} from 'lucide-react'
+import { LogIn, LogOut, RefreshCw, ShieldCheck, TriangleAlert, Zap } from 'lucide-react'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Callout } from '@/components/ui/Callout'
 import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
-import { Dialog, DialogContent } from '@/components/ui/Dialog'
-import { Input, Label } from '@/components/ui/Input'
-import { EmptyState, ErrorState, PageLoadingSkeleton } from '@/components/ui/StateViews'
+import {
+  EmptyState,
+  InlineErrorBanner,
+  PageLoadingSkeleton,
+} from '@/components/ui/StateViews'
 import {
   useAccounts,
   useCompleteGoogleOAuth,
@@ -25,8 +19,13 @@ import {
   useStartGoogleOAuth,
 } from '@/hooks'
 import { ACCOUNT_STATUS_BADGE, RATE_SOURCE_LABEL } from '@/lib/domainLabels'
-import { formatCuRate, formatDateTime, formatNumber, formatRelativeTime } from '@/lib/utils'
+import { formatCuRate, formatNumber, formatRelativeTime } from '@/lib/utils'
 import type { Account, Health, OAuthStartResponse } from '@/types/api'
+import { AccountOAuthDialog } from './AccountOAuthDialog'
+
+function getErrorMessage(err: unknown, fallback: string): string {
+  return err instanceof Error ? err.message : fallback
+}
 
 function getNonColabNotice(health: Health | undefined): string | null {
   if (!health || health.provider === 'colab') return null
@@ -40,16 +39,21 @@ function AccountCard({
   acc,
   canManageGoogleAuth,
   oauthPending,
+  isRefreshing,
+  onRefresh,
   onReauthorize,
   onLogoutClick,
 }: {
   acc: Account
   canManageGoogleAuth: boolean
   oauthPending: boolean
+  isRefreshing: boolean
+  onRefresh: () => void
   onReauthorize: () => void
   onLogoutClick: (account: Account) => void
 }) {
-  const isExpired = acc.status === 'expired' || acc.status === 'unavailable'
+  const isExpired = acc.status === 'expired'
+  const isUnavailable = acc.status === 'unavailable'
   return (
     <Panel>
       <PanelHeader
@@ -61,7 +65,7 @@ function AccountCard({
             </Badge>
           </div>
         }
-        description={`账号 ID: ${acc.id}${acc.sampled_at ? ` · 采样于 ${formatRelativeTime(acc.sampled_at)}` : ''}`}
+        description={`账号 ID: ${acc.id}${acc.sampled_at ? ` · 采样于 ${formatRelativeTime(acc.sampled_at)}` : ' · 暂无最新采样'}`}
         action={
           <Button
             variant="danger"
@@ -85,13 +89,50 @@ function AccountCard({
                 variant="primary"
                 size="sm"
                 disabled={!canManageGoogleAuth || oauthPending}
+                loading={oauthPending}
                 onClick={onReauthorize}
               >
                 重新授权
               </Button>
             }
           >
-            <span>Google 授权已失效，请重新完成 OAuth 授权。</span>
+            <span>
+              Google 授权已失效，本地任务与会话仍可查看。请重新完成 OAuth 授权以恢复 Colab
+              同步（支持弹窗拦截直达链接）。
+            </span>
+          </Callout>
+        ) : null}
+
+        {isUnavailable ? (
+          <Callout
+            tone="warn"
+            role="status"
+            icon={<TriangleAlert className="h-4 w-4" />}
+            action={
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  loading={isRefreshing}
+                  onClick={onRefresh}
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  重试同步
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={!canManageGoogleAuth || oauthPending}
+                  onClick={onReauthorize}
+                >
+                  重新授权
+                </Button>
+              </div>
+            }
+          >
+            <span>
+              暂时无法连接 Google Colab 接口，可能是网络波动或上游服务临时不可用，本地任务与会话仍可查看。
+            </span>
           </Callout>
         ) : null}
 
@@ -136,9 +177,10 @@ function AccountCard({
 export function AccountSettingsTab() {
   const [oauthFlow, setOauthFlow] = React.useState<OAuthStartResponse | null>(null)
   const [oauthCode, setOauthCode] = React.useState('')
+  const [popupBlocked, setPopupBlocked] = React.useState(false)
   const [logoutTarget, setLogoutTarget] = React.useState<Account | null>(null)
 
-  const { data: page, isLoading, isError, refetch, isFetching } = useAccounts()
+  const { data: page, isLoading, isError, error, refetch, isFetching } = useAccounts()
   const { data: health } = useHealth()
   const canManageGoogleAuth = health?.provider === 'colab'
   const nonColabNotice = getNonColabNotice(health)
@@ -147,18 +189,20 @@ export function AccountSettingsTab() {
     onSuccess: (flow) => {
       setOauthFlow(flow)
       setOauthCode('')
-      window.open(flow.authorization_url, '_blank', 'noopener,noreferrer')
+      const popup = window.open(flow.authorization_url, '_blank', 'noopener,noreferrer')
+      setPopupBlocked(popup === null)
     },
-    onError: (err) => toast.error(err instanceof Error ? err.message : '启动 Google OAuth 失败'),
+    onError: (err) => toast.error(getErrorMessage(err, '启动 Google OAuth 失败')),
   })
 
   const completeOAuthMutation = useCompleteGoogleOAuth({
     onSuccess: () => {
       setOauthFlow(null)
       setOauthCode('')
+      setPopupBlocked(false)
       toast.success('Google 账号授权成功')
     },
-    onError: (err) => toast.error(err instanceof Error ? err.message : '提交授权码失败'),
+    onError: (err) => toast.error(getErrorMessage(err, '提交授权码失败')),
   })
 
   const logoutMutation = useLogoutAccount({
@@ -168,15 +212,25 @@ export function AccountSettingsTab() {
     },
     onError: (err) => {
       setLogoutTarget(null)
-      toast.error(err instanceof Error ? err.message : '退出登录失败')
+      toast.error(getErrorMessage(err, '退出登录失败'))
     },
   })
 
-  if (isLoading) return <PageLoadingSkeleton cards={2} />
-  if (isError || !page) return <ErrorState onRetry={() => void refetch()} />
+  const closeOAuthDialog = () => {
+    setOauthFlow(null)
+    setOauthCode('')
+    setPopupBlocked(false)
+  }
 
-  const accounts = page.items
+  if (isLoading) return <PageLoadingSkeleton cards={2} />
+
+  const accounts = page?.items ?? []
   const oauthStartDisabled = !canManageGoogleAuth || startOAuthMutation.isPending
+  const accountsErrorMessage = getErrorMessage(
+    error,
+    '无法获取 Google 账号状态，请重试或直接发起 OAuth 授权。',
+  )
+  const showEmptyState = !isError && accounts.length === 0
 
   return (
     <div className="space-y-4">
@@ -218,7 +272,29 @@ export function AccountSettingsTab() {
         </Callout>
       ) : null}
 
-      {accounts.length === 0 ? (
+      {isError ? (
+        <InlineErrorBanner
+          title="Google 账号状态加载失败"
+          message={accountsErrorMessage}
+          onRetry={() => void refetch()}
+          isRetrying={isFetching}
+        />
+      ) : null}
+
+      {accounts.map((acc) => (
+        <AccountCard
+          key={acc.id}
+          acc={acc}
+          canManageGoogleAuth={canManageGoogleAuth}
+          oauthPending={startOAuthMutation.isPending}
+          isRefreshing={isFetching}
+          onRefresh={() => void refetch()}
+          onReauthorize={() => startOAuthMutation.mutate()}
+          onLogoutClick={setLogoutTarget}
+        />
+      ))}
+
+      {showEmptyState ? (
         <EmptyState
           title="尚未连接 Google 账号"
           description={
@@ -238,97 +314,19 @@ export function AccountSettingsTab() {
             </Button>
           }
         />
-      ) : (
-        accounts.map((acc) => (
-          <AccountCard
-            key={acc.id}
-            acc={acc}
-            canManageGoogleAuth={canManageGoogleAuth}
-            oauthPending={startOAuthMutation.isPending}
-            onReauthorize={() => startOAuthMutation.mutate()}
-            onLogoutClick={setLogoutTarget}
-          />
-        ))
-      )}
+      ) : null}
 
-      {/* Two-step Google OAuth Code Exchange Dialog */}
-      <Dialog
-        open={Boolean(oauthFlow)}
-        onOpenChange={(open) => {
-          if (!open) {
-            setOauthFlow(null)
-            setOauthCode('')
-          }
-        }}
-      >
-        <DialogContent
-          title="完成 Google OAuth 授权"
-          description={
-            oauthFlow
-              ? `请在新标签页完成登录，并在 ${formatDateTime(oauthFlow.expires_at)} 前将一次性授权码粘贴至此提交。`
-              : undefined
-          }
-        >
-          {oauthFlow ? (
-            <form
-              className="space-y-3.5"
-              onSubmit={(e) => {
-                e.preventDefault()
-                if (!oauthCode.trim() || !oauthFlow) return
-                completeOAuthMutation.mutate({
-                  flow_id: oauthFlow.flow_id,
-                  code: oauthCode.trim(),
-                })
-              }}
-            >
-              <div className="flex items-center justify-between rounded-md border border-border-subtle bg-bg-subtle/40 px-3 py-2 text-xs">
-                <span className="mono-num text-text-tertiary">授权会话：{oauthFlow.flow_id}</span>
-                <Button asChild variant="outline" size="sm">
-                  <a
-                    href={oauthFlow.authorization_url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    重新打开授权页
-                    <ExternalLink className="h-3 w-3" />
-                  </a>
-                </Button>
-              </div>
-              <div>
-                <Label htmlFor="oauth-code">一次性授权码</Label>
-                <Input
-                  id="oauth-code"
-                  type="password"
-                  autoComplete="off"
-                  placeholder="粘贴 Google 返回的授权码"
-                  value={oauthCode}
-                  onChange={(e) => setOauthCode(e.target.value)}
-                />
-              </div>
-              <div className="flex justify-end gap-2">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  onClick={() => {
-                    setOauthFlow(null)
-                    setOauthCode('')
-                  }}
-                >
-                  取消
-                </Button>
-                <Button
-                  type="submit"
-                  variant="primary"
-                  disabled={!oauthCode.trim()}
-                  loading={completeOAuthMutation.isPending}
-                >
-                  提交完成授权
-                </Button>
-              </div>
-            </form>
-          ) : null}
-        </DialogContent>
-      </Dialog>
+      <AccountOAuthDialog
+        oauthFlow={oauthFlow}
+        oauthCode={oauthCode}
+        popupBlocked={popupBlocked}
+        submitting={completeOAuthMutation.isPending}
+        onCodeChange={setOauthCode}
+        onClose={closeOAuthDialog}
+        onSubmit={(flowId, code) =>
+          completeOAuthMutation.mutate({ flow_id: flowId, code })
+        }
+      />
 
       <ConfirmDialog
         open={Boolean(logoutTarget)}

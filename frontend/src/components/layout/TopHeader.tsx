@@ -23,20 +23,9 @@ import { getWsConnectionDisplay, HEALTH_PROVIDER_BADGE } from '@/lib/domainLabel
 import { cn, formatRelativeTime } from '@/lib/utils'
 import { useAuthStore } from '@/stores/authStore'
 import { useUiStore } from '@/stores/uiStore'
-import type { Account, AuthMethod } from '@/types/api'
+import type { AuthMethod } from '@/types/api'
+import { getGoogleAccountDisplay, GOOGLE_ACCOUNT_STYLES } from './googleAccountDisplay'
 import { getPageTitle } from './navigation'
-
-function getGoogleAccountDisplay(account: Account | null) {
-  const isConnected = Boolean(account && account.status === 'connected')
-  const label = isConnected
-    ? (account?.email ?? account?.id ?? '已连接 Google')
-    : '未授权 Google'
-  const ariaLabel = isConnected
-    ? `Google 账号已连接：${label}`
-    : '未授权 Google 账号，前往连接'
-  const initial = (account?.email ?? 'G').slice(0, 1).toUpperCase()
-  return { isConnected, label, ariaLabel, initial }
-}
 
 function getSessionSummary(
   authenticated: boolean,
@@ -341,17 +330,13 @@ export function TopHeader() {
               aria-label={googleAccount.ariaLabel}
               className={cn(
                 'relative flex h-8 w-8 items-center justify-center rounded-md border text-xs transition-colors md:h-auto md:w-auto md:justify-start md:gap-2 md:px-2.5 md:py-1',
-                googleAccount.isConnected
-                  ? 'border-border-subtle bg-bg-subtle/70 text-text-secondary hover:border-border-default hover:text-text-primary'
-                  : 'border-status-warn/35 bg-status-warn-bg/60 text-status-warn hover:border-status-warn/60',
+                GOOGLE_ACCOUNT_STYLES[googleAccount.tone].pill,
               )}
             >
               <span
                 className={cn(
                   'relative flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-micro font-semibold md:h-4.5 md:w-4.5',
-                  googleAccount.isConnected
-                    ? 'bg-accent-muted text-accent-text'
-                    : 'bg-status-warn/20 text-status-warn',
+                  GOOGLE_ACCOUNT_STYLES[googleAccount.tone].avatar,
                 )}
               >
                 {googleAccount.initial}
@@ -359,7 +344,7 @@ export function TopHeader() {
                   aria-hidden="true"
                   className={cn(
                     'absolute -right-0.5 -bottom-0.5 h-2 w-2 rounded-full border border-bg-surface',
-                    googleAccount.isConnected ? 'bg-status-active' : 'bg-status-warn',
+                    GOOGLE_ACCOUNT_STYLES[googleAccount.tone].dot,
                   )}
                 />
               </span>
