@@ -254,7 +254,7 @@ describe('HistoryPage keepPreviousData transitions & log modal states', () => {
 
     const table = await screen.findByRole('table')
     expect(within(table).getByText('sess_initial_1')).toBeInTheDocument()
-    const exportBtn = screen.getByRole('button', { name: /导出 CSV/ })
+    const exportBtn = screen.getByRole('button', { name: /导出当前页 CSV/ })
     expect(exportBtn).toBeEnabled()
 
     // Switch filter to A100 while request is in flight
@@ -264,7 +264,7 @@ describe('HistoryPage keepPreviousData transitions & log modal states', () => {
     expect(screen.getByLabelText('按 GPU 筛选')).toBe(gpuSelect)
     expect(within(table).getByText('sess_initial_1')).toBeInTheDocument()
     expect(screen.getByText('更新中…')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /导出 CSV/ })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /导出当前页 CSV/ })).toBeDisabled()
 
     // Resolve A100 page
     deferredA100.resolve({
@@ -276,7 +276,7 @@ describe('HistoryPage keepPreviousData transitions & log modal states', () => {
     await waitFor(() => {
       expect(screen.queryByText('更新中…')).not.toBeInTheDocument()
     })
-    expect(screen.getByRole('button', { name: /导出 CSV/ })).toBeEnabled()
+    expect(screen.getByRole('button', { name: /导出当前页 CSV/ })).toBeEnabled()
   })
 
   it('distinguishes loading, error with retry, and genuinely empty logs in the History log modal', async () => {

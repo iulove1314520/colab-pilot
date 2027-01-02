@@ -1,6 +1,6 @@
 import { keepPreviousData, queryOptions, useQuery } from '@tanstack/react-query'
 import { api, queryKeys } from '@/api/endpoints'
-import type { Gpu } from '@/types/api'
+import type { Gpu, TaskState } from '@/types/api'
 import type { QueryOverrides } from './types'
 
 export interface HistoryQueryParams {
@@ -9,7 +9,7 @@ export interface HistoryQueryParams {
   from?: string
   to?: string
   gpu?: Gpu
-  status?: string
+  status?: TaskState
 }
 
 export function historyQueryOptions(params: HistoryQueryParams) {

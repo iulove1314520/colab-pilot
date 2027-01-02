@@ -10,16 +10,25 @@ import { ErrorState, PageLoadingSkeleton, StaleDataBanner } from '@/components/u
 import { useHistory } from '@/hooks'
 import { getErrorMessage } from '@/lib/utils'
 import { useDraftStore } from '@/stores/draftStore'
-import type { Gpu, HistoryItem } from '@/types/api'
+import type { Gpu, HistoryItem, TaskState } from '@/types/api'
 
 const PAGE_SIZE = 10
+
+function canExportHistoryPage(
+  itemCount: number,
+  isLoading: boolean,
+  isPlaceholderData: boolean,
+  isDateRangeInvalid: boolean,
+): boolean {
+  return itemCount > 0 && !isLoading && !isPlaceholderData && !isDateRangeInvalid
+}
 
 export function HistoryPage() {
   const navigate = useNavigate()
   const setSchedulerDraft = useDraftStore((s) => s.setSchedulerDraft)
 
   const [gpu, setGpu] = React.useState<Gpu | 'ALL'>('ALL')
-  const [status, setStatus] = React.useState<string>('ALL')
+  const [status, setStatus] = React.useState<TaskState | 'ALL'>('ALL')
   const [dateFrom, setDateFrom] = React.useState('')
   const [dateTo, setDateTo] = React.useState('')
   const [page, setPage] = React.useState(1)
@@ -87,7 +96,12 @@ export function HistoryPage() {
 
   const isRefreshing = isFetching && !isLoading
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
-  const canExportCsv = items.length > 0 && !isPlaceholderData && !isDateRangeInvalid
+  const canExportCsv = canExportHistoryPage(
+    items.length,
+    isLoading,
+    isPlaceholderData,
+    isDateRangeInvalid,
+  )
   const historyUpdatedAt = dataUpdatedAt > 0 ? new Date(dataUpdatedAt).toISOString() : null
 
   return (
@@ -145,6 +159,7 @@ export function HistoryPage() {
           error={error}
           isFetching={isFetching}
           isRefreshing={isRefreshing}
+          isDateRangeInvalid={isDateRangeInvalid}
           canExportCsv={canExportCsv}
           items={items}
           total={total}
@@ -153,6 +168,7 @@ export function HistoryPage() {
           hasActiveFilters={hasActiveFilters}
           onExportCsv={handleExportCsv}
           onResetFilters={handleResetFilters}
+          onGoToScheduler={() => navigate('/scheduler')}
           onRetry={() => void refetch()}
           onInspect={setInspectItem}
           onReapply={handleReapply}

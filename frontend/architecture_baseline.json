@@ -16,7 +16,7 @@
     "src/components/auth/LoginGate.tsx": 412,
     "src/components/deploy/DeployConfigPanel.tsx": 475,
     "src/components/deploy/useDeployWorkflow.ts": 567,
-    "src/lib/domainLabels.ts": 463,
+    "src/lib/domainLabels.ts": 462,
     "src/pages/SessionsPage.tsx": 445
   }
 }

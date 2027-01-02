@@ -303,12 +303,11 @@ export function getPluginSourceLabel(source: PluginSchema['source'] | string): s
   return '外部插件'
 }
 
-export const HISTORY_FILTER_STATUSES = [
+export const HISTORY_FILTER_STATUSES: readonly TaskState[] = [
   'succeeded',
   'timed_out',
   'failed',
   'cancelled',
-  'released',
 ] as const
 
 export function getHistoryStatusBadge(

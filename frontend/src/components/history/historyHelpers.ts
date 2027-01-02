@@ -2,7 +2,7 @@ import { toast } from 'sonner'
 import { getHistoryStatusBadge } from '@/lib/domainLabels'
 import { localDateExclusiveEndToIso, localDateStartToIso } from '@/lib/historyDateRange'
 import { downloadFile, formatCu, formatDateTime, formatDurationSeconds } from '@/lib/utils'
-import type { Gpu, HistoryItem } from '@/types/api'
+import type { Gpu, HistoryItem, TaskState } from '@/types/api'
 
 export interface HistoryRowViewModel {
   rowKey: string
@@ -75,7 +75,7 @@ export function buildHistoryQueryParams({
   page: number
   pageSize: number
   gpu: Gpu | 'ALL'
-  status: string
+  status: TaskState | 'ALL'
   dateFrom: string
   dateTo: string
 }) {

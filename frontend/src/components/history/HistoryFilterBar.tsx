@@ -6,17 +6,17 @@ import { Input, Label, SelectField } from '@/components/ui/Input'
 import { getHistoryStatusBadge, HISTORY_FILTER_STATUSES } from '@/lib/domainLabels'
 import { formatLocalTimezoneLabel } from '@/lib/historyDateRange'
 import { cn } from '@/lib/utils'
-import type { Gpu } from '@/types/api'
+import type { Gpu, TaskState } from '@/types/api'
 
 export interface HistoryFilterBarProps {
   gpu: Gpu | 'ALL'
-  status: string
+  status: TaskState | 'ALL'
   dateFrom: string
   dateTo: string
   isDateRangeInvalid: boolean
   hasActiveFilters: boolean
   onGpuChange: (value: Gpu | 'ALL') => void
-  onStatusChange: (value: string) => void
+  onStatusChange: (value: TaskState | 'ALL') => void
   onDateFromChange: (value: string) => void
   onDateToChange: (value: string) => void
   onReset: () => void
@@ -72,7 +72,7 @@ export function HistoryFilterBar({
                 id={statusId}
                 aria-label="按状态筛选"
                 value={status}
-                onChange={(e) => onStatusChange(e.target.value)}
+                onChange={(e) => onStatusChange(e.target.value as TaskState | 'ALL')}
               >
                 <option value="ALL">全部状态</option>
                 {HISTORY_FILTER_STATUSES.map((st) => (
