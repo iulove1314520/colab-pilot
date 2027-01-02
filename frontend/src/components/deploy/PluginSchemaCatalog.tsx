@@ -1,7 +1,6 @@
 import { KeyRound } from 'lucide-react'
 import { Badge } from '@/components/ui/Badge'
-import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
-import { getPluginSourceLabel, KIND_LABELS } from '@/lib/domainLabels'
+import { KIND_LABELS } from '@/lib/domainLabels'
 import { cn } from '@/lib/utils'
 import type { Kind, PluginSchema } from '@/types/api'
 
@@ -19,56 +18,60 @@ export function PluginSchemaCatalog({
   onSelectKind,
 }: PluginSchemaCatalogProps) {
   return (
-    <Panel>
-      <PanelHeader
-        title="应用类型与插件目录"
-        description="按后端配置动态控制可部署与保存能力；模拟模式下仅作流程验证"
-      />
-      <PanelBody className="space-y-2">
+    <section aria-label="应用类型选择">
+      <div className="grid grid-flow-col auto-cols-[minmax(176px,1fr)] gap-2.5 overflow-x-auto pb-1">
         {schemas.map((schema) => {
           const isSelected = schema.kind === selectedKind
+          const paramCount = Object.keys(schema.parameters_schema.properties ?? {}).length
+          const deployLabel = schema.deployable
+            ? isMockProvider
+              ? '仅模拟可部署'
+              : '可部署'
+            : '仅保存草稿'
+
           return (
             <button
               key={schema.kind}
               type="button"
+              aria-pressed={isSelected}
               onClick={() => onSelectKind(schema.kind)}
               className={cn(
-                'w-full rounded-md border p-3 text-left transition-colors cursor-pointer',
+                'flex flex-col justify-between gap-1.5 rounded-lg border px-3 py-2 text-left transition-colors cursor-pointer min-w-0',
                 isSelected
-                  ? 'border-accent bg-accent-muted/35'
-                  : 'border-border-subtle bg-bg-subtle/30 hover:border-border-default',
+                  ? 'border-accent bg-accent-muted/35 shadow-surface'
+                  : 'border-border-subtle bg-bg-surface hover:border-border-default',
               )}
             >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-sm font-semibold text-text-primary">
+              <div className="flex items-center justify-between gap-2">
+                <span
+                  className={cn(
+                    'truncate text-xs font-semibold',
+                    isSelected ? 'text-accent-text' : 'text-text-primary',
+                  )}
+                >
                   {KIND_LABELS[schema.kind]}
                 </span>
-                <div className="flex items-center gap-1.5">
-                  <Badge tone="neutral">{getPluginSourceLabel(schema.source)}</Badge>
-                  {schema.deployable ? (
-                    <Badge tone="active">
-                      {isMockProvider ? '仅模拟可部署' : '可部署'}
-                    </Badge>
-                  ) : (
-                    <Badge tone="warn">仅保存草稿</Badge>
-                  )}
-                </div>
-              </div>
-              <div className="mt-1.5 flex flex-wrap items-center gap-2 text-caption text-text-tertiary">
-                <span className="mono-num">
-                  参数项：{Object.keys(schema.parameters_schema.properties ?? {}).length}
+                <span className="mono-num shrink-0 text-caption text-text-tertiary">
+                  {paramCount} 项
                 </span>
+              </div>
+
+              <div className="flex items-center justify-between gap-1.5">
+                <Badge tone={schema.deployable ? 'active' : 'warn'}>{deployLabel}</Badge>
                 {schema.needs.length > 0 ? (
-                  <span className="inline-flex items-center gap-1 text-status-warn">
-                    <KeyRound className="h-3 w-3" />
-                    需服务端凭据：{schema.needs.join(', ')}
+                  <span
+                    className="inline-flex min-w-0 items-center gap-1 text-micro text-status-warn"
+                    title={`需服务端凭据：${schema.needs.join(', ')}`}
+                  >
+                    <KeyRound className="h-3 w-3 shrink-0" aria-hidden="true" />
+                    <span className="truncate">需凭据：{schema.needs.join(', ')}</span>
                   </span>
                 ) : null}
               </div>
             </button>
           )
         })}
-      </PanelBody>
-    </Panel>
+      </div>
+    </section>
   )
 }

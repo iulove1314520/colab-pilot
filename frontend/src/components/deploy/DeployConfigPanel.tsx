@@ -351,12 +351,13 @@ export function DeployConfigPanel({
     : `例如：${KIND_LABELS[activeSchema.kind]} 生产配置`
 
   return (
-    <Panel>
+    <Panel className="flex h-full flex-col">
       <PanelHeader
         title={`参数配置 · ${KIND_LABELS[activeSchema.kind]}`}
         description="按应用参数规范动态渲染并校验，不含密钥或未知字段"
       />
-      <PanelBody className="space-y-4">
+      <PanelBody className="flex flex-1 flex-col justify-between gap-4">
+        <div className="space-y-3.5">
         {!activeSchema.deployable ? (
           <Callout tone="warn" icon={<TriangleAlert className="h-3.5 w-3.5" />}>
             <strong>{KIND_LABELS[activeSchema.kind]}</strong> 当前暂不支持直接部署：仅支持校验并保存为模板草稿。
@@ -449,13 +450,9 @@ export function DeployConfigPanel({
 
         {/* Template Plan Preview (GET /api/v1/templates/{id}/plan) */}
         {templatePlan ? (
-          <DeployPlanPreview
-            plan={templatePlan}
-            isDirty={isDirty}
-            isSessionUnclaimed={isSessionUnclaimed}
-          />
+          <DeployPlanPreview plan={templatePlan} isDirty={isDirty} isSessionUnclaimed={isSessionUnclaimed} />
         ) : null}
-
+        </div>
         <DeployActionBar
           activeSchema={activeSchema}
           selectedSessionId={selectedSessionId}

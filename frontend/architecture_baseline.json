@@ -14,10 +14,9 @@
   "max_lines": {
     "src/api/endpoints.ts": 410,
     "src/components/auth/LoginGate.tsx": 412,
-    "src/components/deploy/DeployConfigPanel.tsx": 478,
+    "src/components/deploy/DeployConfigPanel.tsx": 475,
     "src/components/deploy/useDeployWorkflow.ts": 567,
     "src/lib/domainLabels.ts": 463,
-    "src/pages/SessionsPage.tsx": 480,
-    "src/pages/TemplatesPage.tsx": 491
+    "src/pages/SessionsPage.tsx": 480
   }
 }
