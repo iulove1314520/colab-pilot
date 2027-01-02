@@ -14,7 +14,7 @@
     "src/api/endpoints.ts": 410,
     "src/components/auth/LoginGate.tsx": 404,
     "src/components/deploy/DeployConfigPanel.tsx": 404,
-    "src/components/deploy/useDeployWorkflow.ts": 463,
+    "src/components/deploy/useDeployWorkflow.ts": 452,
     "src/lib/domainLabels.ts": 453
   }
 }

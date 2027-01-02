@@ -6,6 +6,7 @@ import { formatApiError, KIND_LABELS } from '@/lib/domainLabels'
 import type {
   Deployment,
   ErrorCode,
+  Kind,
   PluginSchema,
   ScalarParamValue,
   Session,
@@ -15,8 +16,40 @@ import type {
 
 export type DirtyDeployMode = 'update' | 'save_as_new'
 
+export const FORM_VALIDATION_ERROR_MESSAGE = '请先修正表单参数校验错误'
+
 export const CLAIM_ERROR_OVERRIDES: Partial<Record<ErrorCode, string>> = {
   conflict: '实例接管窗口已过期或状态已变更，请重新申请实例',
+}
+
+export function validateAndPickFormParams(
+  activeSchema: PluginSchema,
+  formValues: Record<string, ScalarParamValue>,
+  setFormErrors: (errors: Record<string, string>) => void,
+): Record<string, ScalarParamValue> | null {
+  const errs = validateSchemaParams(activeSchema.parameters_schema, formValues)
+  if (Object.keys(errs).length > 0) {
+    setFormErrors(errs)
+    return null
+  }
+  setFormErrors({})
+  return pickAllowedSchemaParams(activeSchema.parameters_schema, formValues)
+}
+
+export function buildTemplateUpdatePayload(
+  selectedTemplate: Template,
+  kind: Kind,
+  cleanParams: Record<string, ScalarParamValue>,
+): { id: string; input: TemplateInput } {
+  return {
+    id: selectedTemplate.id,
+    input: {
+      name: selectedTemplate.name,
+      kind,
+      parameters: cleanParams,
+      plugin: selectedTemplate.plugin,
+    },
+  }
 }
 
 export function isDeploymentStatusActive(deployment: Deployment | null | undefined): boolean {
@@ -93,15 +126,9 @@ async function resolveDeployTemplateId(
     params.onTemplateCreated(created)
     return created.id
   }
-  const updated = await params.saveTemplate({
-    id: selectedTemplate.id,
-    input: {
-      name: selectedTemplate.name,
-      kind: activeSchema.kind,
-      parameters: cleanParams,
-      plugin: selectedTemplate.plugin,
-    },
-  })
+  const updated = await params.saveTemplate(
+    buildTemplateUpdatePayload(selectedTemplate, activeSchema.kind, cleanParams),
+  )
   params.onTemplateUpdated()
   return updated.id
 }
@@ -123,13 +150,10 @@ export async function executeDeployFlow(params: DeployFlowParams): Promise<void>
   }
   if (!selectedSessionId) throw new Error('请先选择运行中的托管实例')
 
-  const errs = validateSchemaParams(activeSchema.parameters_schema, formValues)
-  if (Object.keys(errs).length > 0) {
-    setFormErrors(errs)
-    throw new Error('请先修正表单参数校验错误')
+  const cleanParams = validateAndPickFormParams(activeSchema, formValues, setFormErrors)
+  if (!cleanParams) {
+    throw new Error(FORM_VALIDATION_ERROR_MESSAGE)
   }
-  setFormErrors({})
-  const cleanParams = pickAllowedSchemaParams(activeSchema.parameters_schema, formValues)
 
   const needsSave = !selectedTemplate || isDirty
   if (needsSave && !activeSchema.can_save) {
