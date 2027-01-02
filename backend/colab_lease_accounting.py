@@ -8,7 +8,7 @@ import deployments
 from colab_transport import OwnedEndpoint
 from models import Session
 from primitives import Problem
-from runtime_common import add_seconds
+from runtime_common import add_seconds, unavailable_rate
 
 
 @dataclass
@@ -90,6 +90,8 @@ def _begin_release(store, session):
 
 
 def _mark_released(store, session, at):
+    if session.started_at:
+        session.uptime_seconds = max(0, int((at - session.started_at).total_seconds()))
     session.status = "released"
     session.ended_at = at
     session.claim_by = None
@@ -103,12 +105,43 @@ def _needs_watchdog_sync(session, owned, at):
     )
 
 
-def _apply_budget_check(store, current, owned, account, config, at):
+def evaluate_live_reconcile(current, owned, account, remote_item, config, at) -> bool:
+    if owned.missing_since:
+        owned.missing_since = None
+    if remote_item and remote_item.region and not current.region:
+        current.region = remote_item.region
+    current.rate = account.rate if account.assignment_count == 1 else unavailable_rate()
     seconds = remaining_seconds(current, owned, account, config)
     if seconds == 0:
-        _begin_release(store, current)
         return True
-    if seconds and seconds < (current.stop_at - at).total_seconds():
+    if seconds and current.stop_at and seconds < (current.stop_at - at).total_seconds():
         current.stop_at = add_seconds(at, seconds)
         mark_sync_needed(current, owned)
     return False
+
+
+def compute_poll_actions(
+    store, current, owned, should_release, at, *, has_deploy_task, has_watchdog_task
+):
+    need_watchdog = not should_release and _needs_watchdog_sync(current, owned, at)
+    running_dep = deployments.running(store, current.id)
+    pending_dep_id = (
+        running_dep.id if running_dep and not has_deploy_task(running_dep.id) else None
+    )
+    probe_task_id = (
+        owned.task_id
+        if (
+            not should_release
+            and current.status == "active"
+            and current.watchdog == "armed"
+            and current.stop_at is not None
+            and current.stop_at > at
+            and (current.claim_by is None or current.claim_by > at)
+            and not need_watchdog
+            and not running_dep
+            and not has_watchdog_task(current.id)
+            and (owned.next_probe_at is None or owned.next_probe_at <= at)
+        )
+        else None
+    )
+    return should_release, need_watchdog, pending_dep_id, probe_task_id

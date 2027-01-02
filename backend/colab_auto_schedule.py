@@ -68,6 +68,11 @@ class ColabAutoScheduler:
         self.access = access
         self.db = access.db
 
+    def has_pending_window(self, store, at) -> bool:
+        if not self.access.allow_allocate:
+            return False
+        return auto_schedule.pending_window(auto_schedule.load(store), at) is not None
+
     def reserve_window(self, store, at):
         if not self.access.allow_allocate:
             return ("none", None)

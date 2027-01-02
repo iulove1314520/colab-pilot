@@ -197,6 +197,14 @@ def adjust_task_wait(store, task, value: str, *, at=None, timezone: str | None =
     return store.transition(task, "task.updated", True)
 
 
+def needs_stopping_warning(store, session, at=None):
+    at = at or primitives.now()
+    deadline = min(session.stop_at, session.claim_by or session.stop_at)
+    return deadline <= at + timedelta(minutes=5) and store.needs_warning(
+        session.id, deadline
+    )
+
+
 def warn_if_stopping(store, session, at=None):
     at = at or primitives.now()
     deadline = min(session.stop_at, session.claim_by or session.stop_at)

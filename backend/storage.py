@@ -144,24 +144,27 @@ class Store(StoreQueriesMixin):
         )
         return obj
 
-    def record_warning(self, resource_id: str, deadline: datetime) -> bool:
-        """Record a stopping warning for ``resource_id``; returns True if new or updated."""
+    def needs_warning(self, resource_id: str, deadline: datetime) -> bool:
+        """Return True if a stopping warning for ``resource_id`` at ``deadline`` has not been recorded."""
         limit = deadline.isoformat()
         raw = self._sql(
             "SELECT payload FROM records WHERE kind='Warning' AND id=:id",
             id=resource_id,
         ).scalar()
-        if raw is not None:
-            try:
-                existing = Warning.model_validate_json(raw)
-                if (
-                    existing.deadline == deadline
-                    or existing.deadline.isoformat() == limit
-                ):
-                    return False
-            except ValueError:
-                if raw == limit:
-                    return False
+        if raw is None:
+            return True
+        try:
+            existing = Warning.model_validate_json(raw)
+            return not (
+                existing.deadline == deadline or existing.deadline.isoformat() == limit
+            )
+        except ValueError:
+            return raw != limit
+
+    def record_warning(self, resource_id: str, deadline: datetime) -> bool:
+        """Record a stopping warning for ``resource_id``; returns True if new or updated."""
+        if not self.needs_warning(resource_id, deadline):
+            return False
         self.save(Warning(id=resource_id, deadline=deadline))
         return True
 
