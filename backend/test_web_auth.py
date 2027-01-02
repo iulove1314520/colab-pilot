@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 import web_auth
+from auth_schemas import PUBLIC_AUTH_PATHS
 from auth_store import WebSession
 from main import create_app
 from primitives import now
@@ -175,7 +176,7 @@ def test_auth_contract_covers_all_routes():
         for method in route.methods:
             operation = paths[route.path][method.lower()]
             assert (operation.get("security") == []) == (
-                route.path in web_auth.PUBLIC_AUTH_PATHS
+                route.path in PUBLIC_AUTH_PATHS
             )
             assert not any(
                 p["name"] == "Idempotency-Key" for p in operation["parameters"]

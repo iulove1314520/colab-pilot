@@ -61,6 +61,7 @@ def test_auth_schemas_imports_no_web_db_or_crypto():
         "cryptography",
         "auth_store",
         "web_auth",
+        "web_auth_passkeys",
         "auth_routes",
         "http_security",
         "storage",
@@ -74,10 +75,20 @@ def test_contract_imports_auth_schemas_without_runtime_auth_or_web():
     direct = _imported_top_level_modules(path)
     assert "auth_schemas" in direct, "contract.py must import auth_schemas"
     assert "web_auth" not in direct, "contract.py must not import web_auth"
+    assert "web_auth_passkeys" not in direct, (
+        "contract.py must not import web_auth_passkeys"
+    )
     assert "auth_routes" not in direct, "contract.py must not import auth_routes"
 
     transitive = _transitive_imports("contract")
-    disallowed = {"web_auth", "auth_routes", "fastapi", "starlette", "webauthn"}
+    disallowed = {
+        "web_auth",
+        "web_auth_passkeys",
+        "auth_routes",
+        "fastapi",
+        "starlette",
+        "webauthn",
+    }
     violations = sorted(transitive & disallowed)
     assert not violations, (
         f"contract.py must not directly or transitively import runtime web/auth deps; found: {violations}"
@@ -88,32 +99,40 @@ def test_auth_store_imports_no_fastapi_or_webauthn():
     path = BACKEND_DIR / "auth_store.py"
     assert path.exists(), "backend/auth_store.py must exist"
     imported = _imported_top_level_modules(path)
-    disallowed = {"fastapi", "starlette", "webauthn", "web_auth", "auth_routes"}
+    disallowed = {
+        "fastapi",
+        "starlette",
+        "webauthn",
+        "web_auth",
+        "web_auth_passkeys",
+        "auth_routes",
+    }
     violations = sorted(imported & disallowed)
     assert not violations, f"auth_store.py violated layer boundary: {violations}"
 
 
 def test_web_auth_imports_no_fastapi_and_has_no_raw_sql():
-    path = BACKEND_DIR / "web_auth.py"
-    source = path.read_text(encoding="utf-8")
-    imported = _imported_top_level_modules(path)
     disallowed = {"fastapi", "starlette", "auth_routes"}
-    violations = sorted(imported & disallowed)
-    assert not violations, (
-        f"web_auth.py must not import FastAPI/routes; found: {violations}"
-    )
+    for filename in ("web_auth.py", "web_auth_passkeys.py"):
+        path = BACKEND_DIR / filename
+        source = path.read_text(encoding="utf-8")
+        imported = _imported_top_level_modules(path)
+        violations = sorted(imported & disallowed)
+        assert not violations, (
+            f"{filename} must not import FastAPI/routes; found: {violations}"
+        )
 
-    tree = ast.parse(source, filename=str(path))
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
-            assert node.func.attr != "sql", (
-                "web_auth.py must not execute raw SQLite queries"
-            )
-        if isinstance(node, ast.Constant) and isinstance(node.value, str):
-            upper = node.value.upper()
-            assert "DELETE FROM" not in upper and "SELECT " not in upper, (
-                f"web_auth.py must not embed raw SQL: {node.value!r}"
-            )
+        tree = ast.parse(source, filename=str(path))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+                assert node.func.attr != "sql", (
+                    f"{filename} must not execute raw SQLite queries"
+                )
+            if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                upper = node.value.upper()
+                assert "DELETE FROM" not in upper and "SELECT " not in upper, (
+                    f"{filename} must not embed raw SQL: {node.value!r}"
+                )
 
 
 def test_main_is_thin_composition_root():
