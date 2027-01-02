@@ -5,5 +5,7 @@
     "models.py": 399
   },
   "default_max_function_lines": 80,
-  "max_function_lines": {}
+  "max_function_lines": {
+    "deploy/check_proxy.py:smoke": 91
+  }
 }

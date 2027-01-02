@@ -24,11 +24,15 @@ from models import (
 from storage import Store
 from test_contract import check
 
+TEST_TOKEN = "a1b2c3d4" * 4
+
 
 def test_fail_closed():
     with pytest.raises(ValueError):
         create_app("")
-    with TestClient(create_app("a" * 32, mode="disabled")) as client:
+    with pytest.raises(ValueError):
+        create_app("a" * 32, mode="disabled")
+    with TestClient(create_app(TEST_TOKEN, mode="disabled")) as client:
         for path in paths:
             if path in PUBLIC_AUTH_PATHS:
                 continue
@@ -39,8 +43,8 @@ def test_fail_closed():
 
 def test_disabled_mode():
     with TestClient(
-        create_app("a" * 32, mode="disabled"),
-        headers={"Authorization": "Bearer " + "a" * 32},
+        create_app(TEST_TOKEN, mode="disabled"),
+        headers={"Authorization": "Bearer " + TEST_TOKEN},
     ) as client:
         assert client.post("/api/v1/scheduler/tasks").status_code == 400
         seen = set()
@@ -92,7 +96,7 @@ def test_query_dependency_direct_instantiation_defaults():
 
 
 def test_query_validation_bounds_and_aliases(tmp_path):
-    token = "a" * 32
+    token = TEST_TOKEN
     app = create_app(token, mode="mock", data_dir=tmp_path / "mock", run_worker=False)
     with TestClient(app, headers={"Authorization": "Bearer " + token}) as client:
         # Page bounds: limit in [1, 100], offset >= 0
@@ -205,7 +209,7 @@ def _seed_history_entry(
 
 
 def test_history_paginates_before_batch_loading_sessions_query_count(tmp_path):
-    token = "a" * 32
+    token = TEST_TOKEN
     app = create_app(token, mode="mock", data_dir=tmp_path / "mock", run_worker=False)
     base = datetime(2026, 12, 30, 0, 0, 0, tzinfo=UTC)
 
@@ -279,7 +283,7 @@ def test_history_paginates_before_batch_loading_sessions_query_count(tmp_path):
 
 
 def test_history_missing_session_returns_404_only_when_on_requested_page(tmp_path):
-    token = "a" * 32
+    token = TEST_TOKEN
     app = create_app(token, mode="mock", data_dir=tmp_path / "mock", run_worker=False)
     base = datetime(2026, 12, 30, 0, 0, 0, tzinfo=UTC)
 
@@ -322,7 +326,7 @@ def test_history_missing_session_returns_404_only_when_on_requested_page(tmp_pat
 def test_history_and_scheduler_tasks_500_row_bounded_deserialization(
     tmp_path, monkeypatch
 ):
-    token = "a" * 32
+    token = TEST_TOKEN
     app = create_app(token, mode="mock", data_dir=tmp_path / "mock", run_worker=False)
     base = datetime(2026, 12, 20, 0, 0, 0, tzinfo=UTC)
 
@@ -413,7 +417,7 @@ def test_history_and_scheduler_tasks_500_row_bounded_deserialization(
 def test_sessions_and_deployments_500_row_bounded_deserialization(
     tmp_path, monkeypatch
 ):
-    token = "a" * 32
+    token = TEST_TOKEN
     app = create_app(token, mode="mock", data_dir=tmp_path / "mock", run_worker=False)
     base = datetime(2026, 12, 20, 0, 0, 0, tzinfo=UTC)
 

@@ -12,7 +12,7 @@ from primitives import now
 from scheduler import Allocation
 from test_contract import check
 
-TOKEN = "b" * 32
+TOKEN = "b1c2d3e4" * 4
 TASK = "/api/v1/scheduler/tasks"
 
 

@@ -336,3 +336,93 @@ def test_shared_validation_module_and_trusted_proxies(tmp_path, monkeypatch):
     assert (
         "invalid exact management origin" in preflight_mod.inspect_config(bad_origin)[0]
     )
+
+
+def test_bootstrap_and_preflight_timezone_and_bot_token_guardrails(
+    tmp_path, monkeypatch
+):
+    import pilot_env
+
+    assert validation_mod.valid_origin is pilot_env.valid_origin
+    assert bootstrap_mod.valid_origin is pilot_env.valid_origin
+    assert preflight_mod.valid_origin is pilot_env.valid_origin
+
+    monkeypatch.setattr(preflight_mod, "ROOT", tmp_path)
+    bootstrap_mod.bootstrap(
+        tmp_path,
+        provider="colab",
+        origin="https://pilot.example.invalid",
+        timezone="America/New_York",
+    )
+    env_text = (tmp_path / ".env").read_text(encoding="ascii")
+    assert "PILOT_TIMEZONE=America/New_York" in env_text
+
+    with pytest.raises(ValueError, match="PILOT_TIMEZONE"):
+        bootstrap_mod.bootstrap(
+            tmp_path / "bad-tz",
+            provider="mock",
+            origin="https://pilot.example.invalid",
+            timezone="Invalid/Zone",
+        )
+
+    bad_tz_cfg = valid_compose(tmp_path)
+    bad_tz_cfg["services"]["backend"]["environment"]["PILOT_TIMEZONE"] = "Invalid/Zone"
+    assert "invalid PILOT_TIMEZONE" in preflight_mod.inspect_config(bad_tz_cfg)[0]
+
+    raw_bot_cfg = valid_compose(tmp_path)
+    raw_bot_cfg["services"]["backend"]["environment"]["PILOT_BOT_TOKEN"] = "123:raw"
+    assert any(
+        "PILOT_BOT_TOKEN_FILE" in err
+        for err in preflight_mod.inspect_config(raw_bot_cfg)[0]
+    )
+
+
+def test_deploy_defaults_match_pilot_env():
+    import pilot_env
+
+    install_sh = (ROOT / "deploy" / "install.sh").read_text(encoding="utf-8")
+    assert f'PROVIDER="{pilot_env.INSTALL_DEFAULT_PROVIDER}"' in install_sh
+    assert f'PORT="{pilot_env.DEFAULT_PORT}"' in install_sh
+    assert f'WEB_PORT="{pilot_env.DEFAULT_WEB_PORT}"' in install_sh
+    assert f":{pilot_env.CONTAINER_GID}" in install_sh
+
+    compose = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
+    assert f"PILOT_PORT:-{pilot_env.DEFAULT_PORT}" in compose
+    assert f"PILOT_PROVIDER:-{pilot_env.DEFAULT_PROVIDER}" in compose
+    assert f"PILOT_TIMEZONE:-{pilot_env.DEFAULT_TIMEZONE}" in compose
+    assert f"PILOT_DATA_DIR: {pilot_env.CONTAINER_DATA_DIR}" in compose
+
+    web_yml = (ROOT / "deploy" / "web.yml").read_text(encoding="utf-8")
+    assert f"PILOT_WEB_PORT:-{pilot_env.DEFAULT_WEB_PORT}" in web_yml
+
+    telemetry_yml = (ROOT / "deploy" / "telemetry.yml").read_text(encoding="utf-8")
+    assert f"PILOT_PROBE_DIR: {pilot_env.DEFAULT_PROBE_DIR}" in telemetry_yml
+
+    integrations_yml = (ROOT / "deploy" / "integrations.yml").read_text(
+        encoding="utf-8"
+    )
+    assert f"target: {pilot_env.CONTAINER_SECRETS_DIR}" in integrations_yml
+
+    env_example = (ROOT / ".env.example").read_text(encoding="utf-8")
+    assert f"PILOT_PORT={pilot_env.DEFAULT_PORT}" in env_example
+    assert f"PILOT_WEB_PORT={pilot_env.DEFAULT_WEB_PORT}" in env_example
+    assert f"PILOT_PROVIDER={pilot_env.DEFAULT_PROVIDER}" in env_example
+    assert f"PILOT_TIMEZONE={pilot_env.DEFAULT_TIMEZONE}" in env_example
+    assert f"PILOT_KEY_FILE={pilot_env.DEFAULT_COLAB_KEY_FILE}" in env_example
+    assert f"PILOT_BOT_TOKEN_FILE={pilot_env.DEFAULT_TELEGRAM_KEY_FILE}" in env_example
+    assert "PILOT_BOT_TOKEN=" in env_example
+
+
+def test_deploy_scripts_run_with_stdlib_only_isolated_python():
+    import subprocess
+
+    for script in ("deploy/bootstrap.py", "deploy/preflight.py"):
+        res = subprocess.run(
+            [sys.executable, "-S", str(ROOT / script), "--help"],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+        assert res.returncode == 0, f"{script} failed under -S: {res.stderr}"

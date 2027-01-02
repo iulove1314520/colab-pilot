@@ -18,7 +18,7 @@ from models import Exchange, Session
 from telemetry import enrich
 
 
-def router(access):
+def router(access, *, probe_dir: str | None = None):
     api = APIRouter(prefix="/api/v1")
 
     @api.post("/auth/google/start")
@@ -57,7 +57,9 @@ def router(access):
         api,
         sessions_page=lambda **kw: merged_sessions_page(access, **kw),
         get_session=get_session,
-        project_session=lambda item: enrich(runtime.snapshot(item, primitives.now())),
+        project_session=lambda item: enrich(
+            runtime.snapshot(item, primitives.now()), probe_dir=probe_dir
+        ),
     )
     if access.allow_allocate:
         mount_mutations(
