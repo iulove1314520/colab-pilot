@@ -96,13 +96,23 @@ def mount_provider_queries(api, *, get_account, list_hardware, preflight):
 
 
 def mount_session_queries(
-    api, *, list_sessions, get_session=None, project_session=None
+    api,
+    *,
+    list_sessions=None,
+    sessions_page=None,
+    get_session=None,
+    project_session=None,
 ):
     """Mount canonical session listing, lookup, and metrics routes."""
     project = project_session or (lambda item: item)
 
     @api.get("/sessions")
     def sessions(page: Pagination, status: SessionState | None = None):
+        if sessions_page is not None:
+            total, items = sessions_page(
+                limit=page.limit, offset=page.offset, status=status
+            )
+            return {"total": total, "items": [project(s) for s in items]}
         items = list_sessions()
         result = page([s for s in items if not status or s.status == status])
         result["items"] = [project(s) for s in result["items"]]

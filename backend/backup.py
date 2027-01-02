@@ -5,7 +5,7 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
-KNOWN_REVISIONS = {"001", "002", "003"}
+KNOWN_REVISIONS = {"001", "002", "003", "004"}
 
 
 def snapshot(source: Path, destination: Path):

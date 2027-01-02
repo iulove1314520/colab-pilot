@@ -1,10 +1,13 @@
 """Domain read-model query mixin and row types for ``storage.Store``."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
-from models import AttemptRecord, Log, Task
+from pydantic import BaseModel
+
+from models import AttemptRecord, Deployment, Log, Session, Task
 
 _SQL_TIME_MARGIN = timedelta(seconds=1)
 
@@ -40,6 +43,15 @@ class StoreQueriesMixin:
 
         def _sql(self, query: str, **kwargs: Any) -> Any: ...
 
+        def _paged_records[T: BaseModel](
+            self,
+            model: type[T],
+            where: str,
+            params: dict[str, object],
+            *,
+            expanding: tuple[str, ...] = (),
+        ) -> tuple[int, list[T]]: ...
+
     def attempts_for_task(
         self, task_id: str, *, limit: int, offset: int
     ) -> tuple[int, list[AttemptRecord]]:
@@ -70,9 +82,7 @@ class StoreQueriesMixin:
                 params[key] = value.isoformat()
         total = self._sql("SELECT count(*)" + where, **params).scalar()
         rows = self._sql(
-            "SELECT payload"
-            + where
-            + " ORDER BY rowid DESC LIMIT :limit OFFSET :offset",
+            f"SELECT payload{where} ORDER BY rowid DESC LIMIT :limit OFFSET :offset",
             **params,
             limit=limit,
             offset=offset,
@@ -101,18 +111,49 @@ class StoreQueriesMixin:
             if value:
                 where += f" AND julianday(json_extract(payload,'$.created_at')) {op} julianday(:{key})"
                 params[key] = value.isoformat()
-        query = (
-            f"WITH matched AS (SELECT rowid, payload FROM records {where}),"
-            " page AS (SELECT rowid, payload FROM matched ORDER BY rowid DESC LIMIT :limit OFFSET :offset)"
-            " SELECT (SELECT count(*) FROM matched) AS total, page.payload"
-            " FROM (SELECT 1) AS _one"
-            " LEFT JOIN page ON 1=1"
-            " ORDER BY page.rowid DESC"
-        )
-        rows = self._sql(query, **params).fetchall()
-        total = int(rows[0][0]) if rows else 0
-        items = [Task.model_validate_json(raw) for _, raw in rows if raw is not None]
-        return total, items
+        return self._paged_records(Task, where, params)
+
+    def deployments_page(
+        self,
+        *,
+        limit: int,
+        offset: int,
+        status: str | None = None,
+        session_id: str | None = None,
+    ) -> tuple[int, list[Deployment]]:
+        where = "WHERE kind='Deployment'"
+        params: dict[str, object] = {"limit": limit, "offset": offset}
+        for key, value in (("status", status), ("session_id", session_id)):
+            if value:
+                where += f" AND json_extract(payload,'$.{key}')=:{key}"
+                params[key] = str(value)
+        return self._paged_records(Deployment, where, params)
+
+    def sessions_page(
+        self,
+        *,
+        limit: int,
+        offset: int,
+        status: str | None = None,
+        include_ids: Sequence[str] = (),
+        exclude_ids: Sequence[str] = (),
+    ) -> tuple[int, list[Session]]:
+        where = "WHERE kind='Session'"
+        params: dict[str, object] = {"limit": limit, "offset": offset}
+        expanding: list[str] = []
+        if status:
+            params["status"] = str(status)
+            if include_ids:
+                where += " AND (json_extract(payload,'$.status')=:status OR id IN :include_ids)"
+                params["include_ids"] = list(include_ids)
+                expanding.append("include_ids")
+            else:
+                where += " AND json_extract(payload,'$.status')=:status"
+        if exclude_ids:
+            where += " AND id NOT IN :exclude_ids"
+            params["exclude_ids"] = list(exclude_ids)
+            expanding.append("exclude_ids")
+        return self._paged_records(Session, where, params, expanding=tuple(expanding))
 
     def recent_logs(self, limit: int = 8) -> list[Log]:
         rows = self._sql(
@@ -142,14 +183,13 @@ class StoreQueriesMixin:
         if gpu:
             where += f" AND json_extract(payload,'{gpu_path}')=:gpu"
             params["gpu"] = str(gpu)
-        if start:
-            where += f" AND julianday(json_extract(payload,'{time_path}'))>=julianday(:start)"
-            params["start"] = _sql_time_bound(start, margin=-_SQL_TIME_MARGIN)
-        if end:
-            where += (
-                f" AND julianday(json_extract(payload,'{time_path}'))<=julianday(:end)"
-            )
-            params["end"] = _sql_time_bound(end, margin=_SQL_TIME_MARGIN)
+        for op, key, value, sign in (
+            (">=", "start", start, -1),
+            ("<=", "end", end, 1),
+        ):
+            if value:
+                where += f" AND julianday(json_extract(payload,'{time_path}')){op}julianday(:{key})"
+                params[key] = _sql_time_bound(value, margin=sign * _SQL_TIME_MARGIN)
         query = (
             f"SELECT json_extract(payload,'{time_path}'),"
             " json_extract(payload,'$.finished_at'),"
@@ -158,12 +198,9 @@ class StoreQueriesMixin:
         )
         return [
             AnalyticsRequest(
-                started_at=datetime.fromisoformat(started_raw),
-                finished_at=datetime.fromisoformat(finished_raw),
-                status=status,
-                gpu=row_gpu,
+                datetime.fromisoformat(s), datetime.fromisoformat(f), st, g
             )
-            for started_raw, finished_raw, status, row_gpu in self._sql(query, **params)
+            for s, f, st, g in self._sql(query, **params)
         ]
 
     def analytics_tasks(
@@ -252,13 +289,11 @@ class StoreQueriesMixin:
             query = select + where
         return [
             AnalyticsSession(
-                started_at=datetime.fromisoformat(started_raw),
-                ended_at=datetime.fromisoformat(ended_raw) if ended_raw else None,
-                gpu=row_gpu,
-                cu_per_hour=float(cu_per_hour) if cu_per_hour is not None else None,
-                rate_source=rate_source,
+                datetime.fromisoformat(s),
+                datetime.fromisoformat(e) if e else None,
+                g,
+                float(cu) if cu is not None else None,
+                src,
             )
-            for started_raw, ended_raw, row_gpu, cu_per_hour, rate_source in self._sql(
-                query, **params
-            )
+            for s, e, g, cu, src in self._sql(query, **params)
         ]

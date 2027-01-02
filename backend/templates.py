@@ -144,14 +144,13 @@ def _mount_deployment_queries(api, db):
         session_id: str | None = None,
     ):
         with db.transaction() as store:
-            return page(
-                [
-                    d
-                    for d in store.all(Deployment)
-                    if (not status or d.status == status)
-                    and (not session_id or d.session_id == session_id)
-                ]
+            total, items = store.deployments_page(
+                limit=page.limit,
+                offset=page.offset,
+                status=status,
+                session_id=session_id,
             )
+            return {"total": total, "items": items}
 
     @api.get("/deployments/last")
     def last():

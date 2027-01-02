@@ -33,7 +33,7 @@ from google_refresh import (
     fetch_colab_snapshot,
     fetch_userinfo,
     list_hardware,
-    merged_sessions,
+    merged_sessions_page,
     read_degraded,
     refresh_credentials,
     remote_session,
@@ -347,7 +347,7 @@ def router(access):
     )
     mount_session_queries(
         api,
-        list_sessions=lambda: merged_sessions(access),
+        sessions_page=lambda **kw: merged_sessions_page(access, **kw),
         get_session=get_session,
         project_session=lambda item: enrich(runtime.snapshot(item, now())),
     )

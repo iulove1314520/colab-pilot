@@ -262,15 +262,39 @@ def read_degraded(access):
         return build_degraded_account(vault.id, email, problem), []
 
 
-def merged_sessions(access):
-    read_fn = getattr(access, "read_degraded", access.read)
-    _, remote = read_fn()
-    with access.db.transaction() as store:
-        local = {s.id: s for s in store.all(Session)}
+def _partition_remote_sessions(
+    by_id: dict[str, Session], local_statuses: dict[str, str], status: str | None
+) -> tuple[set[str], list[str], list[str], list[Session]]:
+    replaced: set[str] = set()
+    include_ids: list[str] = []
+    exclude_ids: list[str] = []
+    trailing: list[Session] = []
+    for sid, item in by_id.items():
+        local_status = local_statuses.get(sid)
+        if local_status is None:
+            if not status or item.status == status:
+                trailing.append(item)
+        elif local_status == "released":
+            replaced.add(sid)
+            if status:
+                (include_ids if item.status == status else exclude_ids).append(sid)
+    return replaced, include_ids, exclude_ids, trailing
+
+
+def merged_sessions_page(
+    access, *, limit: int, offset: int, status: str | None = None
+) -> tuple[int, list[Session]]:
+    _, remote = (getattr(access, "read_degraded", None) or access.read)()
     by_id = {s.id: s for s in remote}
-    merged = [
-        item if item.status != "released" or sid not in by_id else by_id[sid]
-        for sid, item in local.items()
-    ]
-    merged.extend(item for sid, item in by_id.items() if sid not in local)
-    return merged
+    with access.db.transaction() as store:
+        local_statuses = store.statuses_by_id(Session, by_id) if by_id else {}
+        replaced, inc, exc, trailing = _partition_remote_sessions(
+            by_id, local_statuses, status
+        )
+        local_total, local_page = store.sessions_page(
+            limit=limit, offset=offset, status=status, include_ids=inc, exclude_ids=exc
+        )
+    items = [by_id[s.id] if s.id in replaced else s for s in local_page]
+    rem_off = max(0, offset - local_total)
+    items.extend(trailing[rem_off : rem_off + max(0, limit - len(items))])
+    return local_total + len(trailing), items

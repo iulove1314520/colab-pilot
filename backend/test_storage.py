@@ -17,15 +17,20 @@ from models import (
     Ack,
     AttemptRecord,
     Candidate,
+    Deployment,
+    DeploymentState,
     Gpu,
+    Kind,
     Log,
     Metrics,
     Policy,
     Rate,
     Session,
+    SessionState,
     Settings,
     Task,
     TaskState,
+    TemplateInput,
 )
 from primitives import CommandContext, Problem
 from storage import Warning
@@ -432,7 +437,7 @@ def test_migration_002_upgrades_legacy_001_db_with_non_json_warning(tmp_path):
     try:
         with db.transaction(True) as store:
             version = store._sql("SELECT version_num FROM alembic_version").scalar()
-            assert version == "003"
+            assert version == "004"
             existing_indexes = set(
                 store._sql(
                     "SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='records'"
@@ -563,7 +568,7 @@ def test_migration_003_upgrades_legacy_002_db_with_non_json_warning(tmp_path):
     try:
         with db.transaction(True) as store:
             assert (
-                store._sql("SELECT version_num FROM alembic_version").scalar() == "003"
+                store._sql("SELECT version_num FROM alembic_version").scalar() == "004"
             )
             existing_indexes = set(
                 store._sql(
@@ -867,3 +872,285 @@ def test_event_notifications_fire_only_on_committed_emit_and_across_threads(tmp_
             unsubscribe()
 
     asyncio.run(scenario())
+
+
+def _make_deployment(
+    index: int,
+    *,
+    session_id: str,
+    status: DeploymentState,
+    created_at: datetime,
+) -> Deployment:
+    return Deployment(
+        id=f"dep-{index:03d}",
+        session_id=session_id,
+        template_id="tpl-1",
+        configuration=TemplateInput(name=f"tpl-{index}", kind=Kind.CLEAN),
+        status=status,
+        created_at=created_at,
+        finished_at=created_at + timedelta(seconds=5)
+        if status in (DeploymentState.SUCCEEDED, DeploymentState.FAILED)
+        else None,
+        error="timeout" if status == DeploymentState.FAILED else None,
+    )
+
+
+def test_migration_004_upgrades_legacy_003_db_with_non_json_warning(tmp_path):
+    db_path = tmp_path / "legacy_003.sqlite"
+    t0 = datetime(2026, 12, 31, 10, 0, 0, tzinfo=UTC)
+    legacy_session = _make_session("sess-004", started_at=t0, ended_at=None)
+    legacy_dep = _make_deployment(
+        1, session_id="sess-004", status=DeploymentState.SUCCEEDED, created_at=t0
+    )
+
+    engine = create_engine(URL.create("sqlite", database=str(db_path)))
+    try:
+        with engine.begin() as conn:
+            command.upgrade(_alembic_config(conn), "003")
+            conn.execute(
+                text(
+                    "INSERT INTO records(kind, id, payload) "
+                    "VALUES('Warning', :id, :payload)"
+                ),
+                {"id": "sess-legacy", "payload": t0.isoformat()},
+            )
+            for kind, obj in (("Session", legacy_session), ("Deployment", legacy_dep)):
+                conn.execute(
+                    text(
+                        "INSERT INTO records(kind, id, payload) "
+                        "VALUES(:kind, :id, :payload)"
+                    ),
+                    {"kind": kind, "id": obj.id, "payload": obj.model_dump_json()},
+                )
+    finally:
+        engine.dispose()
+
+    indexes_003 = {
+        "ix_records_task_created_at",
+        "ix_records_attempt_started_at",
+        "ix_records_session_active_started_at",
+        "ix_records_session_closed_ended_at",
+    }
+    indexes_004 = {
+        "ix_records_session_status",
+        "ix_records_deployment_status",
+        "ix_records_deployment_session_id",
+    }
+
+    db = Database(db_path)
+    try:
+        with db.transaction(True) as store:
+            assert (
+                store._sql("SELECT version_num FROM alembic_version").scalar() == "004"
+            )
+            existing_indexes = set(
+                store._sql(
+                    "SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='records'"
+                ).scalars()
+            )
+            assert (indexes_003 | indexes_004) <= existing_indexes
+            assert store.record_warning("sess-legacy", t0) is False
+            total_s, sessions = store.sessions_page(
+                limit=10, offset=0, status=SessionState.ACTIVE
+            )
+            assert total_s == 1 and [s.id for s in sessions] == [legacy_session.id]
+            total_d, deps = store.deployments_page(
+                limit=10,
+                offset=0,
+                status=DeploymentState.SUCCEEDED,
+                session_id="sess-004",
+            )
+            assert total_d == 1 and [d.id for d in deps] == [legacy_dep.id]
+
+        with db.engine.begin() as conn:
+            command.downgrade(_alembic_config(conn), "003")
+            assert (
+                conn.execute(text("SELECT version_num FROM alembic_version")).scalar()
+                == "003"
+            )
+            remaining_indexes = set(
+                conn.execute(
+                    text(
+                        "SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='records'"
+                    )
+                ).scalars()
+            )
+            assert indexes_004.isdisjoint(remaining_indexes)
+            assert indexes_003 <= remaining_indexes
+    finally:
+        db.engine.dispose()
+
+
+def test_session_and_deployment_query_plans_use_partial_indexes(tmp_path):
+    db = Database(tmp_path / "session_dep_plans.sqlite")
+    t0 = datetime(2026, 12, 31, 12, 0, 0, tzinfo=UTC)
+
+    with db.transaction(True) as store:
+        store.save(_make_session("sess-1", started_at=t0, ended_at=None))
+        store.save(_make_session("sess-2", started_at=t0, ended_at=t0))
+        store.save(
+            _make_deployment(
+                1, session_id="sess-1", status=DeploymentState.RUNNING, created_at=t0
+            )
+        )
+        store.save(
+            _make_deployment(
+                2, session_id="sess-2", status=DeploymentState.SUCCEEDED, created_at=t0
+            )
+        )
+
+    with db.transaction() as store:
+        with _capture_sql(db.engine) as sess_queries:
+            total, items = store.sessions_page(
+                limit=10, offset=0, status=SessionState.ACTIVE
+            )
+        assert total == 1 and [s.id for s in items] == ["sess-1"]
+        assert len(sess_queries) == 1
+        _assert_index_plan(store._conn, sess_queries, "ix_records_session_status")
+
+        with _capture_sql(db.engine) as dep_status_queries:
+            total, items = store.deployments_page(
+                limit=10, offset=0, status=DeploymentState.RUNNING
+            )
+        assert total == 1 and [d.id for d in items] == ["dep-001"]
+        assert len(dep_status_queries) == 1
+        _assert_index_plan(
+            store._conn, dep_status_queries, "ix_records_deployment_status"
+        )
+
+        with _capture_sql(db.engine) as dep_sess_queries:
+            total, items = store.deployments_page(
+                limit=10, offset=0, session_id="sess-1"
+            )
+        assert total == 1 and [d.id for d in items] == ["dep-001"]
+        assert len(dep_sess_queries) == 1
+        _assert_index_plan(
+            store._conn, dep_sess_queries, "ix_records_deployment_session_id"
+        )
+
+        with _capture_sql(db.engine) as dep_both_queries:
+            total, items = store.deployments_page(
+                limit=10,
+                offset=0,
+                status=DeploymentState.RUNNING,
+                session_id="sess-1",
+            )
+        assert total == 1 and [d.id for d in items] == ["dep-001"]
+        assert len(dep_both_queries) == 1
+        plan = "\n".join(_explain_details(store._conn, *dep_both_queries[0]))
+        assert (
+            "ix_records_deployment_status" in plan
+            or "ix_records_deployment_session_id" in plan
+        )
+        assert "USE TEMP B-TREE FOR ORDER BY" not in plan
+
+
+def test_sessions_and_deployments_page_filters_pagination_and_single_query(
+    tmp_path, monkeypatch
+):
+    db = Database(tmp_path / "sessions_deps_page.sqlite")
+    base = datetime(2026, 12, 30, 0, 0, 0, tzinfo=UTC)
+    dep_statuses = [
+        DeploymentState.SUCCEEDED,
+        DeploymentState.FAILED,
+        DeploymentState.RUNNING,
+    ]
+    seeded_sessions: list[Session] = []
+    seeded_deps: list[Deployment] = []
+
+    with db.transaction(True) as store:
+        for i in range(30):
+            ended = base + timedelta(minutes=i + 1) if i % 3 != 0 else None
+            sess = _make_session(
+                f"sess-{i:03d}",
+                started_at=base + timedelta(minutes=i),
+                ended_at=ended,
+            )
+            store.save(sess)
+            seeded_sessions.append(sess)
+            dep = _make_deployment(
+                i,
+                session_id=f"sess-{i % 5:03d}",
+                status=dep_statuses[i % len(dep_statuses)],
+                created_at=base + timedelta(minutes=i),
+            )
+            store.save(dep)
+            seeded_deps.append(dep)
+
+    sessions_desc = list(reversed(seeded_sessions))
+    deps_desc = list(reversed(seeded_deps))
+
+    orig_sess_validate = Session.model_validate_json
+    orig_dep_validate = Deployment.model_validate_json
+    sess_deserialized = 0
+    dep_deserialized = 0
+
+    def count_sess(raw, *args, **kwargs):
+        nonlocal sess_deserialized
+        sess_deserialized += 1
+        return orig_sess_validate(raw, *args, **kwargs)
+
+    def count_dep(raw, *args, **kwargs):
+        nonlocal dep_deserialized
+        dep_deserialized += 1
+        return orig_dep_validate(raw, *args, **kwargs)
+
+    monkeypatch.setattr(Session, "model_validate_json", count_sess)
+    monkeypatch.setattr(Deployment, "model_validate_json", count_dep)
+
+    with db.transaction() as store:
+        for params in (
+            {"limit": 5, "offset": 0},
+            {"limit": 5, "offset": 10},
+            {"limit": 5, "offset": 100},
+            {"limit": 6, "offset": 1, "status": SessionState.ACTIVE},
+            {"limit": 6, "offset": 2, "status": SessionState.RELEASED},
+            {"limit": 6, "offset": 0, "status": SessionState.UNKNOWN},
+        ):
+            expected = [
+                s
+                for s in sessions_desc
+                if not params.get("status") or s.status == params["status"]
+            ]
+            offset, limit = params["offset"], params["limit"]
+            expected_page = expected[offset : offset + limit]
+
+            sess_deserialized = 0
+            with _capture_sql(db.engine) as queries:
+                total, items = store.sessions_page(**params)
+            assert len(queries) == 1
+            assert total == len(expected)
+            assert [s.id for s in items] == [s.id for s in expected_page]
+            assert sess_deserialized == len(expected_page) <= limit
+
+        for params in (
+            {"limit": 5, "offset": 0},
+            {"limit": 5, "offset": 10},
+            {"limit": 5, "offset": 100},
+            {"limit": 6, "offset": 1, "status": DeploymentState.FAILED},
+            {"limit": 6, "offset": 0, "session_id": "sess-002"},
+            {
+                "limit": 4,
+                "offset": 1,
+                "status": DeploymentState.SUCCEEDED,
+                "session_id": "sess-000",
+            },
+        ):
+            expected = [
+                d
+                for d in deps_desc
+                if (not params.get("status") or d.status == params["status"])
+                and (
+                    not params.get("session_id") or d.session_id == params["session_id"]
+                )
+            ]
+            offset, limit = params["offset"], params["limit"]
+            expected_page = expected[offset : offset + limit]
+
+            dep_deserialized = 0
+            with _capture_sql(db.engine) as queries:
+                total, items = store.deployments_page(**params)
+            assert len(queries) == 1
+            assert total == len(expected)
+            assert [d.id for d in items] == [d.id for d in expected_page]
+            assert dep_deserialized == len(expected_page) <= limit
