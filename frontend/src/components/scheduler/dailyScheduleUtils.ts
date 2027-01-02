@@ -1,6 +1,7 @@
 import { AUTO_SCHEDULE_OUTCOME_BADGE } from '@/lib/domainLabels'
 import { DEFAULT_POLICY } from '@/stores/draftStore'
 import type { AutoSchedule, AutoScheduleOutcome, Gpu, Policy } from '@/types/api'
+import { createDefaultCandidate } from './policyUtils'
 import { mibToGb } from './schedulerUnits'
 
 export interface DailySchedulePrefill {
@@ -182,10 +183,7 @@ export function buildPrefillPolicy(basePolicy: Policy, gpu: Gpu | null): Policy 
   const copy = clonePolicy(basePolicy)
   if (!gpu) return copy
   const existing = copy.priority.find((c) => c.gpu === gpu)
-  const targetCandidate = existing ?? {
-    gpu,
-    min_vram_mib: gpu === 'A100' ? 80000 : 0,
-  }
+  const targetCandidate = existing ?? createDefaultCandidate(gpu)
   return {
     ...copy,
     priority: [targetCandidate],

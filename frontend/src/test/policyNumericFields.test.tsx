@@ -4,6 +4,12 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import {
   PolicyAdvancedFieldsSection,
+  PolicyMaxRateField,
+  PolicyMaxWaitField,
+  PolicyMinVramField,
+  PolicyRetryCapField,
+  PolicyRetryInitialField,
+  PolicyRetryMultiplierField,
   PolicyTimingBudgetFields,
 } from '@/components/scheduler/PolicyNumericFields'
 import { DEFAULT_POLICY } from '@/stores/draftStore'
@@ -135,5 +141,107 @@ describe('PolicyNumericFields', () => {
     await user.type(retryCapInput, '180')
     expect(retryCapInput).toHaveAttribute('aria-invalid', 'true')
     expect(screen.getByText('须不小于初始重试间隔（200 秒）')).toBeInTheDocument()
+  })
+
+  it('passes disabled prop through to all six single-field primitives and supports omitted ids', () => {
+    const noop = () => {}
+    render(
+      <div>
+        <PolicyMaxWaitField policy={DEFAULT_POLICY} onUpdatePolicy={noop} disabled />
+        <PolicyMaxRateField policy={DEFAULT_POLICY} onUpdatePolicy={noop} disabled />
+        <PolicyMinVramField policy={DEFAULT_POLICY} onUpdatePolicy={noop} disabled />
+        <PolicyRetryInitialField policy={DEFAULT_POLICY} onUpdatePolicy={noop} disabled />
+        <PolicyRetryCapField policy={DEFAULT_POLICY} onUpdatePolicy={noop} disabled />
+        <PolicyRetryMultiplierField policy={DEFAULT_POLICY} onUpdatePolicy={noop} disabled />
+      </div>,
+    )
+
+    expect(screen.getByLabelText('最大等待时间 (分钟)')).toBeDisabled()
+    expect(screen.getByLabelText('最高费率 (CU/h)')).toBeDisabled()
+    expect(screen.getByLabelText('全局最低显存 (GB)')).toBeDisabled()
+    expect(screen.getByLabelText('初始重试间隔 (秒)')).toBeDisabled()
+    expect(screen.getByLabelText('最大退避上限 (秒)')).toBeDisabled()
+    expect(screen.getByLabelText('退避倍率')).toBeDisabled()
+  })
+
+  it('passes explicit fallback values through on blur and preserves current value when fallback is omitted', async () => {
+    const user = userEvent.setup()
+
+    function PrimitivesHarness({ withFallbacks }: { withFallbacks: boolean }) {
+      const [policy, setPolicy] = React.useState<Policy>({
+        ...DEFAULT_POLICY,
+        max_wait_seconds: 5400, // 90 min
+        retry: {
+          ...DEFAULT_POLICY.retry,
+          initial_seconds: 45,
+          cap_seconds: 240,
+          multiplier: 1.5,
+        },
+      })
+      const update = (patch: Partial<Policy>) => setPolicy((prev) => ({ ...prev, ...patch }))
+
+      return (
+        <div>
+          <PolicyMaxWaitField
+            policy={policy}
+            onUpdatePolicy={update}
+            id="prim-max-wait"
+            label="最大等待时间（分钟）"
+            fallback={withFallbacks ? 120 : undefined}
+          />
+          <PolicyRetryInitialField
+            policy={policy}
+            onUpdatePolicy={update}
+            id="prim-retry-init"
+            label="初始重试间隔（秒）"
+            fallback={withFallbacks ? 60 : undefined}
+          />
+          <PolicyRetryCapField
+            policy={policy}
+            onUpdatePolicy={update}
+            id="prim-retry-cap"
+            label="最大退避上限（秒）"
+            fallback={withFallbacks ? 180 : undefined}
+          />
+          <PolicyRetryMultiplierField
+            policy={policy}
+            onUpdatePolicy={update}
+            id="prim-retry-mult"
+            fallback={withFallbacks ? 2 : undefined}
+          />
+          <output data-testid="policy-json">{JSON.stringify(policy)}</output>
+        </div>
+      )
+    }
+
+    const { unmount } = render(<PrimitivesHarness withFallbacks />)
+
+    const waitInput = screen.getByLabelText('最大等待时间（分钟）')
+    const initInput = screen.getByLabelText('初始重试间隔（秒）')
+    const capInput = screen.getByLabelText('最大退避上限（秒）')
+    const multInput = screen.getByLabelText('退避倍率')
+
+    await user.clear(waitInput)
+    await user.tab()
+    await user.clear(initInput)
+    await user.tab()
+    await user.clear(capInput)
+    await user.tab()
+    await user.clear(multInput)
+    await user.tab()
+
+    const withFallbackResult = readPolicy()
+    expect(withFallbackResult.max_wait_seconds).toBe(7200)
+    expect(withFallbackResult.retry.initial_seconds).toBe(60)
+    expect(withFallbackResult.retry.cap_seconds).toBe(180)
+    expect(withFallbackResult.retry.multiplier).toBe(2)
+
+    unmount()
+
+    render(<PrimitivesHarness withFallbacks={false} />)
+    const waitNoFallback = screen.getByLabelText('最大等待时间（分钟）')
+    await user.clear(waitNoFallback)
+    await user.tab()
+    expect(readPolicy().max_wait_seconds).toBe(5400)
   })
 })

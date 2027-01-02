@@ -19,6 +19,197 @@ import {
 import { cn } from '@/lib/utils'
 import type { Policy } from '@/types/api'
 
+export interface PolicyNumericFieldProps {
+  policy: Policy
+  onUpdatePolicy: (patch: Partial<Policy>) => void
+  onFieldValidityChange?: (field: string, isValid: boolean, error: string | null) => void
+  resetToken?: number
+  id?: string
+  label?: string
+  placeholder?: string
+  fallback?: number
+  disabled?: boolean
+}
+
+export interface PolicyMaxWaitFieldProps extends PolicyNumericFieldProps {
+  children?: React.ReactNode
+}
+
+export interface PolicyRetryCapFieldProps extends PolicyNumericFieldProps {
+  error?: string | null
+}
+
+function PolicyNumberFieldShell({
+  id,
+  label,
+  field,
+  onFieldValidityChange,
+  children,
+  ...inputProps
+}: {
+  id?: string
+  label: string
+  field: string
+  onFieldValidityChange?: (field: string, isValid: boolean, error: string | null) => void
+  children?: React.ReactNode
+} & Omit<React.ComponentProps<typeof NumberInput>, 'id' | 'className' | 'onValidityChange'>) {
+  const generatedId = React.useId()
+  const resolvedId = id ?? generatedId
+
+  return (
+    <div>
+      <Label htmlFor={resolvedId}>{label}</Label>
+      <NumberInput
+        id={resolvedId}
+        className="mono-num"
+        onValidityChange={(isValid, err) => onFieldValidityChange?.(field, isValid, err)}
+        {...inputProps}
+      />
+      {children}
+    </div>
+  )
+}
+
+export function PolicyMaxWaitField({
+  policy,
+  onUpdatePolicy,
+  label = '最大等待时间 (分钟)',
+  ...shared
+}: PolicyMaxWaitFieldProps) {
+  return (
+    <PolicyNumberFieldShell
+      {...shared}
+      label={label}
+      field="max_wait_seconds"
+      min={POLICY_BOUNDS.maxWaitMinutes.min}
+      step={10}
+      integer
+      unit="分钟"
+      value={secondsToMinutes(policy.max_wait_seconds)}
+      onValueChange={(minutes) => onUpdatePolicy({ max_wait_seconds: minutesToSeconds(minutes) })}
+    />
+  )
+}
+
+export function PolicyMaxRateField({
+  policy,
+  onUpdatePolicy,
+  label = '最高费率 (CU/h)',
+  placeholder = '不限制（留空）',
+  fallback = 0,
+  ...shared
+}: PolicyNumericFieldProps) {
+  return (
+    <PolicyNumberFieldShell
+      {...shared}
+      label={label}
+      placeholder={placeholder}
+      fallback={fallback}
+      field="max_cu_per_hour"
+      min={POLICY_BOUNDS.maxCuPerHour.min}
+      step={0.5}
+      zeroAsEmpty
+      unit="CU/h"
+      value={policy.max_cu_per_hour ?? 0}
+      onValueChange={(rate) => onUpdatePolicy({ max_cu_per_hour: rate > 0 ? rate : null })}
+    />
+  )
+}
+
+export function PolicyMinVramField({
+  policy,
+  onUpdatePolicy,
+  label = '全局最低显存 (GB)',
+  placeholder = '不限制',
+  fallback = 0,
+  ...shared
+}: PolicyNumericFieldProps) {
+  return (
+    <PolicyNumberFieldShell
+      {...shared}
+      label={label}
+      placeholder={placeholder}
+      fallback={fallback}
+      field="min_vram_mib"
+      min={POLICY_BOUNDS.minVramGb.min}
+      step={1}
+      integer
+      zeroAsEmpty
+      unit="GB"
+      value={mibToGb(policy.min_vram_mib)}
+      onValueChange={(gb) => onUpdatePolicy({ min_vram_mib: gbToMib(gb) })}
+    />
+  )
+}
+
+export function PolicyRetryInitialField({
+  policy,
+  onUpdatePolicy,
+  label = '初始重试间隔 (秒)',
+  ...shared
+}: PolicyNumericFieldProps) {
+  return (
+    <PolicyNumberFieldShell
+      {...shared}
+      label={label}
+      field="retry_initial_seconds"
+      min={POLICY_BOUNDS.retryInitialSeconds.min}
+      integer
+      unit="秒"
+      value={policy.retry.initial_seconds}
+      onValueChange={(next) =>
+        onUpdatePolicy({ retry: { ...policy.retry, initial_seconds: next } })
+      }
+    />
+  )
+}
+
+export function PolicyRetryCapField({
+  policy,
+  onUpdatePolicy,
+  label = '最大退避上限 (秒)',
+  error,
+  ...shared
+}: PolicyRetryCapFieldProps) {
+  const resolvedError =
+    error !== undefined ? error : validatePolicy(policy).errors.retry_cap_seconds
+
+  return (
+    <PolicyNumberFieldShell
+      {...shared}
+      label={label}
+      field="retry_cap_seconds"
+      min={POLICY_BOUNDS.retryCapSeconds.min}
+      integer
+      unit="秒"
+      error={resolvedError}
+      value={policy.retry.cap_seconds}
+      onValueChange={(next) => onUpdatePolicy({ retry: { ...policy.retry, cap_seconds: next } })}
+    />
+  )
+}
+
+export function PolicyRetryMultiplierField({
+  policy,
+  onUpdatePolicy,
+  label = '退避倍率',
+  ...shared
+}: PolicyNumericFieldProps) {
+  return (
+    <PolicyNumberFieldShell
+      {...shared}
+      label={label}
+      field="retry_multiplier"
+      min={POLICY_BOUNDS.retryMultiplier.min}
+      max={POLICY_BOUNDS.retryMultiplier.max}
+      step={0.1}
+      hint={RETRY_MULTIPLIER_HINT}
+      value={policy.retry.multiplier}
+      onValueChange={(next) => onUpdatePolicy({ retry: { ...policy.retry, multiplier: next } })}
+    />
+  )
+}
+
 export interface PolicyTimingBudgetFieldsProps {
   policy: Policy
   onUpdatePolicy: (patch: Partial<Policy>) => void
@@ -44,24 +235,13 @@ export function PolicyTimingBudgetFields({
 
   return (
     <div className="grid grid-cols-2 gap-3">
-      <div>
-        <Label htmlFor={maxWaitId}>最大等待时间 (分钟)</Label>
-        <NumberInput
-          id={maxWaitId}
-          min={POLICY_BOUNDS.maxWaitMinutes.min}
-          step={10}
-          integer
-          unit="分钟"
-          resetToken={resetToken}
-          className="mono-num"
-          value={waitMinutes}
-          onValueChange={(minutes) =>
-            onUpdatePolicy({ max_wait_seconds: minutesToSeconds(minutes) })
-          }
-          onValidityChange={(isValid, err) =>
-            onFieldValidityChange?.('max_wait_seconds', isValid, err)
-          }
-        />
+      <PolicyMaxWaitField
+        policy={policy}
+        onUpdatePolicy={onUpdatePolicy}
+        onFieldValidityChange={onFieldValidityChange}
+        resetToken={resetToken}
+        id={maxWaitId}
+      >
         {showWaitPresets ? (
           <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
             {WAIT_PRESETS.map((preset) => {
@@ -88,30 +268,15 @@ export function PolicyTimingBudgetFields({
             })}
           </div>
         ) : null}
-      </div>
-      <div>
-        <Label htmlFor={maxRateId}>最高费率 (CU/h)</Label>
-        <NumberInput
-          id={maxRateId}
-          min={POLICY_BOUNDS.maxCuPerHour.min}
-          step={0.5}
-          fallback={0}
-          zeroAsEmpty
-          unit="CU/h"
-          resetToken={resetToken}
-          placeholder={maxRatePlaceholder}
-          className="mono-num"
-          value={policy.max_cu_per_hour ?? 0}
-          onValueChange={(rate) =>
-            onUpdatePolicy({
-              max_cu_per_hour: rate > 0 ? rate : null,
-            })
-          }
-          onValidityChange={(isValid, err) =>
-            onFieldValidityChange?.('max_cu_per_hour', isValid, err)
-          }
-        />
-      </div>
+      </PolicyMaxWaitField>
+      <PolicyMaxRateField
+        policy={policy}
+        onUpdatePolicy={onUpdatePolicy}
+        onFieldValidityChange={onFieldValidityChange}
+        resetToken={resetToken}
+        id={maxRateId}
+        placeholder={maxRatePlaceholder}
+      />
     </div>
   )
 }
@@ -146,7 +311,6 @@ export function PolicyAdvancedFieldsSection({
   variant = 'default',
 }: PolicyAdvancedFieldsSectionProps) {
   const [advancedOpen, setAdvancedOpen] = React.useState(false)
-  const globalVramGb = mibToGb(policy.min_vram_mib)
   const isCompact = variant === 'compact'
   const policyValidation = validatePolicy(policy)
   const hasAdvancedError = Boolean(
@@ -199,88 +363,36 @@ export function PolicyAdvancedFieldsSection({
               : 'rounded-lg bg-bg-subtle/40 p-3',
           )}
         >
-          <div>
-            <Label htmlFor={ids.minVram}>全局最低显存 (GB)</Label>
-            <NumberInput
-              id={ids.minVram}
-              min={POLICY_BOUNDS.minVramGb.min}
-              step={1}
-              fallback={0}
-              integer
-              zeroAsEmpty
-              unit="GB"
-              resetToken={resetToken}
-              placeholder={minVramPlaceholder}
-              className="mono-num"
-              value={globalVramGb}
-              onValueChange={(gb) => onUpdatePolicy({ min_vram_mib: gbToMib(gb) })}
-              onValidityChange={(isValid, err) =>
-                onFieldValidityChange?.('min_vram_mib', isValid, err)
-              }
-            />
-          </div>
-          <div>
-            <Label htmlFor={ids.retryInit}>初始重试间隔 (秒)</Label>
-            <NumberInput
-              id={ids.retryInit}
-              min={POLICY_BOUNDS.retryInitialSeconds.min}
-              integer
-              unit="秒"
-              resetToken={resetToken}
-              className="mono-num"
-              value={policy.retry.initial_seconds}
-              onValueChange={(next) =>
-                onUpdatePolicy({
-                  retry: { ...policy.retry, initial_seconds: next },
-                })
-              }
-              onValidityChange={(isValid, err) =>
-                onFieldValidityChange?.('retry_initial_seconds', isValid, err)
-              }
-            />
-          </div>
-          <div>
-            <Label htmlFor={ids.retryCap}>最大退避上限 (秒)</Label>
-            <NumberInput
-              id={ids.retryCap}
-              min={POLICY_BOUNDS.retryCapSeconds.min}
-              integer
-              unit="秒"
-              resetToken={resetToken}
-              error={policyValidation.errors.retry_cap_seconds}
-              className="mono-num"
-              value={policy.retry.cap_seconds}
-              onValueChange={(next) =>
-                onUpdatePolicy({
-                  retry: { ...policy.retry, cap_seconds: next },
-                })
-              }
-              onValidityChange={(isValid, err) =>
-                onFieldValidityChange?.('retry_cap_seconds', isValid, err)
-              }
-            />
-          </div>
-          <div>
-            <Label htmlFor={ids.retryMult}>退避倍率</Label>
-            <NumberInput
-              id={ids.retryMult}
-              min={POLICY_BOUNDS.retryMultiplier.min}
-              max={POLICY_BOUNDS.retryMultiplier.max}
-              step={0.1}
-              resetToken={resetToken}
-              hint={RETRY_MULTIPLIER_HINT}
-              className="mono-num"
-              value={policy.retry.multiplier}
-              onValueChange={(next) =>
-                onUpdatePolicy({
-                  retry: { ...policy.retry, multiplier: next },
-                })
-              }
-              onValidityChange={(isValid, err) =>
-                onFieldValidityChange?.('retry_multiplier', isValid, err)
-              }
-            />
-          </div>
+          <PolicyMinVramField
+            policy={policy}
+            onUpdatePolicy={onUpdatePolicy}
+            onFieldValidityChange={onFieldValidityChange}
+            resetToken={resetToken}
+            id={ids.minVram}
+            placeholder={minVramPlaceholder}
+          />
+          <PolicyRetryInitialField
+            policy={policy}
+            onUpdatePolicy={onUpdatePolicy}
+            onFieldValidityChange={onFieldValidityChange}
+            resetToken={resetToken}
+            id={ids.retryInit}
+          />
+          <PolicyRetryCapField
+            policy={policy}
+            onUpdatePolicy={onUpdatePolicy}
+            onFieldValidityChange={onFieldValidityChange}
+            resetToken={resetToken}
+            id={ids.retryCap}
+            error={policyValidation.errors.retry_cap_seconds}
+          />
+          <PolicyRetryMultiplierField
+            policy={policy}
+            onUpdatePolicy={onUpdatePolicy}
+            onFieldValidityChange={onFieldValidityChange}
+            resetToken={resetToken}
+            id={ids.retryMult}
+          />
         </div>
       ) : null}
     </div>

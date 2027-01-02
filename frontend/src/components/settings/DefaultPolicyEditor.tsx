@@ -1,23 +1,26 @@
 import { ChevronDown, ChevronUp, TriangleAlert } from 'lucide-react'
 import {
-  gbToMib,
-  mibToGb,
-  minutesToSeconds,
-  secondsToMinutes,
-} from '@/components/scheduler/schedulerUnits'
+  PolicyMaxRateField,
+  PolicyMaxWaitField,
+  PolicyMinVramField,
+  PolicyRetryCapField,
+  PolicyRetryInitialField,
+  PolicyRetryMultiplierField,
+} from '@/components/scheduler/PolicyNumericFields'
+import {
+  createDefaultCandidate,
+  moveCandidate,
+  updateCandidateMinVram,
+} from '@/components/scheduler/policyUtils'
+import { gbToMib, mibToGb } from '@/components/scheduler/schedulerUnits'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Callout } from '@/components/ui/Callout'
-import { Label } from '@/components/ui/Input'
 import { NumberInput } from '@/components/ui/NumberInput'
 import { Tooltip } from '@/components/ui/Tooltip'
-import {
-  POLICY_BOUNDS,
-  RETRY_MULTIPLIER_HINT,
-  validatePolicy,
-} from '@/lib/policyValidation'
+import { POLICY_BOUNDS } from '@/lib/policyValidation'
 import { cn } from '@/lib/utils'
-import type { Candidate, Gpu, Policy } from '@/types/api'
+import type { Gpu, Policy } from '@/types/api'
 
 const SUPPORTED_GPUS: readonly Gpu[] = ['G4', 'H100', 'A100', 'L4', 'T4']
 const MAX_POLICY_CANDIDATES = POLICY_BOUNDS.maxCandidates
@@ -38,11 +41,8 @@ export function DefaultPolicyEditor({
   onFieldValidityChange,
 }: DefaultPolicyEditorProps) {
   const selectedGpus = new Set(policy.priority.map((c) => c.gpu))
-  const waitMinutes = secondsToMinutes(policy.max_wait_seconds)
-  const globalVramGb = mibToGb(policy.min_vram_mib)
   const isEmptyPriority = policy.priority.length === 0
   const isOverLimit = policy.priority.length > MAX_POLICY_CANDIDATES
-  const policyValidation = validatePolicy(policy)
   const reportValidity = (field: string) => (isValid: boolean, error: string | null) =>
     onFieldValidityChange?.(field, isValid, error)
 
@@ -59,31 +59,21 @@ export function DefaultPolicyEditor({
       return
     }
     if (policy.priority.length >= MAX_POLICY_CANDIDATES) return
-    const nextCandidate: Candidate = {
-      gpu,
-      min_vram_mib: gpu === 'A100' ? 80000 : 0,
-    }
     updatePolicy({
-      priority: [...policy.priority, nextCandidate],
+      priority: [...policy.priority, createDefaultCandidate(gpu)],
     })
   }
 
   const handleMoveCandidate = (index: number, direction: -1 | 1) => {
     if (disabled) return
-    const target = index + direction
-    if (target < 0 || target >= policy.priority.length) return
-    const next = [...policy.priority]
-    const [item] = next.splice(index, 1)
-    next.splice(target, 0, item)
-    updatePolicy({ priority: next })
+    const next = moveCandidate(policy.priority, index, direction)
+    if (next) updatePolicy({ priority: next })
   }
 
   const handleUpdateCandidateVram = (gpu: Gpu, gb: number) => {
     if (disabled) return
     updatePolicy({
-      priority: policy.priority.map((c) =>
-        c.gpu === gpu ? { ...c, min_vram_mib: gbToMib(gb) } : c,
-      ),
+      priority: updateCandidateMinVram(policy.priority, gpu, gbToMib(gb)),
     })
   }
 
@@ -221,133 +211,73 @@ export function DefaultPolicyEditor({
 
       {/* Backoff, Wait, Rate, and Global VRAM Inputs */}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-        <div>
-          <Label htmlFor="set-policy-max-wait">最大等待时间（分钟）</Label>
-          <NumberInput
-            id="set-policy-max-wait"
-            className="mono-num"
-            min={POLICY_BOUNDS.maxWaitMinutes.min}
-            step={10}
-            fallback={120}
-            integer
-            unit="分钟"
-            resetToken={resetToken}
-            disabled={disabled}
-            value={waitMinutes}
-            onValueChange={(minutes) =>
-              updatePolicy({ max_wait_seconds: minutesToSeconds(minutes) })
-            }
-            onValidityChange={reportValidity('max_wait_seconds')}
-          />
-        </div>
+        <PolicyMaxWaitField
+          policy={policy}
+          onUpdatePolicy={updatePolicy}
+          onFieldValidityChange={onFieldValidityChange}
+          resetToken={resetToken}
+          id="set-policy-max-wait"
+          label="最大等待时间（分钟）"
+          fallback={120}
+          disabled={disabled}
+        />
 
-        <div>
-          <Label htmlFor="set-policy-retry-init">初始重试间隔（秒）</Label>
-          <NumberInput
-            id="set-policy-retry-init"
-            className="mono-num"
-            min={POLICY_BOUNDS.retryInitialSeconds.min}
-            fallback={60}
-            integer
-            unit="秒"
-            resetToken={resetToken}
-            disabled={disabled}
-            value={policy.retry.initial_seconds}
-            onValueChange={(next) =>
-              updatePolicy({
-                retry: { ...policy.retry, initial_seconds: next },
-              })
-            }
-            onValidityChange={reportValidity('retry_initial_seconds')}
-          />
-        </div>
+        <PolicyRetryInitialField
+          policy={policy}
+          onUpdatePolicy={updatePolicy}
+          onFieldValidityChange={onFieldValidityChange}
+          resetToken={resetToken}
+          id="set-policy-retry-init"
+          label="初始重试间隔（秒）"
+          fallback={60}
+          disabled={disabled}
+        />
 
-        <div>
-          <Label htmlFor="set-policy-retry-cap">最大退避上限（秒）</Label>
-          <NumberInput
-            id="set-policy-retry-cap"
-            className="mono-num"
-            min={POLICY_BOUNDS.retryCapSeconds.min}
-            fallback={180}
-            integer
-            unit="秒"
-            resetToken={resetToken}
-            error={policyValidation.errors.retry_cap_seconds}
-            disabled={disabled}
-            value={policy.retry.cap_seconds}
-            onValueChange={(next) =>
-              updatePolicy({
-                retry: { ...policy.retry, cap_seconds: next },
-              })
-            }
-            onValidityChange={reportValidity('retry_cap_seconds')}
-          />
-        </div>
+        <PolicyRetryCapField
+          policy={policy}
+          onUpdatePolicy={updatePolicy}
+          onFieldValidityChange={onFieldValidityChange}
+          resetToken={resetToken}
+          id="set-policy-retry-cap"
+          label="最大退避上限（秒）"
+          fallback={180}
+          disabled={disabled}
+        />
 
-        <div>
-          <Label htmlFor="set-policy-retry-mult">退避倍率</Label>
-          <NumberInput
-            id="set-policy-retry-mult"
-            className="mono-num"
-            min={POLICY_BOUNDS.retryMultiplier.min}
-            max={POLICY_BOUNDS.retryMultiplier.max}
-            step={0.1}
-            fallback={2}
-            resetToken={resetToken}
-            hint={RETRY_MULTIPLIER_HINT}
-            disabled={disabled}
-            value={policy.retry.multiplier}
-            onValueChange={(next) =>
-              updatePolicy({
-                retry: { ...policy.retry, multiplier: next },
-              })
-            }
-            onValidityChange={reportValidity('retry_multiplier')}
-          />
-        </div>
+        <PolicyRetryMultiplierField
+          policy={policy}
+          onUpdatePolicy={updatePolicy}
+          onFieldValidityChange={onFieldValidityChange}
+          resetToken={resetToken}
+          id="set-policy-retry-mult"
+          label="退避倍率"
+          fallback={2}
+          disabled={disabled}
+        />
 
-        <div>
-          <Label htmlFor="set-policy-max-rate">最高费率（CU/h）</Label>
-          <NumberInput
-            id="set-policy-max-rate"
-            className="mono-num"
-            min={POLICY_BOUNDS.maxCuPerHour.min}
-            step={0.5}
-            fallback={0}
-            zeroAsEmpty
-            unit="CU/h"
-            resetToken={resetToken}
-            placeholder="不限制（留空）"
-            disabled={disabled}
-            value={policy.max_cu_per_hour ?? 0}
-            onValueChange={(rate) =>
-              updatePolicy({
-                max_cu_per_hour: rate > 0 ? rate : null,
-              })
-            }
-            onValidityChange={reportValidity('max_cu_per_hour')}
-          />
-        </div>
+        <PolicyMaxRateField
+          policy={policy}
+          onUpdatePolicy={updatePolicy}
+          onFieldValidityChange={onFieldValidityChange}
+          resetToken={resetToken}
+          id="set-policy-max-rate"
+          label="最高费率（CU/h）"
+          placeholder="不限制（留空）"
+          fallback={0}
+          disabled={disabled}
+        />
 
-        <div>
-          <Label htmlFor="set-policy-min-vram">全局最低显存（GB）</Label>
-          <NumberInput
-            id="set-policy-min-vram"
-            className="mono-num"
-            min={POLICY_BOUNDS.minVramGb.min}
-            step={1}
-            fallback={0}
-            integer
-            zeroAsEmpty
-            unit="GB"
-            resetToken={resetToken}
-            placeholder="不限制"
-            disabled={disabled}
-            value={globalVramGb}
-            onValueChange={(gb) => updatePolicy({ min_vram_mib: gbToMib(gb) })}
-            onValidityChange={reportValidity('min_vram_mib')}
-          />
-        </div>
+        <PolicyMinVramField
+          policy={policy}
+          onUpdatePolicy={updatePolicy}
+          onFieldValidityChange={onFieldValidityChange}
+          resetToken={resetToken}
+          id="set-policy-min-vram"
+          label="全局最低显存（GB）"
+          placeholder="不限制"
+          fallback={0}
+          disabled={disabled}
+        />
       </div>
     </div>
   )
