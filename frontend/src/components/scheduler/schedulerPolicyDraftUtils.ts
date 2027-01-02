@@ -1,5 +1,6 @@
 import { modeFromPolicy, type SchedulerFormDraft } from '@/stores/draftStore'
 import type { Candidate, Gpu, Policy } from '@/types/api'
+import { createDefaultCandidate, moveCandidate } from './policyUtils'
 
 export function resolveEffectiveDraft(
   draft: SchedulerFormDraft,
@@ -19,7 +20,7 @@ export function resolveEffectiveDraft(
 export function buildSingleModePolicy(policy: Policy): Policy {
   return {
     ...policy,
-    priority: [policy.priority[0] ?? { gpu: 'L4', min_vram_mib: 0 }],
+    priority: [policy.priority[0] ?? createDefaultCandidate('L4')],
   }
 }
 
@@ -28,9 +29,8 @@ export function togglePriorityCandidate(
   mode: 'single' | 'priority',
   gpu: Gpu,
 ): { next: Candidate[]; blockedLastRemoval: boolean } {
-  const defaultMinVram = gpu === 'A100' ? 80000 : 0
   if (mode === 'single') {
-    return { next: [{ gpu, min_vram_mib: defaultMinVram }], blockedLastRemoval: false }
+    return { next: [createDefaultCandidate(gpu)], blockedLastRemoval: false }
   }
   const exists = priority.some((c) => c.gpu === gpu)
   if (exists) {
@@ -39,7 +39,7 @@ export function togglePriorityCandidate(
     }
     return { next: priority.filter((c) => c.gpu !== gpu), blockedLastRemoval: false }
   }
-  return { next: [...priority, { gpu, min_vram_mib: defaultMinVram }], blockedLastRemoval: false }
+  return { next: [...priority, createDefaultCandidate(gpu)], blockedLastRemoval: false }
 }
 
 export function movePriorityCandidate(
@@ -49,12 +49,7 @@ export function movePriorityCandidate(
 ): Candidate[] | null {
   const idx = priority.findIndex((c) => c.gpu === gpu)
   if (idx === -1) return null
-  const nextIdx = idx + dir
-  if (nextIdx < 0 || nextIdx >= priority.length) return null
-  const copy = [...priority]
-  const [moved] = copy.splice(idx, 1)
-  copy.splice(nextIdx, 0, moved)
-  return copy
+  return moveCandidate(priority, idx, dir)
 }
 
 export function reorderPriorityCandidate(
@@ -70,12 +65,4 @@ export function reorderPriorityCandidate(
   const [moved] = copy.splice(fromIdx, 1)
   copy.splice(toIdx, 0, moved)
   return copy
-}
-
-export function updatePriorityCandidateMinVram(
-  priority: Candidate[],
-  gpu: Gpu,
-  minVramMib: number,
-): Candidate[] {
-  return priority.map((c) => (c.gpu === gpu ? { ...c, min_vram_mib: minVramMib } : c))
 }

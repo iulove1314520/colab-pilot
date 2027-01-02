@@ -29,13 +29,13 @@ import type {
   Task,
   TaskState,
 } from '@/types/api'
+import { updateCandidateMinVram } from './policyUtils'
 import {
   buildSingleModePolicy,
   movePriorityCandidate,
   reorderPriorityCandidate,
   resolveEffectiveDraft,
   togglePriorityCandidate,
-  updatePriorityCandidateMinVram,
 } from './schedulerPolicyDraftUtils'
 import type { BoundTemplateIssue } from './templateSelectionUtils'
 import { useBoundTemplateCatalog } from './useBoundTemplateCatalog'
@@ -329,7 +329,7 @@ export function useSchedulerWorkflow(activeTab: 'immediate' | 'daily' = 'immedia
   const handleUpdateCandidateMinVram = React.useCallback(
     (gpu: Gpu, minVramMib: number) => {
       updatePolicy({
-        priority: updatePriorityCandidateMinVram(draft.policy.priority, gpu, minVramMib),
+        priority: updateCandidateMinVram(draft.policy.priority, gpu, minVramMib),
       })
     },
     [draft.policy.priority, updatePolicy],
