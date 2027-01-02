@@ -4,13 +4,17 @@ import asyncio
 
 from colab_cli import client
 
-import auto_schedule
 import billing
 import colab_transport as ct
 import deployments
 import primitives
 import runtime_common as rc
-from colab_allocation_completion import _finish
+from colab_allocation_completion import (
+    _finish,
+    reserve_inflight_task,
+    reserve_queued_task,
+    reserve_session,
+)
 from colab_allocation_completion import complete_attempt as _complete_attempt
 from colab_attempt import SingleAttempt, retry_seconds
 from colab_auto_schedule import ColabAutoScheduler
@@ -114,68 +118,29 @@ class ColabAllocator:
             ),
         )
 
-    @staticmethod
-    def _reserve_session(store, session, at):
-        owned = store.get(ct.OwnedEndpoint, session.id, False)
-        if not owned or session.ownership != "pilot":
-            auto_schedule.mark_busy_if_pending(store, at)
-            return ("none", None)
-        expiring = (
-            session.status == "releasing"
-            or (session.stop_at is not None and session.stop_at <= at)
-            or (session.claim_by is not None and session.claim_by <= at)
-        )
-        if not expiring:
-            auto_schedule.mark_busy_if_pending(store, at)
-        return ("session", (session, owned))
-
-    @staticmethod
-    def _reserve_inflight_task(store, task, at):
-        auto_schedule.mark_busy_if_pending(store, at)
-        if task.status == "reconciling":
-            if store.retry_at(task.account_id) or (
-                task.next_attempt_at and task.next_attempt_at > at
-            ):
-                return ("none", None)
-            task.next_attempt_at = rc.add_seconds(at, 30)
-            store.save(task, True)
-            return ("reconcile", task)
-        pending = store.get(ct.PendingHardware, rc.attempt_id(task), False)
-        if pending:
-            if pending.retry_at and pending.retry_at > at:
-                return ("none", None)
-            return ("hardware", (task, pending))
-        task.status = "reconciling"
-        task.error = "allocation_uncertain"
-        rc.record_result(store, task)
-        store.transition(task, "task.updated", True)
-        return ("none", None)
+    def _evaluate_reserve(self, store, at, *, mutate: bool):
+        session = store.active(Session)
+        if session:
+            return reserve_session(store, session, at, mutate=mutate)
+        task = store.active(Task)
+        if not task:
+            if mutate:
+                return False, self._auto_schedule.reserve_window(store, at)
+            return self._auto_schedule.has_pending_window(store, at), ("none", None)
+        if task.status in ("reconciling", "requesting"):
+            return reserve_inflight_task(store, task, at, mutate=mutate)
+        return reserve_queued_task(store, task, at, mutate=mutate)
 
     def reserve(self):
+        with self.db.transaction(False) as store:
+            needs_write, result = self._evaluate_reserve(
+                store, primitives.now(), mutate=False
+            )
+            if not needs_write:
+                return result
         with self.db.transaction(True) as store:
-            at = primitives.now()
-            session = store.active(Session)
-            if session:
-                return self._reserve_session(store, session, at)
-            task = store.active(Task)
-            if not task:
-                return self._auto_schedule.reserve_window(store, at)
-            if task.status in ("reconciling", "requesting"):
-                return self._reserve_inflight_task(store, task, at)
-            if task.deadline <= at:
-                _finish(store, task, "timed_out", "timeout")
-                return ("none", None)
-            auto_schedule.mark_busy_if_pending(store, at)
-            if task.status == "paused" or (
-                task.next_attempt_at and task.next_attempt_at > at
-            ):
-                return ("none", None)
-            until = store.retry_at(task.account_id)
-            if until:
-                task.next_attempt_at = min(task.deadline, until)
-                store.save(task, True)
-                return ("none", None)
-            return ("task", task)
+            _, result = self._evaluate_reserve(store, primitives.now(), mutate=True)
+            return result
 
     def _handle_dispatch_read_error(self, task_id, exc):
         with self.db.transaction(True) as store:

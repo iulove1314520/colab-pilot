@@ -15,7 +15,7 @@ from colab_transport import OwnedEndpoint, TransportClient
 from colab_watchdog import ColabWatchdogProbe
 from models import Session
 from primitives import Problem
-from runtime_common import add_seconds, unavailable_rate, warn_if_stopping
+from runtime_common import add_seconds, needs_stopping_warning, warn_if_stopping
 
 _UNASSIGN_ERRORS = (
     client.ColabRequestError,
@@ -90,12 +90,7 @@ class ColabLeaseManager:
         self._unassign_remote(endpoint, account_id)
         with self.db.transaction(True) as store:
             session = store.get(Session, session_id)
-            at = primitives.now()
-            if session.started_at:
-                session.uptime_seconds = max(
-                    0, int((at - session.started_at).total_seconds())
-                )
-            return la._mark_released(store, session, at)
+            return la._mark_released(store, session, primitives.now())
 
     def _replay_extend(self, ctx, id, body):
         cached = self.db.replay(ctx, body)
@@ -196,57 +191,57 @@ class ColabLeaseManager:
             store.emit("session.disconnected", current.id)
             la._mark_released(store, current, at)
 
+    def _poll_actions(self, store, current, owned, should_release, at):
+        return la.compute_poll_actions(
+            store,
+            current,
+            owned,
+            should_release,
+            at,
+            has_deploy_task=self._deployments.has_task,
+            has_watchdog_task=self._watchdog.has_task,
+        )
+
     def _reconcile_live_session(self, session_id, account, remote_item, at):
+        with self.db.transaction(False) as store:
+            current = store.get(Session, session_id, False)
+            if not current or current.status in ("releasing", "released"):
+                return None
+            owned = store.get(OwnedEndpoint, session_id)
+            cand_current = current.model_copy(deep=True)
+            cand_owned = owned.model_copy(deep=True)
+            should_release = la.evaluate_live_reconcile(
+                cand_current, cand_owned, account, remote_item, store.settings(), at
+            )
+            need_warning = not should_release and needs_stopping_warning(
+                store, cand_current, at
+            )
+            if (
+                not should_release
+                and not need_warning
+                and cand_owned == owned
+                and cand_current == current
+            ):
+                return self._poll_actions(store, cand_current, cand_owned, False, at)
         with self.db.transaction(True) as store:
             current = store.get(Session, session_id, False)
             if not current or current.status in ("releasing", "released"):
                 return None
             owned = store.get(OwnedEndpoint, session_id)
-            if owned.missing_since:
-                owned.missing_since = None
+            orig_current = current.model_copy(deep=True)
+            orig_owned = owned.model_copy(deep=True)
+            should_release = la.evaluate_live_reconcile(
+                current, owned, account, remote_item, store.settings(), at
+            )
+            if owned != orig_owned:
                 store.save(owned)
-            if current.started_at:
-                current.uptime_seconds = max(
-                    0, int((at - current.started_at).total_seconds())
-                )
-            if remote_item and remote_item.region and not current.region:
-                current.region = remote_item.region
-            current.rate = (
-                account.rate if account.assignment_count == 1 else unavailable_rate()
-            )
-            should_release = la._apply_budget_check(
-                store, current, owned, account, store.settings(), at
-            )
-            store.save(owned)
-            need_watchdog = not should_release and la._needs_watchdog_sync(
-                current, owned, at
-            )
-            running_dep = deployments.running(store, current.id)
-            pending_dep_id = (
-                running_dep.id
-                if running_dep and not self._deployments.has_task(running_dep.id)
-                else None
-            )
-            probe_task_id = (
-                owned.task_id
-                if (
-                    not should_release
-                    and current.status == "active"
-                    and current.watchdog == "armed"
-                    and current.stop_at is not None
-                    and current.stop_at > at
-                    and (current.claim_by is None or current.claim_by > at)
-                    and not need_watchdog
-                    and not running_dep
-                    and not self._watchdog.has_task(current.id)
-                    and (owned.next_probe_at is None or owned.next_probe_at <= at)
-                )
-                else None
-            )
-            store.save(current, True)
-            if not should_release:
+            if should_release:
+                la._begin_release(store, current)
+            else:
+                if current != orig_current:
+                    store.save(current, True)
                 warn_if_stopping(store, current, at)
-            return should_release, need_watchdog, pending_dep_id, probe_task_id
+            return self._poll_actions(store, current, owned, should_release, at)
 
     async def _dispatch_poll_actions(
         self, session_id, should_release, need_watchdog, pending_dep_id, probe_task_id

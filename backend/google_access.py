@@ -11,6 +11,7 @@ from fastapi import APIRouter, Request
 from google.auth.transport.requests import AuthorizedSession
 from google.oauth2.credentials import Credentials
 
+import runtime
 import runtime_common
 import templates
 from api_common import (
@@ -87,7 +88,6 @@ class GoogleAccess:
         self._proxies: dict[str, tuple[str, str]] = {}
         self._cache_epoch = 0
         self._inflight: InflightRead | None = None
-
         self.alerts = set()
         saved = self.vault()
         if saved:
@@ -349,7 +349,7 @@ def router(access):
         api,
         list_sessions=lambda: merged_sessions(access),
         get_session=get_session,
-        project_session=enrich,
+        project_session=lambda item: enrich(runtime.snapshot(item, now())),
     )
     if access.allow_allocate:
         mount_mutations(

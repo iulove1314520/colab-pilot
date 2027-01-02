@@ -1,5 +1,8 @@
 """Colab allocation attempt completion, session creation, and auto-deploy wiring."""
 
+from datetime import UTC
+
+import auto_schedule
 import colab_transport as ct
 import primitives
 import runtime_common as rc
@@ -9,6 +12,87 @@ from scheduler import Result
 
 def _finish(store, task, status, error=None):
     rc.finish_task(store, task, status, error, clear_cancel_intent=True)
+
+
+def has_busy_pending_window(store, at) -> bool:
+    state = auto_schedule.load(store)
+    if not state.enabled:
+        return False
+    at_utc = at.astimezone(UTC)
+    current, _ = auto_schedule.evaluate_windows(state, at_utc)
+    if not current or auto_schedule.is_window_consumed(state, current):
+        return False
+    return (current.end - at_utc).total_seconds() >= auto_schedule.MIN_REMAINING_SECONDS
+
+
+def reserve_session(store, session, at, *, mutate: bool):
+    owned = store.get(ct.OwnedEndpoint, session.id, False)
+    if not owned or session.ownership != "pilot":
+        if mutate:
+            auto_schedule.mark_busy_if_pending(store, at)
+            return False, ("none", None)
+        return has_busy_pending_window(store, at), ("none", None)
+    expiring = (
+        session.status == "releasing"
+        or (session.stop_at is not None and session.stop_at <= at)
+        or (session.claim_by is not None and session.claim_by <= at)
+    )
+    if not expiring:
+        if mutate:
+            auto_schedule.mark_busy_if_pending(store, at)
+        elif has_busy_pending_window(store, at):
+            return True, None
+    return False, ("session", (session, owned))
+
+
+def reserve_inflight_task(store, task, at, *, mutate: bool):
+    if mutate:
+        auto_schedule.mark_busy_if_pending(store, at)
+    elif has_busy_pending_window(store, at):
+        return True, None
+    if task.status == "reconciling":
+        if store.retry_at(task.account_id) or (
+            task.next_attempt_at and task.next_attempt_at > at
+        ):
+            return False, ("none", None)
+        if not mutate:
+            return True, None
+        task.next_attempt_at = rc.add_seconds(at, 30)
+        store.save(task, True)
+        return False, ("reconcile", task)
+    pending = store.get(ct.PendingHardware, rc.attempt_id(task), False)
+    if pending:
+        if pending.retry_at and pending.retry_at > at:
+            return False, ("none", None)
+        return False, ("hardware", (task, pending))
+    if not mutate:
+        return True, None
+    task.status = "reconciling"
+    task.error = "allocation_uncertain"
+    rc.record_result(store, task)
+    store.transition(task, "task.updated", True)
+    return False, ("none", None)
+
+
+def reserve_queued_task(store, task, at, *, mutate: bool):
+    if task.deadline <= at:
+        if not mutate:
+            return True, None
+        _finish(store, task, "timed_out", "timeout")
+        return False, ("none", None)
+    if mutate:
+        auto_schedule.mark_busy_if_pending(store, at)
+    elif has_busy_pending_window(store, at):
+        return True, None
+    if task.status == "paused" or (task.next_attempt_at and task.next_attempt_at > at):
+        return False, ("none", None)
+    if until := store.retry_at(task.account_id):
+        if not mutate:
+            return True, None
+        task.next_attempt_at = min(task.deadline, until)
+        store.save(task, True)
+        return False, ("none", None)
+    return False, ("task", task)
 
 
 def _complete_succeeded(
