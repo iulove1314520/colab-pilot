@@ -2,8 +2,21 @@ import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
 import contractEnumsRaw from '../../../contracts/enums.json?raw'
 import openApiRaw from '../../../contracts/openapi.json?raw'
+import wsContractRaw from '../../../contracts/websocket.json?raw'
+import {
+  WS_CLOSE_CODES,
+  WS_HEARTBEAT_TIMEOUT_MS,
+  WS_RECONNECT_MAX_MS,
+  WS_RECONNECT_MIN_MS,
+} from '../api/wsClient'
 import apiTypesRaw from '../types/api.ts?raw'
 import generatedTypesRaw from '../types/openapi.generated.ts?raw'
+
+const API_PRODUCTION_MODULES = import.meta.glob('/src/api/*.ts', {
+  query: '?raw',
+  import: 'default',
+  eager: true,
+}) as Record<string, string>
 
 const CONTRACT_TO_FRONTEND_TYPE: Record<string, string> = {
   ErrorCode: 'ErrorCode',
@@ -209,5 +222,99 @@ describe('Frontend contract enum & OpenAPI schema sync', () => {
     expect(autoScheduleInputType).not.toBeNull()
     expect(autoScheduleType!.getProperty('active_now')).toBeDefined()
     expect(autoScheduleInputType!.getProperty('weekdays')).toBeDefined()
+  })
+
+  it('keeps frontend WebSocket constants, close codes, timing invariants, and frame types in sync with contracts/websocket.json', () => {
+    const wsContract = JSON.parse(wsContractRaw) as {
+      timing: {
+        heartbeat_interval_seconds: number
+        heartbeat_timeout_ms: number
+        reconnect_min_ms: number
+        reconnect_max_ms: number
+      }
+      close_codes: {
+        malformed_input: { code: number }
+        authentication_failed: { code: number; close_reason: string }
+        origin_denied: { code: number; close_reason: string }
+      }
+      frames: {
+        client: {
+          authenticate: {
+            oneOf: Array<{ properties: Record<string, { const?: unknown }> }>
+          }
+        }
+        server: {
+          ready: { properties: Record<string, { const?: unknown }> }
+          heartbeat: { properties: Record<string, { const?: unknown }> }
+        }
+      }
+    }
+
+    expect(WS_HEARTBEAT_TIMEOUT_MS).toBe(wsContract.timing.heartbeat_timeout_ms)
+    expect(WS_HEARTBEAT_TIMEOUT_MS).toBeGreaterThan(
+      wsContract.timing.heartbeat_interval_seconds * 1000,
+    )
+    expect(WS_RECONNECT_MIN_MS).toBe(wsContract.timing.reconnect_min_ms)
+    expect(WS_RECONNECT_MAX_MS).toBe(wsContract.timing.reconnect_max_ms)
+
+    expect(WS_CLOSE_CODES.malformed_input).toBe(wsContract.close_codes.malformed_input.code)
+    expect(WS_CLOSE_CODES.authentication_failed).toBe(
+      wsContract.close_codes.authentication_failed.code,
+    )
+    expect(WS_CLOSE_CODES.origin_denied).toBe(wsContract.close_codes.origin_denied.code)
+
+    const wsCloseReasonType = getExportedType(checker, apiSource, 'WsCloseReason')!
+    const closeReasonValues = extractStringLiteralUnion(wsCloseReasonType) ?? []
+    expect(closeReasonValues).toContain(wsContract.close_codes.authentication_failed.close_reason)
+    expect(closeReasonValues).toContain(wsContract.close_codes.origin_denied.close_reason)
+
+    const [tokenSchema, cookieSchema] = wsContract.frames.client.authenticate.oneOf
+    const frameChecks: Array<[string, Record<string, { const?: unknown }>]> = [
+      ['WsAuthenticateTokenFrame', tokenSchema.properties],
+      ['WsAuthenticateCookieFrame', cookieSchema.properties],
+      ['WsReadyFrame', wsContract.frames.server.ready.properties],
+      ['WsHeartbeatFrame', wsContract.frames.server.heartbeat.properties],
+    ]
+    for (const [typeName, schemaProps] of frameChecks) {
+      const tsType = getExportedType(checker, apiSource, typeName)
+      expect(tsType, `Missing exported WebSocket type ${typeName} in src/types/api.ts`).not.toBeNull()
+      const tsPropNames = tsType!
+        .getProperties()
+        .map((p) => p.name)
+        .sort()
+      expect(tsPropNames).toEqual(Object.keys(schemaProps).sort())
+      const expectedTypeLiteral = schemaProps.type?.const
+      if (typeof expectedTypeLiteral === 'string') {
+        const typeProp = getPropertyType(checker, tsType!, 'type')
+        expect(extractStringLiteralUnion(typeProp)).toEqual([expectedTypeLiteral])
+      }
+    }
+  })
+
+  it('routes all frontend API endpoint calls through typed openapiRequest without raw apiRequest bypasses', () => {
+    const violations: string[] = []
+    let openapiCallCount = 0
+
+    for (const [modulePath, source] of Object.entries(API_PRODUCTION_MODULES)) {
+      if (modulePath.endsWith('/client.ts')) continue
+      if (/\bapiRequest\b/.test(source)) {
+        violations.push(`${modulePath} calls apiRequest directly instead of openapiRequest`)
+      }
+      const matches = source.match(/\bopenapiRequest\(/g)
+      if (matches) {
+        openapiCallCount += matches.length
+      }
+    }
+
+    expect(violations).toEqual([])
+    expect(openapiCallCount).toBeGreaterThanOrEqual(56)
+
+    const historyParamsType = getExportedType(checker, apiSource, 'HistoryQueryParams')!
+    const historyStatusType = checker.getNonNullableType(
+      getPropertyType(checker, historyParamsType, 'status'),
+    )
+    expect(extractStringLiteralUnion(historyStatusType)?.sort()).toEqual(
+      [...contractEnums.TaskState].sort(),
+    )
   })
 })

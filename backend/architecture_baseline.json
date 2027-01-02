@@ -1,8 +1,7 @@
 {
   "default_max_module_lines": 300,
   "max_module_lines": {
-    "contract.py": 485,
-    "models.py": 399
+    "models.py": 383
   },
   "default_max_function_lines": 80,
   "max_function_lines": {

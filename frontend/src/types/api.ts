@@ -1,5 +1,6 @@
 /**
- * Compatibility barrel re-exporting domain types generated from contracts/openapi.json.
+ * Compatibility barrel re-exporting domain types generated from contracts/openapi.json
+ * and WebSocket protocol types verified against contracts/websocket.json.
  * Regenerate source types with `npm run openapi:gen` (verified by `npm run openapi:check`).
  */
 
@@ -37,9 +38,7 @@ export type AnalyticsMetric = NonNullable<AnalyticsQuery['metric']>
 
 // ---- Generated Domain & API Models ----
 
-export type ApiErrorBody = Omit<Schemas['Error'], 'retry_after_seconds'> & {
-  retry_after_seconds?: Schemas['Error']['retry_after_seconds']
-}
+export type ApiErrorBody = Schemas['Error']
 export type Log = Schemas['Log']
 export type WsEventFrame = Schemas['Event']
 export type Health = Schemas['Health']
@@ -68,17 +67,20 @@ export type AttemptRecord = Schemas['AttemptRecord']
 export type AutoSchedule = Schemas['AutoSchedule']
 export type AutoScheduleInput = Schemas['AutoScheduleInput']
 export type DeployRequest = Schemas['Deploy']
-export type RedeployRequest = {
-  session_id?: Schemas['Redeploy']['session_id']
-}
+export type RedeployRequest = Schemas['Redeploy']
 export type ExtendRequest = Schemas['Extend']
-export type AdjustWaitRequest = Omit<Schemas['AdjustWait'], 'timezone'> & {
-  timezone?: Schemas['AdjustWait']['timezone']
-}
+export type AdjustWaitRequest = Schemas['AdjustWait']
 export type ToggleRequest = Schemas['Toggle']
 export type AuthSessionStatus = Schemas['AuthSessionStatus']
+export type TokenLoginRequest = Schemas['TokenLogin']
 export type PasskeySummary = Schemas['PasskeySummary']
+export type PasskeyList = Schemas['PasskeyList']
 export type PasskeyOptions = Schemas['PasskeyOptions']
+export type PasskeyLoginVerifyRequest = Schemas['PasskeyLoginVerify']
+export type PasskeyRegisterVerifyRequest = Schemas['PasskeyRegisterVerify']
+export type TemplateInput = Schemas['TemplateInput']
+export type Template = Schemas['Template']
+export type ScheduleRequest = Schemas['Schedule']
 
 export type ScalarParamValue = string | number | boolean
 
@@ -111,48 +113,19 @@ export type PluginSchema = Omit<Schemas['PluginSchema'], 'parameters_schema'> & 
   parameters_schema: JsonSchemaObject
 }
 
-export type TemplateInput = Omit<Schemas['TemplateInput'], 'parameters'> & {
-  parameters: Record<string, ScalarParamValue>
-}
+// ---- Generated Query Parameter Types ----
 
-export type Template = Omit<Schemas['Template'], 'parameters'> & {
-  parameters: Record<string, ScalarParamValue>
-}
+export type PluginSchemasParams = NonNullable<
+  operations['get_plugins_schemas']['parameters']['query']
+>
 
-export type ScheduleRequest = Omit<Schemas['Schedule'], 'policy' | 'template_id'> & {
-  policy?: Schemas['Schedule']['policy']
-  template_id?: Schemas['Schedule']['template_id']
-}
+export type HistoryQueryParams = NonNullable<operations['get_history']['parameters']['query']>
 
-// ---- Query Parameter Types ----
-
-export interface PluginSchemasParams {
-  kind?: Kind
-  limit?: number
-  offset?: number
-}
-
-export interface HistoryQueryParams {
-  limit?: number
-  offset?: number
-  from?: string
-  to?: string
-  gpu?: Gpu
-  status?: TaskState
-}
-
-export interface AnalyticsQueryParams {
+export type AnalyticsQueryParams = Omit<AnalyticsQuery, 'group_by'> & {
   group_by: AnalyticsGroupBy
-  from?: string
-  to?: string
-  limit?: number
-  offset?: number
-  metric?: AnalyticsMetric
-  timezone?: string
-  gpu?: Gpu
 }
 
-// ---- Frontend-only Utility Types ----
+// ---- WebSocket Contract Types (verified against contracts/websocket.json) ----
 
 export type ConnectionState = 'connected' | 'reconnecting' | 'disconnected' | 'auth_failed'
 
@@ -162,6 +135,20 @@ export type WsCloseReason =
   | 'heartbeat_timeout'
   | 'connection_lost'
 
+export interface WsAuthenticateTokenFrame {
+  type: 'authenticate'
+  token: string
+  after?: number | null
+}
+
+export interface WsAuthenticateCookieFrame {
+  type: 'authenticate'
+  use_cookie: true
+  after?: number | null
+}
+
+export type WsAuthenticateFrame = WsAuthenticateTokenFrame | WsAuthenticateCookieFrame
+
 export interface WsReadyFrame {
   type: 'ready'
   latest: number
@@ -170,6 +157,8 @@ export interface WsReadyFrame {
 export interface WsHeartbeatFrame {
   type: 'heartbeat'
 }
+
+// ---- Frontend-only Utility Types ----
 
 export interface Page<T> {
   items: T[]

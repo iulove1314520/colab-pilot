@@ -2,6 +2,7 @@ import { formatErrorCode } from '@/lib/domainLabels'
 import { classifyBrowserError } from '@/lib/errorFormatting'
 import { API_BASE_URL } from '@/lib/env'
 import type { ApiErrorBody, ErrorCode } from '@/types/api'
+import type { paths } from '@/types/openapi.generated'
 
 export interface ApiAuthHandlers {
   getOperatorToken: () => string
@@ -173,4 +174,91 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   }
 
   return (await res.json()) as T
+}
+
+const API_V1_PREFIX = '/api/v1'
+
+export type OpenApiPath = keyof paths
+type OpenApiHttpMethod = 'get' | 'post' | 'put' | 'delete'
+
+export type OpenApiPathMethods<P extends OpenApiPath> = {
+  [M in OpenApiHttpMethod]: paths[P][M] extends { responses: unknown } ? M : never
+}[OpenApiHttpMethod]
+
+type OperationFor<P extends OpenApiPath, M extends OpenApiPathMethods<P>> = paths[P][M]
+
+type OperationPathParams<Op> = Op extends { parameters: { path: infer PP } } ? PP : never
+
+type OperationQueryParams<Op> = Op extends { parameters: { query?: infer QP } }
+  ? NonNullable<QP>
+  : never
+
+type OperationBodyOption<Op> = Op extends {
+  requestBody: { content: { 'application/json': infer B } }
+}
+  ? { body: B }
+  : Op extends {
+        requestBody?: { content: { 'application/json': infer B } }
+      }
+    ? { body?: B }
+    : { body?: never }
+
+type OperationPathOption<Op> = [OperationPathParams<Op>] extends [never]
+  ? { params?: never }
+  : { params: OperationPathParams<Op> }
+
+type OperationQueryOption<Op> = [OperationQueryParams<Op>] extends [never]
+  ? { query?: never }
+  : { query?: OperationQueryParams<Op> }
+
+export type OpenApiResponse<P extends OpenApiPath, M extends OpenApiPathMethods<P>> =
+  OperationFor<P, M> extends {
+    responses: { 200: { content: { 'application/json': infer R } } }
+  }
+    ? R
+    : never
+
+export type OpenApiRequestOptions<P extends OpenApiPath, M extends OpenApiPathMethods<P>> = Omit<
+  RequestOptions,
+  'method' | 'body' | 'query'
+> &
+  OperationPathOption<OperationFor<P, M>> &
+  OperationQueryOption<OperationFor<P, M>> &
+  OperationBodyOption<OperationFor<P, M>>
+
+type RequiresOpenApiOptions<P extends OpenApiPath, M extends OpenApiPathMethods<P>> =
+  [OperationPathParams<OperationFor<P, M>>] extends [never]
+    ? OperationFor<P, M> extends { requestBody: { content: { 'application/json': unknown } } }
+      ? true
+      : false
+    : true
+
+function resolveOpenApiPath(path: string, params?: Record<string, string | number>): string {
+  const relative = path.startsWith(API_V1_PREFIX) ? path.slice(API_V1_PREFIX.length) : path
+  if (!params) return relative
+  return relative.replace(/\{([^}]+)\}/g, (_, key: string) =>
+    encodeURIComponent(String(params[key])),
+  )
+}
+
+export function openapiRequest<P extends OpenApiPath, M extends OpenApiPathMethods<P>>(
+  method: M,
+  path: P,
+  ...args: RequiresOpenApiOptions<P, M> extends true
+    ? [options: OpenApiRequestOptions<P, M>]
+    : [options?: OpenApiRequestOptions<P, M>]
+): Promise<OpenApiResponse<P, M>> {
+  const options = (args[0] ?? {}) as {
+    params?: Record<string, string | number>
+    query?: RequestOptions['query']
+    body?: unknown
+    idempotencyKey?: string
+    headers?: HeadersInit
+    signal?: AbortSignal
+  }
+  const { params, ...rest } = options
+  return apiRequest<OpenApiResponse<P, M>>(resolveOpenApiPath(path, params), {
+    ...rest,
+    method: method.toUpperCase(),
+  })
 }

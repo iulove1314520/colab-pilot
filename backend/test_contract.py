@@ -1,13 +1,19 @@
 import json
+from types import UnionType
+from typing import Union, get_args, get_origin
 
 import pytest
 from cryptography.fernet import Fernet
-from fastapi.routing import APIRoute
+from fastapi import FastAPI
+from fastapi.routing import APIRoute, APIWebSocketRoute
 from fastapi.testclient import TestClient
-from jsonschema import Draft202012Validator, FormatChecker
+from jsonschema import Draft202012Validator, FormatChecker, ValidationError
 from openapi_spec_validator import validate
+from pydantic import BaseModel, TypeAdapter
 
 import contract as c
+import stream
+import ws_contract
 from main import create_app
 
 TEST_TOKEN = "a1b2c3d4" * 4
@@ -42,9 +48,84 @@ def _iter_api_routes(routes):
             yield from _iter_api_routes(route.routes)
 
 
-def _app_http_routes(app) -> tuple[set[tuple[str, str]], set[tuple[str, str]]]:
+def _collect_dependant_params(dependant):
+    query_params = list(dependant.query_params)
+    body_params = list(dependant.body_params)
+    for sub in dependant.dependencies:
+        sub_query, sub_body = _collect_dependant_params(sub)
+        query_params.extend(sub_query)
+        body_params.extend(sub_body)
+    return query_params, body_params
+
+
+def _unwrap_optional_annotation(annotation):
+    origin = get_origin(annotation)
+    if origin in (Union, UnionType):
+        non_none = [arg for arg in get_args(annotation) if arg is not type(None)]
+        if len(non_none) == 1:
+            return non_none[0]
+    return annotation
+
+
+def _resolve_spec_schema(schema: dict) -> dict:
+    if "$ref" in schema:
+        name = schema["$ref"].split("/")[-1]
+        return c.spec["components"]["schemas"][name]
+    return schema
+
+
+def _assert_route_contract_parity(
+    route: APIRoute, method: str, spec_op: dict, *, mode: str
+) -> None:
+    query_params, body_params = _collect_dependant_params(route.dependant)
+    app_query = {p.alias: bool(p.field_info.is_required()) for p in query_params}
+    spec_query = {
+        p["name"]: bool(p.get("required", False))
+        for p in spec_op.get("parameters", [])
+        if p.get("in") == "query"
+    }
+    assert app_query == spec_query, (
+        f"Query parameter mismatch for {method.upper()} {route.path} in {mode} mode: "
+        f"app={app_query} != spec={spec_query}"
+    )
+
+    spec_body = spec_op.get("requestBody")
+    assert len(body_params) <= 1, (
+        f"Expected at most one body model for {method.upper()} {route.path}, got {len(body_params)}"
+    )
+    assert bool(body_params) == bool(spec_body), (
+        f"Request body presence mismatch for {method.upper()} {route.path} in {mode} mode: "
+        f"app={bool(body_params)} != spec={bool(spec_body)}"
+    )
+    if not body_params:
+        return
+
+    body_param = body_params[0]
+    assert bool(body_param.field_info.is_required()) == bool(
+        spec_body.get("required", False)
+    ), (
+        f"Request body required mismatch for {method.upper()} {route.path} in {mode} mode: "
+        f"app={body_param.field_info.is_required()} != spec={spec_body.get('required', False)}"
+    )
+    body_type = _unwrap_optional_annotation(body_param.field_info.annotation)
+    app_schema = TypeAdapter(body_type).json_schema(
+        ref_template="#/components/schemas/{model}"
+    )
+    app_schema.pop("$defs", None)
+    spec_schema = _resolve_spec_schema(
+        spec_body["content"]["application/json"]["schema"]
+    )
+    assert app_schema == spec_schema, (
+        f"Request body schema mismatch for {method.upper()} {route.path} in {mode} mode"
+    )
+
+
+def _app_http_routes(
+    app,
+) -> tuple[set[tuple[str, str]], set[tuple[str, str]], dict[tuple[str, str], APIRoute]]:
     all_routes: set[tuple[str, str]] = set()
     implemented_routes: set[tuple[str, str]] = set()
+    implemented_map: dict[tuple[str, str], APIRoute] = {}
     for route in _iter_api_routes(app.routes):
         for method in route.methods:
             lower = method.lower()
@@ -54,7 +135,8 @@ def _app_http_routes(app) -> tuple[set[tuple[str, str]], set[tuple[str, str]]]:
             all_routes.add(key)
             if getattr(route.endpoint, "__name__", None) != "unsupported":
                 implemented_routes.add(key)
-    return all_routes, implemented_routes
+                implemented_map[key] = route
+    return all_routes, implemented_routes, implemented_map
 
 
 def _spec_http_routes() -> set[tuple[str, str]]:
@@ -123,10 +205,17 @@ def test_examples():
     check(c.ref("Event"), c.artifacts()["examples/event.json"])
 
 
-@pytest.mark.parametrize("mode", ["mock", "colab"])
-def test_live_fastapi_route_parity(mode, tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    ("mode", "allow_allocate"),
+    [("mock", False), ("colab", False), ("colab", True)],
+)
+def test_live_fastapi_route_parity(mode, allow_allocate, tmp_path, monkeypatch):
+    if allow_allocate:
+        monkeypatch.setenv("PILOT_COLAB_ALLOW_ALLOCATE", "1")
+    else:
+        monkeypatch.delenv("PILOT_COLAB_ALLOW_ALLOCATE", raising=False)
     app = _make_app(mode, tmp_path, monkeypatch)
-    app_routes, implemented_routes = _app_http_routes(app)
+    app_routes, implemented_routes, implemented_map = _app_http_routes(app)
     spec_routes = _spec_http_routes()
 
     assert implemented_routes, f"Expected implemented HTTP routes in {mode} mode"
@@ -144,6 +233,100 @@ def test_live_fastapi_route_parity(mode, tmp_path, monkeypatch):
     assert not missing_from_app, (
         f"OpenAPI routes missing from FastAPI app in {mode} mode: {missing_from_app}"
     )
+
+    for (path, method), route in sorted(implemented_map.items()):
+        _assert_route_contract_parity(route, method, c.paths[path][method], mode=mode)
+
+
+def test_route_parity_detects_query_and_body_drift():
+    class DriftedExtend(BaseModel):
+        minutes: int
+        extra_field: str = "drift"
+
+    app = FastAPI()
+
+    @app.get("/api/v1/gpus")
+    def drifted_query_name(
+        limit: int = 20, offset: int = 0, account: str | None = None
+    ):
+        return {"limit": limit, "offset": offset, "account": account}
+
+    @app.get("/api/v1/accounts")
+    def drifted_query_required(limit: int, offset: int = 0):
+        return {"limit": limit, "offset": offset}
+
+    @app.post("/api/v1/sessions/{id}/extend")
+    def drifted_body(id: str, data: DriftedExtend):
+        return {"id": id, "data": data}
+
+    routes = {r.path: r for r in _iter_api_routes(app.routes)}
+    with pytest.raises(AssertionError, match="Query parameter mismatch"):
+        _assert_route_contract_parity(
+            routes["/api/v1/gpus"], "get", c.paths["/api/v1/gpus"]["get"], mode="test"
+        )
+    with pytest.raises(AssertionError, match="Query parameter mismatch"):
+        _assert_route_contract_parity(
+            routes["/api/v1/accounts"],
+            "get",
+            c.paths["/api/v1/accounts"]["get"],
+            mode="test",
+        )
+    with pytest.raises(AssertionError, match="Request body schema mismatch"):
+        _assert_route_contract_parity(
+            routes["/api/v1/sessions/{id}/extend"],
+            "post",
+            c.paths["/api/v1/sessions/{id}/extend"]["post"],
+            mode="test",
+        )
+
+
+def test_websocket_contract(tmp_path, monkeypatch):
+    ws_spec = json.loads((c.ROOT / "websocket.json").read_text(encoding="utf8"))
+    assert ws_spec == c.artifacts()["websocket.json"]
+    assert ws_spec["version"] == c.VERSION
+    assert ws_spec["path"] == ws_contract.WS_PATH
+
+    timing = ws_spec["timing"]
+    assert timing["heartbeat_interval_seconds"] == stream.HEARTBEAT_INTERVAL_SECONDS
+    assert timing["heartbeat_timeout_ms"] == ws_contract.WS_HEARTBEAT_TIMEOUT_MS
+    assert timing["heartbeat_timeout_ms"] > timing["heartbeat_interval_seconds"] * 1000
+
+    close_codes = ws_spec["close_codes"]
+    assert close_codes["malformed_input"]["code"] == 4400
+    assert close_codes["authentication_failed"]["code"] == 4401
+    assert close_codes["origin_denied"]["code"] == 4403
+
+    auth_validator = Draft202012Validator(ws_spec["frames"]["client"]["authenticate"])
+    auth_validator.validate({"type": "authenticate", "token": TEST_TOKEN})
+    auth_validator.validate({"type": "authenticate", "token": TEST_TOKEN, "after": 0})
+    auth_validator.validate({"type": "authenticate", "use_cookie": True})
+    auth_validator.validate({"type": "authenticate", "use_cookie": True, "after": 42})
+    for bad_auth in (
+        {"type": "authenticate"},
+        {"type": "authenticate", "token": TEST_TOKEN, "use_cookie": True},
+        {"type": "authenticate", "token": TEST_TOKEN, "after": -1},
+        {"token": TEST_TOKEN},
+    ):
+        with pytest.raises(ValidationError):
+            auth_validator.validate(bad_auth)
+
+    ready_validator = Draft202012Validator(ws_spec["frames"]["server"]["ready"])
+    ready_validator.validate({"type": "ready", "latest": 0})
+    with pytest.raises(ValidationError):
+        ready_validator.validate({"type": "ready"})
+
+    hb_validator = Draft202012Validator(ws_spec["frames"]["server"]["heartbeat"])
+    hb_validator.validate({"type": "heartbeat"})
+    with pytest.raises(ValidationError):
+        hb_validator.validate({"type": "heartbeat", "extra": True})
+
+    app = _make_app("mock", tmp_path, monkeypatch)
+    ws_paths = {r.path for r in app.routes if isinstance(r, APIWebSocketRoute)}
+    assert ws_spec["path"] in ws_paths
+
+    ws_doc = (c.ROOT / "websocket.md").read_text(encoding="utf8")
+    for required_snippet in ("websocket.json", c.VERSION, "4400", "4401", "4403", "25"):
+        assert required_snippet in ws_doc
 
 
 def test_live_mock_mode_responses_match_openapi_schemas(tmp_path, monkeypatch):
