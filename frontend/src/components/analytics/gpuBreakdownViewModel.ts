@@ -4,7 +4,7 @@ import type { Bucket } from '@/types/api'
 export interface GpuSummaryMetrics {
   totalMeasuredCu: number | null
   hasUnknownCosts: boolean
-  totalRuntimeHours: number
+  totalRuntimeHours: number | null
   totalRequests: number
   totalSuccesses: number
   overallSuccessRate: number | null
@@ -32,8 +32,11 @@ export function summarizeGpuBuckets(gpuBuckets: Bucket[]): GpuSummaryMetrics {
       : null
   const hasUnknownCosts = gpuBuckets.some((b) => b.measured_cu === null)
 
+  const runtimeBuckets = gpuBuckets.filter((b) => b.runtime_seconds !== null)
   const totalRuntimeHours =
-    gpuBuckets.reduce((acc, b) => acc + (b.runtime_seconds ?? 0), 0) / 3600
+    runtimeBuckets.length > 0
+      ? runtimeBuckets.reduce((acc, b) => acc + (b.runtime_seconds ?? 0), 0) / 3600
+      : null
   const totalRequests = gpuBuckets.reduce((acc, b) => acc + b.requests, 0)
   const totalSuccesses = gpuBuckets.reduce((acc, b) => acc + b.successes, 0)
   const overallSuccessRate = totalRequests > 0 ? (totalSuccesses / totalRequests) * 100 : null

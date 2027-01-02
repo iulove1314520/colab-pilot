@@ -59,6 +59,8 @@
   --shadow-surface: var(--elevation-surface);
   --shadow-popover: var(--elevation-popover);
   --shadow-overlay: var(--elevation-overlay);
+
+  --ease-standard: var(--ease-standard);
 }
 
 @layer base {
@@ -136,4 +138,19 @@
     var(--border-subtle) 3px,
     var(--border-subtle) 4px
   );
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto !important;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

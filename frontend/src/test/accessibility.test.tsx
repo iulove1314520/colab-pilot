@@ -1,19 +1,35 @@
 import { useState } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router'
+import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from '@/api/endpoints'
+import { WeekdayHourHeatmap } from '@/components/analytics/WeekdayHourHeatmap'
+import { AppShell } from '@/components/layout/AppShell'
 import { MobileBottomNav, MobileDrawer } from '@/components/layout/MobileNav'
 import { Sidebar } from '@/components/layout/Sidebar'
 import { ActiveTaskPanel } from '@/components/scheduler/ActiveTaskPanel'
 import { FinishedTaskDiagnosticsDrawer } from '@/components/scheduler/FinishedTaskDiagnosticsDrawer'
+import { GpuPriorityQueuePanel } from '@/components/scheduler/GpuPriorityQueuePanel'
+import { DefaultPolicyEditor } from '@/components/settings/DefaultPolicyEditor'
+import { Button } from '@/components/ui/Button'
 import { Input, SelectField, Textarea } from '@/components/ui/Input'
+import { StaleDataBanner } from '@/components/ui/StateViews'
+import { AnalyticsPage } from '@/pages/AnalyticsPage'
+import { HistoryPage } from '@/pages/HistoryPage'
 import { SessionsPage } from '@/pages/SessionsPage'
 import { useUiStore } from '@/stores/uiStore'
-import type { AttemptRecord, Task } from '@/types/api'
+import type { AttemptRecord, Hardware, Policy, Task } from '@/types/api'
 import { installApiFetchMock, type ApiFetchMockHandle } from './fixtures/apiFetchMock'
+
+async function readLocalTextFile(relativePath: string): Promise<string> {
+  const fsModuleId = 'node:fs'
+  const fs = (await import(/* @vite-ignore */ fsModuleId)) as {
+    readFileSync: (path: URL, encoding: 'utf8') => string
+  }
+  return fs.readFileSync(new URL(relativePath, import.meta.url), 'utf8')
+}
 
 function renderWithProviders(ui: React.ReactElement, initialRoute = '/') {
   const queryClient = new QueryClient({
@@ -285,5 +301,193 @@ describe('Keyboard focus and accessibility controls', () => {
 
     const expandedOverviewLink = screen.getByRole('link', { name: '概览' })
     expect(expandedOverviewLink).not.toHaveAttribute('aria-label')
+  })
+
+  it('defines motion duration/easing tokens and global prefers-reduced-motion rule in CSS', async () => {
+    const tokensCss = await readLocalTextFile('../styles/tokens.css')
+    const indexCss = await readLocalTextFile('../index.css')
+
+    expect(tokensCss).toContain('--duration-fast:')
+    expect(tokensCss).toContain('--duration-normal:')
+    expect(tokensCss).toContain('--duration-slow:')
+    expect(tokensCss).toContain('--ease-standard:')
+
+    expect(indexCss).toMatch(/@media\s*\(prefers-reduced-motion:\s*reduce\)/)
+    expect(indexCss).toContain('animation-duration: 0.01ms !important;')
+    expect(indexCss).toContain('animation-iteration-count: 1 !important;')
+    expect(indexCss).toContain('transition-duration: 0.01ms !important;')
+    expect(indexCss).toContain('scroll-behavior: auto !important;')
+  })
+
+  it('renders skip-to-main link as first Tab stop in AppShell and moves focus to #main-content', async () => {
+    const user = userEvent.setup()
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/']}>
+          <Routes>
+            <Route element={<AppShell />}>
+              <Route index element={<h1>页面主内容</h1>} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+
+    await user.tab()
+    const skipLink = screen.getByRole('link', { name: '跳至主要内容' })
+    expect(skipLink).toHaveFocus()
+    expect(skipLink).toHaveAttribute('href', '#main-content')
+    expect(skipLink.className).toContain('sr-only')
+    expect(skipLink.className).toContain('focus:not-sr-only')
+
+    await user.click(skipLink)
+    const main = screen.getByRole('main')
+    expect(main).toHaveAttribute('id', 'main-content')
+    expect(main).toHaveAttribute('tabindex', '-1')
+    expect(main).toHaveFocus()
+  })
+
+  it('exposes roving tabIndex, arrow/Home/End navigation, motion-reduce hover, and polite live bar in WeekdayHourHeatmap', async () => {
+    renderWithProviders(<WeekdayHourHeatmap heatmapTimezone="Asia/Taipei" />)
+
+    const mon0 = await screen.findByRole('button', { name: /^周一 Asia\/Taipei 00:00/ })
+    const allCells = screen
+      .getAllByRole('button')
+      .filter((btn) =>
+        /^周[一二三四五六日] Asia\/Taipei \d{2}:00/.test(btn.getAttribute('aria-label') ?? ''),
+      )
+    expect(allCells).toHaveLength(168)
+
+    // Exactly one cell has tabIndex=0; all others have tabIndex=-1
+    expect(allCells.filter((cell) => cell.tabIndex === 0)).toEqual([mon0])
+    expect(allCells.filter((cell) => cell.tabIndex === -1)).toHaveLength(167)
+    expect(mon0.className).toContain('motion-reduce:hover:scale-100')
+    expect(mon0.className).toContain('motion-reduce:transition-none')
+
+    // ArrowRight -> Mon 01:00
+    mon0.focus()
+    fireEvent.keyDown(mon0, { key: 'ArrowRight' })
+    const mon1 = screen.getByRole('button', { name: /^周一 Asia\/Taipei 01:00/ })
+    expect(mon1).toHaveFocus()
+    expect(mon1.tabIndex).toBe(0)
+    expect(mon0.tabIndex).toBe(-1)
+
+    // ArrowDown -> Tue 01:00
+    fireEvent.keyDown(mon1, { key: 'ArrowDown' })
+    const tue1 = screen.getByRole('button', { name: /^周二 Asia\/Taipei 01:00/ })
+    expect(tue1).toHaveFocus()
+    expect(tue1.tabIndex).toBe(0)
+
+    // End -> Tue 23:00, Home -> Tue 00:00
+    fireEvent.keyDown(tue1, { key: 'End' })
+    const tue23 = screen.getByRole('button', { name: /^周二 Asia\/Taipei 23:00/ })
+    expect(tue23).toHaveFocus()
+    fireEvent.keyDown(tue23, { key: 'Home' })
+    const tue0 = screen.getByRole('button', { name: /^周二 Asia\/Taipei 00:00/ })
+    expect(tue0).toHaveFocus()
+
+    // ArrowUp -> Mon 00:00, ArrowLeft stays clamped at Mon 00:00
+    fireEvent.keyDown(tue0, { key: 'ArrowUp' })
+    expect(mon0).toHaveFocus()
+    fireEvent.keyDown(mon0, { key: 'ArrowLeft' })
+    expect(mon0).toHaveFocus()
+
+    // Live region announces active cell metrics
+    const liveBar = screen.getByText(/00:00 - 00:59/).closest('[aria-live]')
+    expect(liveBar).toHaveAttribute('aria-live', 'polite')
+    expect(liveBar).toHaveAttribute('aria-atomic', 'true')
+  })
+
+  it('preserves visible focus indicators on VRAM NumberInput controls in GpuPriorityQueuePanel and DefaultPolicyEditor', () => {
+    const policy: Policy = {
+      priority: [{ gpu: 'A100', min_vram_mib: 40960 }],
+      min_vram_mib: 0,
+      max_cu_per_hour: null,
+      max_wait_seconds: 7200,
+      retry: { initial_seconds: 60, cap_seconds: 180, multiplier: 2, jitter_fraction: 0.2 },
+    }
+    const hwByGpu = new Map<Hardware['gpu'], Hardware>()
+
+    render(
+      <div>
+        <GpuPriorityQueuePanel
+          priority={policy.priority}
+          hwByGpu={hwByGpu}
+          onMovePriority={vi.fn()}
+          onReorderPriority={vi.fn()}
+          onUpdateMinVram={vi.fn()}
+        />
+        <DefaultPolicyEditor policy={policy} onChange={vi.fn()} />
+      </div>,
+    )
+
+    const vramInputs = screen.getAllByLabelText('A100 最低显存 (GB)')
+    expect(vramInputs).toHaveLength(2)
+    for (const input of vramInputs) {
+      expect(input.className).not.toContain('focus:outline-none')
+      const wrapper = input.parentElement
+      expect(wrapper).not.toBeNull()
+      expect(wrapper!.className).toContain('focus-within:outline-2')
+      expect(wrapper!.className).toContain('focus-within:outline-accent')
+    }
+  })
+
+  it('sets aria-busy on loading Button and omits it when idle', () => {
+    const { rerender } = render(<Button loading>提交中</Button>)
+    const btn = screen.getByRole('button', { name: '提交中' })
+    expect(btn).toHaveAttribute('aria-busy', 'true')
+    expect(btn).toBeDisabled()
+
+    rerender(<Button loading={false}>提交</Button>)
+    const idleBtn = screen.getByRole('button', { name: '提交' })
+    expect(idleBtn).not.toHaveAttribute('aria-busy')
+    expect(idleBtn).toBeEnabled()
+  })
+
+  it('renders StaleDataBanner with role="status", aria-live="polite", and aria-hidden clock icon', () => {
+    const staleIso = new Date(Date.now() - 5 * 60_000).toISOString()
+    render(<StaleDataBanner updatedAt={staleIso} onRefresh={vi.fn()} isFetching={false} />)
+
+    const banner = screen.getByRole('status')
+    expect(banner).toHaveAttribute('aria-live', 'polite')
+    expect(banner).toHaveTextContent('当前页面数据可能已过期')
+    const icon = banner.querySelector('svg')
+    expect(icon).toHaveAttribute('aria-hidden', 'true')
+  })
+
+  it('renders uniform muted unavailable KPI placeholders and full-page ErrorState on AnalyticsPage and HistoryPage', async () => {
+    const analyticsSpy = vi
+      .spyOn(api, 'getAnalytics')
+      .mockResolvedValue({ items: [], total: 0 })
+
+    const { unmount } = renderWithProviders(<AnalyticsPage />, '/analytics')
+    expect(await screen.findByText('已知实测消费')).toBeInTheDocument()
+
+    const placeholders = screen.getAllByLabelText('暂无数据')
+    expect(placeholders).toHaveLength(4)
+    for (const el of placeholders) {
+      expect(el).toHaveTextContent('—')
+      expect(el.className).toContain('text-text-tertiary')
+    }
+    expect(screen.queryByText('0.0 h')).not.toBeInTheDocument()
+    unmount()
+
+    // Full-page ErrorState when all primary analytics queries fail
+    analyticsSpy.mockRejectedValue(new Error('Analytics backend down'))
+    const analyticsErrView = renderWithProviders(<AnalyticsPage />, '/analytics')
+    expect(await screen.findByText('数据分析加载失败')).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('Analytics backend down')
+    analyticsErrView.unmount()
+    analyticsSpy.mockRestore()
+
+    // Full-page ErrorState on HistoryPage when initial request fails
+    const historySpy = vi
+      .spyOn(api, 'getHistory')
+      .mockRejectedValue(new Error('History backend down'))
+    renderWithProviders(<HistoryPage />, '/history')
+    expect(await screen.findByText('运行历史加载失败')).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('History backend down')
+    historySpy.mockRestore()
   })
 })

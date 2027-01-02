@@ -18,6 +18,7 @@ import {
   buildHeatmapCellDisplay,
   EMPTY_BUCKETS,
   formatHeatmapSummaryText,
+  getNextHeatmapCoord,
   HEAT_CELL_STYLE_0,
   HEAT_CELL_STYLE_100,
   HEAT_CELL_STYLE_HIGH,
@@ -39,42 +40,44 @@ function HeatmapHoverBar({
   heatmapGpu: Gpu | 'ALL'
   onScheduleCell: (cell: HeatmapCellSelection) => void
 }) {
-  if (!activeCell) {
-    return (
-      <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-md border border-border-subtle bg-bg-subtle/40 px-3 py-2 text-xs">
-        <span className="text-text-tertiary">
-          悬停或点击任意时间格子查看按次尝试成功率与样本数，点击后可一键预填每日定时窗口（1-00 表示{' '}
-          {heatmapTimezone} 周一 00:00）
-        </span>
-      </div>
-    )
-  }
-
-  const summaryText = formatHeatmapSummaryText(activeCell.bucket)
+  const summaryText = activeCell ? formatHeatmapSummaryText(activeCell.bucket) : null
 
   return (
-    <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-md border border-border-subtle bg-bg-subtle/40 px-3 py-2 text-xs">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <span className="font-medium text-text-primary">
-          {activeCell.dayLabel}{' '}
-          <span className="mono-num">
-            {heatmapTimezone} {activeCell.hour}:00 - {activeCell.hour}:59
-          </span>
-          {heatmapGpu !== 'ALL' ? (
-            <span className="ml-1.5 text-text-tertiary">· NVIDIA {heatmapGpu}</span>
-          ) : null}
+    <div
+      aria-live="polite"
+      aria-atomic="true"
+      className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-md border border-border-subtle bg-bg-subtle/40 px-3 py-2 text-xs"
+    >
+      {!activeCell ? (
+        <span className="text-text-tertiary">
+          悬停、聚焦或点击任意时间格子查看按次尝试成功率与样本数，点击后可一键预填每日定时窗口（1-00 表示{' '}
+          {heatmapTimezone} 周一 00:00）
         </span>
-        <span className="mono-num text-text-secondary">{summaryText}</span>
-      </div>
-      <Button
-        type="button"
-        variant="primary"
-        size="sm"
-        onClick={() => onScheduleCell(activeCell)}
-      >
-        <CalendarClock className="h-3.5 w-3.5" aria-hidden="true" />
-        设为每日定时窗口
-      </Button>
+      ) : (
+        <>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span className="font-medium text-text-primary">
+              {activeCell.dayLabel}{' '}
+              <span className="mono-num">
+                {heatmapTimezone} {activeCell.hour}:00 - {activeCell.hour}:59
+              </span>
+              {heatmapGpu !== 'ALL' ? (
+                <span className="ml-1.5 text-text-tertiary">· NVIDIA {heatmapGpu}</span>
+              ) : null}
+            </span>
+            <span className="mono-num text-text-secondary">{summaryText}</span>
+          </div>
+          <Button
+            type="button"
+            variant="primary"
+            size="sm"
+            onClick={() => onScheduleCell(activeCell)}
+          >
+            <CalendarClock className="h-3.5 w-3.5" aria-hidden="true" />
+            设为每日定时窗口
+          </Button>
+        </>
+      )}
     </div>
   )
 }
@@ -110,6 +113,31 @@ const WeekdayHourHeatmapGrid = React.memo(function WeekdayHourHeatmapGrid({
   onSelectCell,
   onHoverCell,
 }: WeekdayHourHeatmapGridProps) {
+  const [activeCoord, setActiveCoord] = React.useState<{ row: number; col: number }>({
+    row: 0,
+    col: 0,
+  })
+  const cellRefs = React.useRef<Array<HTMLButtonElement | null>>([])
+
+  const handleCellKeyDown = React.useCallback(
+    (e: React.KeyboardEvent<HTMLButtonElement>, rowIdx: number, colIdx: number) => {
+      const next = getNextHeatmapCoord(
+        e.key,
+        rowIdx,
+        colIdx,
+        ISO_WEEKDAYS.length,
+        HOURS.length,
+        e.ctrlKey,
+      )
+      if (!next) return
+      e.preventDefault()
+      if (next.row === rowIdx && next.col === colIdx) return
+      setActiveCoord(next)
+      cellRefs.current[next.row * HOURS.length + next.col]?.focus()
+    },
+    [],
+  )
+
   return (
     <div className="overflow-x-auto pb-2">
       <div className="min-w-[880px]">
@@ -124,7 +152,7 @@ const WeekdayHourHeatmapGrid = React.memo(function WeekdayHourHeatmapGrid({
         </div>
 
         <div className="space-y-1">
-          {ISO_WEEKDAYS.map((day) => (
+          {ISO_WEEKDAYS.map((day, rowIdx) => (
             <div
               key={day.iso}
               className="grid grid-cols-[44px_repeat(24,minmax(0,1fr))] items-center gap-1"
@@ -132,12 +160,14 @@ const WeekdayHourHeatmapGrid = React.memo(function WeekdayHourHeatmapGrid({
               <span className="sticky left-0 z-10 flex h-7 items-center bg-bg-surface pr-1 text-caption text-text-secondary">
                 {day.label}
               </span>
-              {HOURS.map((hour) => {
+              {HOURS.map((hour, colIdx) => {
                 const key = `${day.iso}-${hour}`
                 const bucket = cellMap.get(key)
                 const display = buildHeatmapCellDisplay(day.label, hour, heatmapTimezone, bucket)
                 const isSelected =
                   selectedCell?.dayIso === day.iso && selectedCell.hour === hour
+                const isActiveTabStop = activeCoord.row === rowIdx && activeCoord.col === colIdx
+                const flatIndex = rowIdx * HOURS.length + colIdx
                 const cellData: HeatmapCellSelection = {
                   dayIso: day.iso,
                   dayLabel: day.label,
@@ -147,13 +177,21 @@ const WeekdayHourHeatmapGrid = React.memo(function WeekdayHourHeatmapGrid({
                 return (
                   <button
                     key={key}
+                    ref={(el) => {
+                      cellRefs.current[flatIndex] = el
+                    }}
                     type="button"
+                    tabIndex={isActiveTabStop ? 0 : -1}
                     aria-pressed={isSelected}
-                    onClick={() => onSelectCell(cellData)}
+                    onClick={() => {
+                      setActiveCoord({ row: rowIdx, col: colIdx })
+                      onSelectCell(cellData)
+                    }}
+                    onKeyDown={(e) => handleCellKeyDown(e, rowIdx, colIdx)}
                     onMouseEnter={() => onHoverCell(cellData)}
                     onFocus={() => onHoverCell(cellData)}
                     aria-label={display.ariaLabel}
-                    className={`relative flex h-7 w-full items-center justify-center rounded-2xs border text-micro font-medium mono-num leading-none transition-transform hover:scale-105 hover:border-text-primary/60 cursor-pointer ${
+                    className={`relative flex h-7 w-full items-center justify-center rounded-2xs border text-micro font-medium mono-num leading-none transition-transform hover:scale-105 hover:border-text-primary/60 motion-reduce:transition-none motion-reduce:hover:scale-100 cursor-pointer ${
                       isSelected
                         ? 'ring-2 ring-accent ring-offset-1 ring-offset-bg-surface'
                         : ''
