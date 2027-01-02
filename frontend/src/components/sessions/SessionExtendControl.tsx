@@ -113,7 +113,7 @@ export function SessionExtendControl({
   )
 
   const errorBanner = validationError ? (
-    <p role="alert" className="w-full text-[11px] text-status-danger">
+    <p role="alert" className="w-full text-caption text-status-danger">
       {validationError}
     </p>
   ) : null

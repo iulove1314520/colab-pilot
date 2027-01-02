@@ -54,7 +54,7 @@ export function PluginSchemaCatalog({
                   )}
                 </div>
               </div>
-              <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] text-text-tertiary">
+              <div className="mt-1.5 flex flex-wrap items-center gap-2 text-caption text-text-tertiary">
                 <span className="mono-num">
                   参数项：{Object.keys(schema.parameters_schema.properties ?? {}).length}
                 </span>

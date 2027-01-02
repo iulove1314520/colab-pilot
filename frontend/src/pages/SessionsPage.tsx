@@ -195,7 +195,7 @@ export function SessionsPage() {
 
         <div className="hidden overflow-x-auto md:block">
           <table className="w-full text-left text-xs">
-            <thead className="border-b border-border-subtle bg-bg-subtle/50 text-[11px] text-text-tertiary">
+            <thead className="border-b border-border-subtle bg-bg-subtle/50 text-caption text-text-tertiary">
               <tr>
                 <th className="px-4 py-2.5 font-medium">实例 ID</th>
                 <th className="px-4 py-2.5 font-medium">归属</th>
@@ -264,7 +264,7 @@ export function SessionsPage() {
                         ? formatCu(session.estimated_cu)
                         : '不可用'}
                     </td>
-                    <td className="mono-num px-4 py-2.5 text-right text-accent">
+                    <td className="mono-num px-4 py-2.5 text-right text-accent-text">
                       <SessionDeadlineCountdown
                         claimBy={session.claim_by}
                         stopAt={session.stop_at}
@@ -310,9 +310,9 @@ export function SessionsPage() {
                       : '费率不可用'}
                   </span>
                 </div>
-                <div className="mono-num mt-1 flex items-center justify-between text-[11px] text-text-tertiary">
+                <div className="mono-num mt-1 flex items-center justify-between text-caption text-text-tertiary">
                   <span>状态：{SESSION_STATE_BADGE[session.status].label}</span>
-                  <span className="text-accent">
+                  <span className="text-accent-text">
                     <SessionDeadlineCountdown
                       claimBy={session.claim_by}
                       stopAt={session.stop_at}
@@ -443,7 +443,7 @@ export function SessionsPage() {
               <PanelBody className="space-y-3 text-xs">
                 <div className="flex items-center justify-between rounded-md border border-border-subtle px-3 py-2.5">
                   <span className="flex items-center gap-2 text-text-secondary">
-                    <Shield className="h-4 w-4 text-accent" />
+                    <Shield className="h-4 w-4 text-accent-text" />
                     访问模式
                   </span>
                   <Badge tone={activeSession.access === 'private_tunnel' ? 'active' : 'neutral'}>

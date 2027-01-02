@@ -20,13 +20,13 @@ export function DialogContent({
 }) {
   return (
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/65" />
+      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-bg-scrim" />
       <DialogPrimitive.Content
         onEscapeKeyDown={dismissible ? undefined : (e) => e.preventDefault()}
         onPointerDownOutside={dismissible ? undefined : (e) => e.preventDefault()}
         onInteractOutside={dismissible ? undefined : (e) => e.preventDefault()}
         className={cn(
-          'fixed left-1/2 top-1/2 z-50 w-[calc(100vw-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 rounded-lg border border-border-default bg-bg-surface p-5 shadow-lg focus:outline-none max-h-[88dvh] overflow-y-auto',
+          'fixed left-1/2 top-1/2 z-50 w-[calc(100vw-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 rounded-lg border border-border-default bg-bg-surface p-5 shadow-overlay focus:outline-none max-h-[88dvh] overflow-y-auto',
           className,
         )}
       >

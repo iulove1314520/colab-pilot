@@ -28,7 +28,7 @@ function SidebarLink({ item, collapsed }: { item: NavItem; collapsed: boolean })
       aria-label={collapsed ? item.label : undefined}
       className={({ isActive }) =>
         cn(
-          'group flex items-center gap-2.5 rounded-md px-2.5 py-2 text-[13px] font-medium transition-colors',
+          'group flex items-center gap-2.5 rounded-md px-2.5 py-2 text-body-sm font-medium transition-colors',
           collapsed && 'justify-center px-0',
           isActive
             ? 'bg-accent-muted text-text-primary'
@@ -41,7 +41,7 @@ function SidebarLink({ item, collapsed }: { item: NavItem; collapsed: boolean })
           <Icon
             className={cn(
               'h-4 w-4 shrink-0 transition-colors',
-              isActive ? 'text-accent' : 'text-text-tertiary group-hover:text-text-secondary',
+              isActive ? 'text-accent-text' : 'text-text-tertiary group-hover:text-text-secondary',
             )}
             aria-hidden="true"
           />

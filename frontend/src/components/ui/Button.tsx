@@ -10,15 +10,16 @@ const buttonVariants = cva(
     variants: {
       variant: {
         primary:
-          'bg-accent text-white hover:bg-accent-hover border border-transparent shadow-xs',
+          'bg-accent text-white hover:bg-accent-hover border border-transparent shadow-surface',
         secondary:
           'bg-bg-subtle text-text-primary hover:bg-bg-elevated border border-border-default',
         outline:
           'bg-transparent text-text-primary hover:bg-bg-subtle border border-border-default',
         ghost: 'bg-transparent text-text-secondary hover:text-text-primary hover:bg-bg-subtle',
         danger:
-          'bg-status-danger-bg text-status-danger hover:bg-status-danger hover:text-white border border-status-danger/30',
-        dangerSolid: 'bg-status-danger text-white hover:opacity-90 border border-transparent',
+          'bg-status-danger-bg text-status-danger hover:bg-status-danger-solid hover:text-white border border-status-danger/30',
+        dangerSolid:
+          'bg-status-danger-solid text-white hover:opacity-90 border border-transparent shadow-surface',
       },
       size: {
         sm: 'h-7 px-2.5 text-xs',

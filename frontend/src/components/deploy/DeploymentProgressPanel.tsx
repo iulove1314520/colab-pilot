@@ -33,8 +33,8 @@ function formatDeploymentError(err: Deployment['error']): string | null {
 }
 
 function StageStatusIcon({ status }: { status: Stage['status'] }) {
-  if (status === 'succeeded') return <CircleCheck className="h-3.5 w-3.5 text-accent" />
-  if (status === 'running') return <LoaderCircle className="h-3.5 w-3.5 animate-spin text-accent" />
+  if (status === 'succeeded') return <CircleCheck className="h-3.5 w-3.5 text-accent-text" />
+  if (status === 'running') return <LoaderCircle className="h-3.5 w-3.5 animate-spin text-accent-text" />
   if (status === 'failed') return <CircleX className="h-3.5 w-3.5 text-status-danger" />
   if (status === 'skipped') return <CircleMinus className="h-3.5 w-3.5 text-text-tertiary" />
   if (status === 'cancelled') return <Ban className="h-3.5 w-3.5 text-status-warn" />
@@ -76,13 +76,13 @@ function DeploymentStageGrid({
           )}
         >
           <div className="flex items-center justify-between gap-1">
-            <span className="mono-num text-[10px] text-text-tertiary">0{idx + 1}</span>
+            <span className="mono-num text-micro text-text-tertiary">0{idx + 1}</span>
             <StageStatusIcon status={stage.status} />
           </div>
           <div className="mt-1.5 font-medium text-text-primary">
             {STAGE_LABELS[stage.name] ?? stage.name}
           </div>
-          <div className="mt-0.5 text-[10px] text-text-tertiary">
+          <div className="mt-0.5 text-micro text-text-tertiary">
             {STAGE_STATUS_TEXT[stage.status]}
           </div>
         </div>

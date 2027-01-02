@@ -97,20 +97,20 @@ export function TelegramPage() {
         <PanelBody className="space-y-4">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div className="rounded-md border border-border-subtle bg-bg-subtle/40 px-3.5 py-3">
-              <div className="text-[11px] text-text-tertiary">服务端凭据</div>
+              <div className="text-caption text-text-tertiary">服务端凭据</div>
               <div className="mt-1 flex items-center gap-1.5 text-sm font-semibold text-text-primary">
-                <ShieldCheck className="h-4 w-4 text-accent" />
+                <ShieldCheck className="h-4 w-4 text-accent-text" />
                 {data.configured ? '已配置' : '未配置'}
               </div>
             </div>
             <div className="rounded-md border border-border-subtle bg-bg-subtle/40 px-3.5 py-3">
-              <div className="text-[11px] text-text-tertiary">主推送开关</div>
+              <div className="text-caption text-text-tertiary">主推送开关</div>
               <div className="mt-1 text-sm font-semibold text-text-primary">
                 {data.enabled ? '已启用' : '已停用'}
               </div>
             </div>
             <div className="rounded-md border border-border-subtle bg-bg-subtle/40 px-3.5 py-3">
-              <div className="text-[11px] text-text-tertiary">连接状态</div>
+              <div className="text-caption text-text-tertiary">连接状态</div>
               <div className="mt-1 text-sm font-semibold text-text-primary">
                 {data.connected ? '在线' : '离线'}
               </div>
@@ -120,7 +120,7 @@ export function TelegramPage() {
           <div className="flex items-center justify-between rounded-md border border-border-subtle bg-bg-subtle/30 px-4 py-3">
             <div>
               <div className="text-xs font-medium text-text-primary">启用 Telegram 通知主开关</div>
-              <div className="mt-0.5 text-[11px] text-text-tertiary">
+              <div className="mt-0.5 text-caption text-text-tertiary">
                 关闭后将暂停事件推送；仅在主动点击「发送测试消息」时才会向已配置通道发送测试通知（模拟模式下若后端已配置真实通道也可能真实发送）
               </div>
             </div>
@@ -160,7 +160,7 @@ export function TelegramPage() {
                   <div className="text-xs font-medium text-text-primary">
                     {row.label}
                   </div>
-                  <div className="mt-0.5 text-[11px] text-text-tertiary">
+                  <div className="mt-0.5 text-caption text-text-tertiary">
                     {row.description}
                   </div>
                 </div>

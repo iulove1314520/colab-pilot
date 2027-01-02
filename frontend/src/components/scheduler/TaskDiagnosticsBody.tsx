@@ -55,7 +55,7 @@ function AttemptsTable({ attemptsPage, attemptsPageIdx, onPageChange }: Attempts
             >
               <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
             </Button>
-            <span className="mono-num text-[11px] text-text-tertiary">
+            <span className="mono-num text-caption text-text-tertiary">
               {attemptsPageIdx + 1} / {totalPages}
             </span>
             <Button
@@ -76,7 +76,7 @@ function AttemptsTable({ attemptsPage, attemptsPageIdx, onPageChange }: Attempts
         </p>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-[11px]">
+          <table className="w-full text-left text-caption">
             <thead className="border-b border-border-subtle text-text-tertiary">
               <tr>
                 <th className="px-3 py-2 font-medium">#</th>
@@ -142,26 +142,26 @@ const TaskDiagnosticsSummary = React.memo(function TaskDiagnosticsSummary({
   return (
     <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
       <div className="rounded-md border border-border-subtle bg-bg-subtle/50 px-3 py-2.5">
-        <div className="text-[11px] text-text-tertiary">当前申请型号</div>
+        <div className="text-caption text-text-tertiary">当前申请型号</div>
         <div className="mono-num mt-1 text-base font-semibold text-text-primary">
           {task.current_gpu ? `NVIDIA ${task.current_gpu}` : '--'}
         </div>
       </div>
       <div className="rounded-md border border-border-subtle bg-bg-subtle/50 px-3 py-2.5">
-        <div className="text-[11px] text-text-tertiary">已等待时间</div>
+        <div className="text-caption text-text-tertiary">已等待时间</div>
         <div className="mono-num mt-1 text-base font-semibold text-text-primary">
           {formatDurationSeconds(elapsedSeconds)}
         </div>
       </div>
       <div className="rounded-md border border-border-subtle bg-bg-subtle/50 px-3 py-2.5">
-        <div className="text-[11px] text-text-tertiary">尝试次数</div>
+        <div className="text-caption text-text-tertiary">尝试次数</div>
         <div className="mono-num mt-1 text-base font-semibold text-text-primary">
           {task.attempts} 次
         </div>
       </div>
       <div className="rounded-md border border-border-subtle bg-bg-subtle/50 px-3 py-2.5">
-        <div className="text-[11px] text-text-tertiary">下次重试倒计时</div>
-        <div className="mono-num mt-1 flex items-center gap-1.5 text-base font-semibold text-accent">
+        <div className="text-caption text-text-tertiary">下次重试倒计时</div>
+        <div className="mono-num mt-1 flex items-center gap-1.5 text-base font-semibold text-accent-text">
           <Timer className="h-4 w-4" aria-hidden="true" />
           {nextRetrySeconds !== null ? formatCountdown(nextRetrySeconds) : '--'}
         </div>

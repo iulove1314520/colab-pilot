@@ -33,7 +33,7 @@ function GpuBreakdownDesktopTable({
       )}
     >
       <table className="w-full text-left text-xs">
-        <thead className="border-b border-border-subtle bg-bg-subtle/50 text-[11px] text-text-tertiary">
+        <thead className="border-b border-border-subtle bg-bg-subtle/50 text-caption text-text-tertiary">
           <tr>
             <th className="whitespace-nowrap px-4 py-2.5 font-medium">GPU</th>
             <th className="whitespace-nowrap px-4 py-2.5 font-medium">消费占比</th>
@@ -63,7 +63,7 @@ function GpuBreakdownDesktopTable({
               <td className="mono-num whitespace-nowrap px-4 py-2.5 text-right text-text-primary">
                 {row.measuredCuLabel}
               </td>
-              <td className="mono-num whitespace-nowrap px-4 py-2.5 text-right text-accent">
+              <td className="mono-num whitespace-nowrap px-4 py-2.5 text-right text-accent-text">
                 {row.successRateLabel}
               </td>
               <td className="mono-num whitespace-nowrap px-4 py-2.5 text-right text-text-secondary">
@@ -103,14 +103,14 @@ function GpuBreakdownMobileCards({
           <div className="flex items-center justify-between gap-2">
             <span className="min-w-0 truncate font-medium text-text-primary">{row.gpuLabel}</span>
             <div className="flex shrink-0 items-center gap-1.5">
-              <span className="text-[11px] text-text-tertiary">申请成功率</span>
-              <span className="mono-num font-medium text-accent">{row.successRateLabel}</span>
+              <span className="text-caption text-text-tertiary">申请成功率</span>
+              <span className="mono-num font-medium text-accent-text">{row.successRateLabel}</span>
             </div>
           </div>
 
           <div className="space-y-1.5">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] text-text-tertiary">消费占比</span>
+              <span className="text-caption text-text-tertiary">消费占比</span>
               <span
                 className={
                   row.share !== null ? 'mono-num text-text-secondary' : 'text-text-tertiary'
@@ -124,19 +124,19 @@ function GpuBreakdownMobileCards({
 
           <div className="grid grid-cols-2 gap-x-4 gap-y-2 border-t border-border-subtle pt-2.5 text-xs">
             <div className="flex min-w-0 items-center justify-between gap-2">
-              <span className="shrink-0 text-[11px] text-text-tertiary">实测消费</span>
+              <span className="shrink-0 text-caption text-text-tertiary">实测消费</span>
               <span className="mono-num truncate text-text-primary">{row.measuredCuLabel}</span>
             </div>
             <div className="flex min-w-0 items-center justify-between gap-2">
-              <span className="shrink-0 text-[11px] text-text-tertiary">平均等待</span>
+              <span className="shrink-0 text-caption text-text-tertiary">平均等待</span>
               <span className="mono-num truncate text-text-secondary">{row.averageWaitLabel}</span>
             </div>
             <div className="flex min-w-0 items-center justify-between gap-2">
-              <span className="shrink-0 text-[11px] text-text-tertiary">运行时长</span>
+              <span className="shrink-0 text-caption text-text-tertiary">运行时长</span>
               <span className="mono-num truncate text-text-secondary">{row.runtimeLabel}</span>
             </div>
             <div className="flex min-w-0 items-center justify-between gap-2">
-              <span className="shrink-0 text-[11px] text-text-tertiary">样本数</span>
+              <span className="shrink-0 text-caption text-text-tertiary">样本数</span>
               <span className="mono-num truncate text-text-tertiary">{row.requests}</span>
             </div>
           </div>

@@ -32,7 +32,7 @@ export function PanelHeader({
       )}
     >
       <div className="min-w-0">
-        <h2 className="text-[13px] font-semibold tracking-[-0.01em] text-text-primary">
+        <h2 className="text-body-sm font-semibold tracking-[-0.01em] text-text-primary">
           {title}
         </h2>
         {description ? (

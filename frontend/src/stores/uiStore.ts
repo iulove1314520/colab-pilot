@@ -3,6 +3,9 @@ import { persist } from 'zustand/middleware'
 import type { AppNotification, ConnectionState, WsCloseReason } from '@/types/api'
 
 export type ThemeMode = 'dark' | 'light' | 'system'
+export type ResolvedTheme = 'dark' | 'light'
+
+const DARK_SCHEME_QUERY = '(prefers-color-scheme: dark)'
 
 export interface WsStateMeta {
   closeReason?: WsCloseReason | null
@@ -11,6 +14,7 @@ export interface WsStateMeta {
 
 interface UiState {
   theme: ThemeMode
+  resolvedTheme: ResolvedTheme
   sidebarCollapsed: boolean
   mobileDrawerOpen: boolean
   wsState: ConnectionState
@@ -27,21 +31,66 @@ interface UiState {
   markAllNotificationsRead: () => void
 }
 
-function applyThemeToDocument(theme: ThemeMode) {
+let unsubscribeSystemTheme: (() => void) | null = null
+
+function getSystemPrefersDark(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return false
+  }
+  return Boolean(window.matchMedia(DARK_SCHEME_QUERY)?.matches)
+}
+
+function resolveThemeMode(theme: ThemeMode): ResolvedTheme {
+  if (theme !== 'system') return theme
+  return getSystemPrefersDark() ? 'dark' : 'light'
+}
+
+function applyResolvedThemeToDocument(resolved: ResolvedTheme) {
   if (typeof document === 'undefined') return
   const root = document.documentElement
-  const prefersDark =
-    typeof window !== 'undefined' &&
-    window.matchMedia?.('(prefers-color-scheme: dark)').matches
-  const resolved = theme === 'system' ? (prefersDark ? 'dark' : 'light') : theme
   root.classList.remove('dark', 'light')
   root.classList.add(resolved)
+}
+
+export function cleanupSystemThemeListener() {
+  if (unsubscribeSystemTheme) {
+    unsubscribeSystemTheme()
+    unsubscribeSystemTheme = null
+  }
+}
+
+function syncSystemThemeSubscription(
+  theme: ThemeMode,
+  onResolvedChange: (resolved: ResolvedTheme) => void,
+) {
+  cleanupSystemThemeListener()
+  if (theme !== 'system') return
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
+
+  const mql = window.matchMedia(DARK_SCHEME_QUERY)
+  if (!mql) return
+
+  const handleChange = (event?: MediaQueryListEvent) => {
+    const matches = typeof event?.matches === 'boolean' ? event.matches : mql.matches
+    const nextResolved: ResolvedTheme = matches ? 'dark' : 'light'
+    applyResolvedThemeToDocument(nextResolved)
+    onResolvedChange(nextResolved)
+  }
+
+  if (typeof mql.addEventListener === 'function') {
+    mql.addEventListener('change', handleChange)
+    unsubscribeSystemTheme = () => mql.removeEventListener('change', handleChange)
+  } else if (typeof mql.addListener === 'function') {
+    mql.addListener(handleChange)
+    unsubscribeSystemTheme = () => mql.removeListener(handleChange)
+  }
 }
 
 export const useUiStore = create<UiState>()(
   persist(
     (set, get) => ({
       theme: 'dark',
+      resolvedTheme: 'dark',
       sidebarCollapsed: false,
       mobileDrawerOpen: false,
       wsState: 'disconnected',
@@ -49,13 +98,16 @@ export const useUiStore = create<UiState>()(
       wsNextRetryAt: null,
       notifications: [],
       setTheme: (theme) => {
-        applyThemeToDocument(theme)
-        set({ theme })
+        const resolvedTheme = resolveThemeMode(theme)
+        applyResolvedThemeToDocument(resolvedTheme)
+        syncSystemThemeSubscription(theme, (nextResolved) => set({ resolvedTheme: nextResolved }))
+        set({ theme, resolvedTheme })
       },
       toggleTheme: () => {
-        const next: ThemeMode = get().theme === 'dark' ? 'light' : 'dark'
-        applyThemeToDocument(next)
-        set({ theme: next })
+        const next: ResolvedTheme = get().resolvedTheme === 'dark' ? 'light' : 'dark'
+        applyResolvedThemeToDocument(next)
+        cleanupSystemThemeListener()
+        set({ theme: next, resolvedTheme: next })
       },
       toggleSidebar: () => set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed })),
       setMobileDrawerOpen: (open) => set({ mobileDrawerOpen: open }),
@@ -92,9 +144,13 @@ export const useUiStore = create<UiState>()(
         sidebarCollapsed: state.sidebarCollapsed,
       }),
       onRehydrateStorage: () => (state) => {
-        if (state) {
-          applyThemeToDocument(state.theme)
-        }
+        if (!state) return
+        const resolvedTheme = resolveThemeMode(state.theme)
+        applyResolvedThemeToDocument(resolvedTheme)
+        syncSystemThemeSubscription(state.theme, (nextResolved) => {
+          useUiStore.setState({ resolvedTheme: nextResolved })
+        })
+        useUiStore.setState({ resolvedTheme })
       },
     },
   ),

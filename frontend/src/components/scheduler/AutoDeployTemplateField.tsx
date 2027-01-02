@@ -56,7 +56,7 @@ export function AutoDeployTemplateField({
       </SelectField>
 
       {draftTemplateCount > 0 ? (
-        <p className="mt-1 text-[11px] text-text-tertiary">
+        <p className="mt-1 text-caption text-text-tertiary">
           仅展示可自动部署的模板（已隐藏 {draftTemplateCount} 个草稿模板）
         </p>
       ) : null}
@@ -74,7 +74,7 @@ export function AutoDeployTemplateField({
                 ? `原绑定模板「${templateIssue.templateName ?? templateIssue.templateId}」为草稿状态，无法用于自动部署`
                 : '原绑定的自动部署模板已被删除或不存在'}
             </div>
-            <p className="text-[11px] leading-relaxed text-text-secondary">
+            <p className="text-caption leading-relaxed text-text-secondary">
               {isBlocking
                 ? '请先重置为「不自动部署」或重新选择可用模板后再提交。'
                 : '当前定时调度未启用，您可直接保存；若需启用，请先重置或更换可用模板。'}

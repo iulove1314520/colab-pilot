@@ -86,7 +86,7 @@ function AnalyticsKpiSection({
         accent
         label="已知实测消费"
         value={summary.totalMeasuredCu !== null ? formatCu(summary.totalMeasuredCu) : '不可用'}
-        icon={<TrendingUp className="h-4 w-4 text-accent" />}
+        icon={<TrendingUp className="h-4 w-4 text-accent-text" />}
         subtext={
           summary.hasUnknownCosts ? '部分型号缺少实测费率，未按 0 计入' : '全部 GPU 实测汇总'
         }

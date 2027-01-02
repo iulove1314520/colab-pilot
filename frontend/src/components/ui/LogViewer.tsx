@@ -82,7 +82,7 @@ export const LogViewer = React.memo(function LogViewer({
         <div className="flex items-center gap-2 text-xs font-medium text-text-secondary">
           <Terminal className="h-3.5 w-3.5 text-text-tertiary" />
           <span>{title}</span>
-          <span className="mono-num text-[11px] text-text-tertiary">({logs.length})</span>
+          <span className="mono-num text-caption text-text-tertiary">({logs.length})</span>
         </div>
         <Button variant="ghost" size="sm" onClick={handleCopy} disabled={logs.length === 0}>
           {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
@@ -95,7 +95,7 @@ export const LogViewer = React.memo(function LogViewer({
         aria-label={title}
         onScroll={handleScroll}
         className={cn(
-          'overflow-y-auto p-3 font-mono text-[11px] leading-5',
+          'overflow-y-auto p-3 font-mono text-caption leading-5',
           maxHeightClass,
         )}
       >

@@ -27,7 +27,7 @@ export function MetricCard({
       )}
     >
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[11px] font-medium tracking-wide text-text-tertiary">
+        <span className="text-caption font-medium tracking-wide text-text-tertiary">
           {label}
         </span>
         {icon ? <span className="text-text-tertiary">{icon}</span> : null}

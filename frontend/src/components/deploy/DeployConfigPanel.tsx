@@ -124,7 +124,7 @@ function DeployPlanPreview({
     <div className="rounded-md border border-border-default bg-bg-inset p-3.5 text-xs space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 font-semibold text-text-primary">
-          <FileCodeCorner className="h-3.5 w-3.5 text-accent" />
+          <FileCodeCorner className="h-3.5 w-3.5 text-accent-text" />
           <span>部署计划预览</span>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
@@ -150,7 +150,7 @@ function DeployPlanPreview({
 
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
         <div>
-          <div className="text-[10px] text-text-tertiary">
+          <div className="text-micro text-text-tertiary">
             预期文件（仅声明，非已检测）
           </div>
           <div className="mono-num mt-1 text-text-secondary break-all">
@@ -158,7 +158,7 @@ function DeployPlanPreview({
           </div>
         </div>
         <div>
-          <div className="text-[10px] text-text-tertiary">
+          <div className="text-micro text-text-tertiary">
             本地回环服务（仅文本，无公网入口）
           </div>
           <div className="mono-num mt-1 text-text-primary">
@@ -168,7 +168,7 @@ function DeployPlanPreview({
       </div>
 
       {plan.skipped_stages.length > 0 ? (
-        <div className="text-[11px] text-text-tertiary">
+        <div className="text-caption text-text-tertiary">
           预计跳过阶段：
           {plan.skipped_stages.map((s) => STAGE_LABELS[s] ?? s).join('、')}
         </div>

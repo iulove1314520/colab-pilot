@@ -278,11 +278,11 @@ export function TemplatesPage() {
                 />
                 <PanelBody className="space-y-3">
                   {isDraftTemplate ? (
-                    <p className="rounded-md border border-status-warn/30 bg-status-warn-bg px-2.5 py-1.5 text-[11px] leading-relaxed text-status-warn">
+                    <p className="rounded-md border border-status-warn/30 bg-status-warn-bg px-2.5 py-1.5 text-caption leading-relaxed text-status-warn">
                       草稿模板暂不支持直接部署，您仍可编辑、复制、导出或删除此模板。
                     </p>
                   ) : null}
-                  <div className="rounded-md border border-border-subtle bg-bg-inset px-3 py-2 font-mono text-[11px] text-text-secondary overflow-x-auto">
+                  <div className="rounded-md border border-border-subtle bg-bg-inset px-3 py-2 font-mono text-caption text-text-secondary overflow-x-auto">
                     {Object.keys(tpl.parameters).length === 0
                       ? '{}'
                       : JSON.stringify(tpl.parameters)}

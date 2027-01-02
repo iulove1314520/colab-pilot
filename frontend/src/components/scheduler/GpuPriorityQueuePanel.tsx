@@ -55,7 +55,7 @@ export function GpuPriorityQueuePanel({
             >
               <div className="flex items-center gap-2.5">
                 <GripVertical className="h-4 w-4 cursor-grab text-text-tertiary" aria-hidden="true" />
-                <span className="mono-num flex h-5 w-5 items-center justify-center rounded bg-accent-muted text-[11px] font-semibold text-accent">
+                <span className="mono-num flex h-5 w-5 items-center justify-center rounded bg-accent-muted text-caption font-semibold text-accent-text">
                   P{index + 1}
                 </span>
                 <span className="font-medium text-text-primary">
@@ -68,7 +68,7 @@ export function GpuPriorityQueuePanel({
                 </span>
               </div>
               <div className="flex items-center gap-2">
-                <label className="flex items-center gap-1.5 text-[11px] text-text-tertiary">
+                <label className="flex items-center gap-1.5 text-caption text-text-tertiary">
                   <span>最低显存</span>
                   <div className="flex items-center rounded border border-border-default bg-bg-inset focus-within:border-accent">
                     <NumberInput
@@ -83,7 +83,7 @@ export function GpuPriorityQueuePanel({
                       onValueChange={(gb) => onUpdateMinVram(candidate.gpu, gbToMib(gb))}
                       className="mono-num h-auto min-h-0 w-14 rounded-none border-0 bg-transparent px-1.5 py-0.5 text-right text-xs focus:border-transparent focus:outline-none"
                     />
-                    <span className="pr-1.5 text-[10px] text-text-tertiary">GB</span>
+                    <span className="pr-1.5 text-micro text-text-tertiary">GB</span>
                   </div>
                 </label>
                 <Button

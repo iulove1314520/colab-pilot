@@ -82,7 +82,7 @@ export function TopHeader() {
   const title = getPageTitle(pathname)
   const queryClient = useQueryClient()
 
-  const theme = useUiStore((s) => s.theme)
+  const resolvedTheme = useUiStore((s) => s.resolvedTheme)
   const toggleTheme = useUiStore((s) => s.toggleTheme)
   const wsState = useUiStore((s) => s.wsState)
   const wsCloseReason = useUiStore((s) => s.wsCloseReason)
@@ -147,7 +147,7 @@ export function TopHeader() {
           >
             <Menu className="h-4.5 w-4.5" />
           </button>
-          <h1 className="truncate text-sm font-semibold tracking-[-0.01em] text-text-primary sm:text-[15px]">
+          <h1 className="truncate text-sm font-semibold tracking-[-0.01em] text-text-primary sm:text-title-sm">
             {title}
           </h1>
           {providerBadge ? (
@@ -172,7 +172,7 @@ export function TopHeader() {
               aria-label={`${wsDisplay.headerLabel}，点击立即重连`}
               title={`${wsDisplay.headerLabel}，点击立即重连`}
               className={cn(
-                'inline-flex items-center gap-1.5 rounded-[4px] border px-2 py-0.5 text-[11px] font-medium leading-4 whitespace-nowrap transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent cursor-pointer',
+                'inline-flex items-center gap-1.5 rounded-xs border px-2 py-0.5 text-caption font-medium leading-4 whitespace-nowrap transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent cursor-pointer',
                 wsDisplay.tone === 'warn'
                   ? 'bg-status-warn-bg text-status-warn border-status-warn/25'
                   : 'bg-status-danger-bg text-status-danger border-status-danger/25',
@@ -201,7 +201,7 @@ export function TopHeader() {
               >
                 <Bell className="h-4 w-4" />
                 {unreadCount > 0 ? (
-                  <span className="mono-num absolute right-1 top-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-accent px-1 text-[9px] font-semibold text-white">
+                  <span className="mono-num absolute right-1 top-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-accent px-1 text-micro font-semibold text-white">
                     {unreadCount}
                   </span>
                 ) : null}
@@ -211,7 +211,7 @@ export function TopHeader() {
               <Popover.Content
                 align="end"
                 sideOffset={8}
-                className="z-50 w-80 max-w-[calc(100vw-1.5rem)] rounded-lg border border-border-default bg-bg-surface shadow-lg"
+                className="z-50 w-80 max-w-[calc(100vw-1.5rem)] rounded-lg border border-border-default bg-bg-surface shadow-popover"
               >
                 <div className="flex items-center justify-between border-b border-border-subtle px-3.5 py-2.5">
                   <span className="text-xs font-semibold text-text-primary">消息通知</span>
@@ -235,7 +235,7 @@ export function TopHeader() {
                       >
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-medium text-text-primary">{n.title}</span>
-                          <span className="shrink-0 text-[11px] text-text-tertiary">
+                          <span className="shrink-0 text-caption text-text-tertiary">
                             {formatRelativeTime(n.createdAt)}
                           </span>
                         </div>
@@ -262,9 +262,9 @@ export function TopHeader() {
           >
             <span
               className={cn(
-                'relative flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold md:h-4.5 md:w-4.5',
+                'relative flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-micro font-semibold md:h-4.5 md:w-4.5',
                 googleAccount.isConnected
-                  ? 'bg-accent-muted text-accent'
+                  ? 'bg-accent-muted text-accent-text'
                   : 'bg-status-warn/20 text-status-warn',
               )}
             >
@@ -286,10 +286,10 @@ export function TopHeader() {
           <button
             type="button"
             onClick={toggleTheme}
-            aria-label={theme === 'dark' ? '切换浅色主题' : '切换深色主题'}
+            aria-label={resolvedTheme === 'dark' ? '切换浅色主题' : '切换深色主题'}
             className="flex h-8 w-8 items-center justify-center rounded-md text-text-secondary hover:bg-bg-subtle hover:text-text-primary cursor-pointer"
           >
-            {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            {resolvedTheme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
           </button>
 
           {/* Unified Session Menu */}
@@ -313,7 +313,7 @@ export function TopHeader() {
                 align="end"
                 sideOffset={8}
                 aria-label="管理端会话菜单"
-                className="z-50 w-72 max-w-[calc(100vw-1.5rem)] rounded-lg border border-border-default bg-bg-surface shadow-lg"
+                className="z-50 w-72 max-w-[calc(100vw-1.5rem)] rounded-lg border border-border-default bg-bg-surface shadow-popover"
               >
                 <div className="space-y-1.5 border-b border-border-subtle px-3.5 py-3">
                   <div className="flex items-center justify-between gap-2">
@@ -325,7 +325,7 @@ export function TopHeader() {
                   <p className="text-xs font-medium text-text-primary">
                     {sessionSummary.methodLabel}
                   </p>
-                  <p className="text-[11px] leading-relaxed text-text-tertiary">
+                  <p className="text-caption leading-relaxed text-text-tertiary">
                     {sessionSummary.detail}
                   </p>
                 </div>

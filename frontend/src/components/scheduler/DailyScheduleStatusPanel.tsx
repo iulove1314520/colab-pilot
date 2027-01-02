@@ -76,7 +76,7 @@ export function DailyScheduleStatusPanel({
       <PanelBody className="space-y-4">
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
-            <h2 className="text-[13px] font-semibold tracking-[-0.01em] text-text-primary">
+            <h2 className="text-body-sm font-semibold tracking-[-0.01em] text-text-primary">
               每日定时调度窗口
             </h2>
             <p className="mt-0.5 text-xs text-text-tertiary">
@@ -90,7 +90,7 @@ export function DailyScheduleStatusPanel({
             <span
               className={cn(
                 'text-xs font-medium',
-                enabled ? 'text-accent' : 'text-text-tertiary',
+                enabled ? 'text-accent-text' : 'text-text-tertiary',
               )}
             >
               {enabled ? '已启用' : '已停用'}
@@ -111,7 +111,7 @@ export function DailyScheduleStatusPanel({
             className="flex flex-wrap items-center justify-between gap-2.5 rounded-lg border border-accent-border bg-accent-muted px-3.5 py-2.5 text-xs text-text-primary"
           >
             <div className="flex min-w-0 items-center gap-2">
-              <Info className="h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
+              <Info className="h-4 w-4 shrink-0 text-accent-text" aria-hidden="true" />
               <span className="leading-relaxed">
                 {formatPrefillBannerText(activePrefill)}
               </span>
@@ -120,7 +120,7 @@ export function DailyScheduleStatusPanel({
               <button
                 type="button"
                 onClick={onResetToServer}
-                className="cursor-pointer text-xs font-medium text-accent underline underline-offset-2 hover:text-accent-hover"
+                className="cursor-pointer text-xs font-medium text-accent-text underline underline-offset-2 hover:text-accent-hover"
               >
                 重置
               </button>
@@ -138,7 +138,7 @@ export function DailyScheduleStatusPanel({
 
         <div className="grid grid-cols-1 gap-3 pt-0.5 sm:grid-cols-3">
           <div className="rounded-lg border border-border-subtle bg-bg-inset/70 px-3.5 py-2.5">
-            <div className="mb-1 text-[11px] text-text-tertiary">当前状态</div>
+            <div className="mb-1 text-caption text-text-tertiary">当前状态</div>
             <div className="flex items-center gap-1.5 text-sm font-medium text-text-primary tabular-nums">
               <span
                 className={cn('h-2 w-2 shrink-0 rounded-full', status.dotClass)}
@@ -147,28 +147,28 @@ export function DailyScheduleStatusPanel({
               <span>{status.label}</span>
             </div>
             {status.subtext ? (
-              <div className="mt-1 truncate text-[11px] text-text-tertiary mono-num">
+              <div className="mt-1 truncate text-caption text-text-tertiary mono-num">
                 {status.subtext}
               </div>
             ) : null}
           </div>
 
           <div className="rounded-lg border border-border-subtle bg-bg-inset/70 px-3.5 py-2.5">
-            <div className="mb-1 text-[11px] text-text-tertiary">下次窗口</div>
+            <div className="mb-1 text-caption text-text-tertiary">下次窗口</div>
             <div className="text-sm font-medium text-text-primary mono-num">
               {nextWindowText}
             </div>
-            <div className="mt-1 truncate text-[11px] text-text-tertiary">
+            <div className="mt-1 truncate text-caption text-text-tertiary">
               时区：{schedule.timezone}
             </div>
           </div>
 
           <div className="rounded-lg border border-border-subtle bg-bg-inset/70 px-3.5 py-2.5">
-            <div className="mb-1 text-[11px] text-text-tertiary">上次结果</div>
+            <div className="mb-1 text-caption text-text-tertiary">上次结果</div>
             <div className="flex flex-wrap items-center gap-1.5">
               <Badge tone={outcome.tone}>{outcome.label}</Badge>
             </div>
-            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-text-tertiary mono-num">
+            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-caption text-text-tertiary mono-num">
               {lastTriggeredText ? <span>{lastTriggeredText}</span> : null}
               {schedule.last_task_id ? <span>任务 {schedule.last_task_id}</span> : null}
               {schedule.last_error ? (

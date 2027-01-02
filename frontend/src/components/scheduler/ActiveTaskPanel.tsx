@@ -168,7 +168,7 @@ export function ActiveTaskPanel({
             <div className="space-y-2 rounded-md border border-border-subtle bg-bg-subtle/50 px-3 py-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 text-xs font-medium text-text-secondary">
-                  <Clock className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
+                  <Clock className="h-3.5 w-3.5 text-accent-text" aria-hidden="true" />
                   <span>调整排队截止时间</span>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -230,12 +230,12 @@ export function ActiveTaskPanel({
                 </div>
               </div>
               {isWaitLocked ? (
-                <p className="text-[11px] text-text-tertiary">
+                <p className="text-caption text-text-tertiary">
                   任务正在申请或状态对账中，暂不可调整排队截止时间。
                 </p>
               ) : null}
               {displayedWaitError ? (
-                <p role="alert" className="text-[11px] text-status-danger">
+                <p role="alert" className="text-caption text-status-danger">
                   {displayedWaitError}
                 </p>
               ) : null}
