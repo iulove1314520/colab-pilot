@@ -30,43 +30,45 @@ def config(monkeypatch):
 
 
 def test_rollover(monkeypatch):
+    import runtime_common
+
+    monkeypatch.setattr(
+        runtime_common, "_default_timezone", runtime_common.DEFAULT_WAIT_TIMEZONE
+    )
     at = datetime(2026, 12, 31, 15, 59, tzinfo=UTC)
     assert wait_value("08:00", at)[1] == datetime(2027, 1, 1, tzinfo=UTC)
     assert wait_value("23:59", at)[1] == at + timedelta(days=1)
     assert wait_value("30m", at)[0] == 1800
 
-    monkeypatch.setenv("PILOT_TIMEZONE", "America/New_York")
+    runtime_common.configure_timezone("America/New_York")
     # 2026-12-31 15:59 UTC is 10:59 EST; next 12:00 EST is 17:00 UTC same day
     assert wait_value("12:00", at)[1] == datetime(2026, 12, 31, 17, 0, tzinfo=UTC)
-    monkeypatch.setenv("PILOT_TIMEZONE", "invalid/zone")
-    # Invalid timezone safely falls back to Asia/Taipei
+    runtime_common.configure_timezone(None)
     assert wait_value("08:00", at)[1] == datetime(2027, 1, 1, tzinfo=UTC)
 
 
 @pytest.mark.parametrize(
     "bad_tz",
-    ["invalid/zone", "/etc/passwd", "../Asia/Taipei", "   ", ""],
+    ["invalid/zone", "/etc/passwd", "../Asia/Taipei", "   "],
 )
-def test_invalid_pilot_timezone_fallback_parity(monkeypatch, bad_tz):
+def test_invalid_pilot_timezone_rejected_at_startup(monkeypatch, bad_tz):
     import runtime_common
     import telegram_copy
-    import telegram_parser
+    from config import PilotConfig
 
-    monkeypatch.setenv("PILOT_TIMEZONE", bad_tz)
-    at = datetime(2026, 12, 31, 15, 59, tzinfo=UTC)
-    expected = datetime(2027, 1, 1, tzinfo=UTC)
+    with pytest.raises(ValueError, match="PILOT_TIMEZONE"):
+        PilotConfig.from_env({"PILOT_TOKEN": "a1b2c3d4" * 4, "PILOT_TIMEZONE": bad_tz})
 
+    monkeypatch.setattr(
+        runtime_common, "_default_timezone", runtime_common.DEFAULT_WAIT_TIMEZONE
+    )
     tz_rc = runtime_common.resolve_wait_timezone()
     tz_tv, label_tv = telegram_copy.configured_timezone()
-
     assert tz_rc.key == runtime_common.DEFAULT_WAIT_TIMEZONE == "Asia/Taipei"
     assert telegram_copy.DEFAULT_TIMEZONE == runtime_common.DEFAULT_WAIT_TIMEZONE
     assert telegram_copy.configured_timezone_name() == tz_rc.key
     assert tz_tv == tz_rc
     assert label_tv == "台北时间"
-    assert runtime_common.parse_wait_value("08:00", at) == (None, expected)
-    assert telegram_parser.wait_value("08:00", at) == (None, expected)
-    assert wait_value("08:00", at) == (None, expected)
 
 
 @pytest.mark.parametrize("bad_tz", ["Bad/Zone", "/etc/passwd", "../Asia/Taipei", "   "])
@@ -346,8 +348,9 @@ def test_web_adjust_wait_live_and_readonly_guard(tmp_path, monkeypatch):
     key.write_bytes(Fernet.generate_key())
     monkeypatch.setenv("PILOT_KEY_FILE", str(key))
     monkeypatch.delenv("PILOT_COLAB_ALLOW_ALLOCATE", raising=False)
-    app = create_app("a" * 32, mode="colab", data_dir=tmp_path / "ro", run_worker=False)
-    with TestClient(app, headers={"Authorization": "Bearer " + "a" * 32}) as ro:
+    ro_token = "a1b2c3d4" * 4
+    app = create_app(ro_token, mode="colab", data_dir=tmp_path / "ro", run_worker=False)
+    with TestClient(app, headers={"Authorization": "Bearer " + ro_token}) as ro:
         err = send(
             ro,
             "/api/v1/scheduler/tasks/demo/adjust-wait",

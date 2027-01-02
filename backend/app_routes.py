@@ -54,10 +54,15 @@ def assemble_dashboard(
     last_deployment: Deployment | None = None,
     at=None,
     enrich_telemetry: bool = False,
+    probe_dir: str | None = None,
 ) -> Dashboard:
     snap = runtime.snapshot(session, at or now()) if session is not None else None
     if snap is not None and enrich_telemetry:
-        snap = telemetry.enrich(snap)
+        snap = (
+            telemetry.enrich(snap, probe_dir=probe_dir)
+            if probe_dir is not None
+            else telemetry.enrich(snap)
+        )
     return Dashboard(
         health=health,
         account=account,
@@ -103,7 +108,9 @@ def validate_settings_update(
     add_seconds(at or now(), max(updated.claim_minutes, updated.run_minutes) * 60)
 
 
-def _read_colab_dashboard(db, info: Health, account: Account | None) -> Dashboard:
+def _read_colab_dashboard(
+    db, info: Health, account: Account | None, *, probe_dir: str | None = None
+) -> Dashboard:
     with db.transaction() as store:
         active_task = store.active(Task)
         active_session = store.active(Session)
@@ -115,6 +122,7 @@ def _read_colab_dashboard(db, info: Health, account: Account | None) -> Dashboar
         session=active_session,
         last_deployment=last_dep,
         enrich_telemetry=True,
+        probe_dir=probe_dir,
     )
 
 
@@ -129,7 +137,9 @@ def _read_mock_dashboard(db, info: Health) -> Dashboard:
         )
 
 
-async def _read_dashboard(mode: str, db, access, request: Request) -> Dashboard:
+async def _read_dashboard(
+    mode: str, db, access, request: Request, *, probe_dir: str | None = None
+) -> Dashboard:
     info = build_health(
         mode,
         job=request.app.state.job,
@@ -141,7 +151,9 @@ async def _read_dashboard(mode: str, db, access, request: Request) -> Dashboard:
     if access:
         read_fn = getattr(access, "read_degraded", access.read)
         account, _ = await asyncio.to_thread(read_fn)
-        return await asyncio.to_thread(_read_colab_dashboard, db, info, account)
+        return await asyncio.to_thread(
+            _read_colab_dashboard, db, info, account, probe_dir=probe_dir
+        )
     return await asyncio.to_thread(_read_mock_dashboard, db, info)
 
 
@@ -156,7 +168,9 @@ def _save_settings(store, data: Settings) -> Settings:
     return store.save(data)
 
 
-def _mount_read_routes(api: APIRouter, *, mode: str, db, access, bot) -> None:
+def _mount_read_routes(
+    api: APIRouter, *, mode: str, db, access, bot, probe_dir: str | None = None
+) -> None:
     @api.get("/api/v1/system/health")
     async def health(request: Request) -> Health:
         return build_health(
@@ -168,7 +182,7 @@ def _mount_read_routes(api: APIRouter, *, mode: str, db, access, bot) -> None:
 
     @api.get("/api/v1/dashboard")
     async def dashboard(request: Request) -> Dashboard:
-        return await _read_dashboard(mode, db, access, request)
+        return await _read_dashboard(mode, db, access, request, probe_dir=probe_dir)
 
     @api.get("/api/v1/settings")
     def settings() -> Settings:
@@ -226,9 +240,11 @@ def _mount_bot_mutations(api: APIRouter, *, bot) -> None:
         return bot.toggle(command_context(request), data)
 
 
-def router(*, mode: str, db, access, bot) -> APIRouter:
+def router(*, mode: str, db, access, bot, probe_dir: str | None = None) -> APIRouter:
     api = APIRouter()
-    _mount_read_routes(api, mode=mode, db=db, access=access, bot=bot)
+    _mount_read_routes(
+        api, mode=mode, db=db, access=access, bot=bot, probe_dir=probe_dir
+    )
     if db:
         _mount_db_mutations(api, db=db, access=access)
     if bot:

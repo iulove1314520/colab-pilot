@@ -259,7 +259,7 @@ def test_web_auth_challenge_cache_evicts_oldest_globally_without_starving_other_
     )
 
 
-def test_client_key_trusted_proxy_and_none_client(monkeypatch):
+def test_client_key_trusted_proxy_and_none_client():
     import auth_routes
 
     def make_req(host: str | None, xff: str | None = None):
@@ -267,7 +267,6 @@ def test_client_key_trusted_proxy_and_none_client(monkeypatch):
         headers = {"x-forwarded-for": xff} if xff is not None else {}
         return SimpleNamespace(client=client, headers=headers)
 
-    monkeypatch.delenv("PILOT_TRUSTED_PROXIES", raising=False)
     assert auth_routes._client_key(make_req(None)) == "unknown"
     assert (
         auth_routes._client_key(make_req("198.51.100.5", "203.0.113.9"))
@@ -282,11 +281,15 @@ def test_client_key_trusted_proxy_and_none_client(monkeypatch):
     )
     assert auth_routes._client_key(make_req("127.0.0.1")) == "127.0.0.1"
 
-    monkeypatch.setenv("PILOT_TRUSTED_PROXIES", "10.0.0.0/24")
+    custom = ("10.0.0.0/24",)
     assert (
-        auth_routes._client_key(make_req("10.0.0.5", "203.0.113.20")) == "203.0.113.20"
+        auth_routes._client_key(make_req("10.0.0.5", "203.0.113.20"), custom)
+        == "203.0.113.20"
     )
-    assert auth_routes._client_key(make_req("127.0.0.1", "203.0.113.20")) == "127.0.0.1"
+    assert (
+        auth_routes._client_key(make_req("127.0.0.1", "203.0.113.20"), custom)
+        == "127.0.0.1"
+    )
 
 
 def test_web_auth_session_watcher_registry_notifies_and_handles_closed_loops():

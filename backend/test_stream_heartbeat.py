@@ -60,7 +60,7 @@ class _BrokenWriteWebSocket:
 
 
 def test_stream_emits_periodic_heartbeat_while_idle(tmp_path, monkeypatch):
-    token = "b" * 32
+    token = "b1c2d3e4" * 4
     monkeypatch.setenv("PILOT_ORIGIN", "https://testserver")
     monkeypatch.setattr(stream, "HEARTBEAT_INTERVAL_SECONDS", 0.05)
 

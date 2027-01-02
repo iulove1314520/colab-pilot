@@ -1,43 +1,28 @@
-"""Stdlib-only validation helpers shared by deployment bootstrap and preflight scripts."""
+"""Stdlib-only compatibility re-exports of canonical validators from backend/pilot_env.py."""
 
-from ipaddress import ip_network
-from urllib.parse import urlsplit
+import sys
+from pathlib import Path
 
+_BACKEND_DIR = str(Path(__file__).resolve().parents[1] / "backend")
+if _BACKEND_DIR not in sys.path:
+    sys.path.insert(0, _BACKEND_DIR)
 
-def valid_origin(value: str) -> bool:
-    if not isinstance(value, str) or "\r" in value or "\n" in value:
-        return False
-    try:
-        url = urlsplit(value)
-        port = url.port
-    except ValueError:
-        return False
-    if (
-        not url.hostname
-        or url.username
-        or url.password
-        or url.path
-        or url.query
-        or url.fragment
-        or port == 0
-    ):
-        return False
-    return url.scheme == "https" or (
-        url.scheme == "http" and url.hostname in {"localhost", "127.0.0.1"}
-    )
+from pilot_env import (  # noqa: E402
+    valid_origin,
+    valid_port,
+    valid_provider,
+    valid_telegram_user_id,
+    valid_timezone,
+    valid_token,
+    valid_trusted_proxies,
+)
 
-
-def valid_trusted_proxies(value: str) -> bool:
-    if not isinstance(value, str) or "\r" in value or "\n" in value:
-        return False
-    if not value.strip():
-        return value == ""
-    for part in value.split(","):
-        entry = part.strip()
-        if not entry:
-            return False
-        try:
-            ip_network(entry, strict=False)
-        except ValueError:
-            return False
-    return True
+__all__ = [
+    "valid_origin",
+    "valid_port",
+    "valid_provider",
+    "valid_telegram_user_id",
+    "valid_timezone",
+    "valid_token",
+    "valid_trusted_proxies",
+]

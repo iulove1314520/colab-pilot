@@ -1,6 +1,5 @@
 """FastAPI routes for operator session cookies and WebAuthn passkeys."""
 
-import os
 from ipaddress import ip_address, ip_network
 from secrets import compare_digest
 from typing import Literal
@@ -16,16 +15,9 @@ from auth_schemas import (
     TokenLogin,
 )
 from models import Ack
+from pilot_env import DEFAULT_TRUSTED_PROXIES
 from primitives import Problem
 from web_auth import SessionCookie, WebAuth
-
-DEFAULT_TRUSTED_PROXIES = ("127.0.0.1", "::1")
-
-
-def _trusted_proxies() -> tuple[str, ...]:
-    raw = os.getenv("PILOT_TRUSTED_PROXIES", "")
-    entries = tuple(item.strip() for item in raw.split(",") if item.strip())
-    return entries or DEFAULT_TRUSTED_PROXIES
 
 
 def _is_trusted_proxy(host: str, allowlist: tuple[str, ...]) -> bool:
@@ -36,11 +28,8 @@ def _is_trusted_proxy(host: str, allowlist: tuple[str, ...]) -> bool:
     except ValueError:
         return False
     for entry in allowlist:
-        try:
-            if addr in ip_network(entry, strict=False):
-                return True
-        except ValueError:
-            continue
+        if addr in ip_network(entry, strict=False):
+            return True
     return False
 
 
@@ -52,14 +41,17 @@ def _forwarded_client(header: str, allowlist: tuple[str, ...]) -> str | None:
     return hops[0][:128] if hops else None
 
 
-def _client_key(request: Request) -> str:
+def _client_key(
+    request: Request, trusted_proxies: tuple[str, ...] = DEFAULT_TRUSTED_PROXIES
+) -> str:
     peer = request.client.host.strip() if request.client and request.client.host else ""
     if not peer:
         return "unknown"
-    allowlist = _trusted_proxies()
-    if not _is_trusted_proxy(peer, allowlist):
+    if not _is_trusted_proxy(peer, trusted_proxies):
         return peer
-    forwarded = _forwarded_client(request.headers.get("x-forwarded-for", ""), allowlist)
+    forwarded = _forwarded_client(
+        request.headers.get("x-forwarded-for", ""), trusted_proxies
+    )
     return forwarded or peer
 
 
@@ -104,7 +96,9 @@ def _session_status(auth: WebAuth, request: Request) -> AuthSessionStatus:
     )
 
 
-def _mount_session_routes(api: APIRouter, auth: WebAuth) -> None:
+def _mount_session_routes(
+    api: APIRouter, auth: WebAuth, *, trusted_proxies: tuple[str, ...]
+) -> None:
     @api.get("/auth/session")
     def session_status(request: Request) -> AuthSessionStatus:
         return _session_status(auth, request)
@@ -113,7 +107,7 @@ def _mount_session_routes(api: APIRouter, auth: WebAuth) -> None:
     def token_login(
         data: TokenLogin, request: Request, response: Response
     ) -> AuthSessionStatus:
-        auth.limit_login(_client_key(request))
+        auth.limit_login(_client_key(request, trusted_proxies))
         if not compare_digest(data.token.encode(), auth.secret.encode()):
             raise Problem("unauthorized", 401)
         _apply_cookie(response, auth.issue_cookie())
@@ -132,10 +126,12 @@ def _mount_session_routes(api: APIRouter, auth: WebAuth) -> None:
         return Ack(id="session", ok=True)
 
 
-def _mount_passkey_routes(api: APIRouter, auth: WebAuth) -> None:
+def _mount_passkey_routes(
+    api: APIRouter, auth: WebAuth, *, trusted_proxies: tuple[str, ...]
+) -> None:
     @api.post("/auth/passkey/login/options")
     def passkey_login_options(request: Request):
-        key = _client_key(request)
+        key = _client_key(request, trusted_proxies)
         auth.limit_login(key)
         return auth.login_options(key)
 
@@ -143,7 +139,7 @@ def _mount_passkey_routes(api: APIRouter, auth: WebAuth) -> None:
     def passkey_login_verify(
         data: PasskeyLoginVerify, request: Request, response: Response
     ):
-        auth.limit_login(_client_key(request))
+        auth.limit_login(_client_key(request, trusted_proxies))
         status, cookie = auth.login_verify(data)
         _apply_cookie(response, cookie)
         return status
@@ -174,8 +170,10 @@ def _mount_passkey_routes(api: APIRouter, auth: WebAuth) -> None:
         return auth.delete_passkey(id)
 
 
-def router(auth: WebAuth) -> APIRouter:
+def router(
+    auth: WebAuth, *, trusted_proxies: tuple[str, ...] = DEFAULT_TRUSTED_PROXIES
+) -> APIRouter:
     api = APIRouter(prefix="/api/v1")
-    _mount_session_routes(api, auth)
-    _mount_passkey_routes(api, auth)
+    _mount_session_routes(api, auth, trusted_proxies=trusted_proxies)
+    _mount_passkey_routes(api, auth, trusted_proxies=trusted_proxies)
     return api

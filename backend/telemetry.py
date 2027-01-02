@@ -7,6 +7,14 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from models import Metrics
+from pilot_env import CONTAINER_GID
+
+_configured_probe_dir: str | None = None
+
+
+def configure_probe_dir(probe_dir: str | Path | None) -> None:
+    global _configured_probe_dir
+    _configured_probe_dir = str(probe_dir) if probe_dir else None
 
 
 def destination(folder, id):
@@ -26,7 +34,7 @@ def publish(folder, id, metrics):
         with tempfile.NamedTemporaryFile(dir=folder, delete=False) as file:
             tmp = Path(file.name)
             file.write(metrics.model_dump_json().encode())
-        if os.name == "posix" and tmp.stat().st_gid == 10001:
+        if os.name == "posix" and tmp.stat().st_gid == CONTAINER_GID:
             tmp.chmod(0o640)
         os.replace(tmp, path)
     finally:
@@ -34,8 +42,8 @@ def publish(folder, id, metrics):
             tmp.unlink(missing_ok=True)
 
 
-def enrich(session):
-    folder = os.getenv("PILOT_PROBE_DIR")
+def enrich(session, probe_dir: str | Path | None = None):
+    folder = probe_dir if probe_dir is not None else _configured_probe_dir
     if not folder:
         return session
     try:

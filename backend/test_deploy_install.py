@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 INSTALL_SH = ROOT / "deploy" / "install.sh"
 BOOTSTRAP_PY = ROOT / "deploy" / "bootstrap.py"
 VALIDATION_PY = ROOT / "deploy" / "validation.py"
+PILOT_ENV_PY = ROOT / "backend" / "pilot_env.py"
 
 pytestmark = pytest.mark.skipif(
     os.name != "posix" or shutil.which("bash") is None,
@@ -26,10 +27,13 @@ def _write_executable(path: Path, content: str) -> None:
 def _setup_workspace(tmp_path: Path) -> tuple[Path, Path, Path]:
     workdir = tmp_path / "repo"
     deploy_dir = workdir / "deploy"
+    backend_dir = workdir / "backend"
     deploy_dir.mkdir(parents=True)
+    backend_dir.mkdir(parents=True)
     shutil.copy2(INSTALL_SH, deploy_dir / "install.sh")
     shutil.copy2(BOOTSTRAP_PY, deploy_dir / "bootstrap.py")
     shutil.copy2(VALIDATION_PY, deploy_dir / "validation.py")
+    shutil.copy2(PILOT_ENV_PY, backend_dir / "pilot_env.py")
     (deploy_dir / "preflight.py").write_text(
         "import os, sys\n"
         "cur = os.umask(0o022)\n"

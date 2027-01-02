@@ -29,6 +29,7 @@ from auth_schemas import (
 )
 from auth_store import AuthStore, PasskeyRecord, SessionRevocationRegistry, WebSession
 from models import Ack
+from pilot_env import validate_origin
 from primitives import Problem, now
 from web_auth_passkeys import (
     CHALLENGE_TTL,
@@ -88,7 +89,8 @@ class WebAuth:
         self.db = db
         self.store = store if store is not None else AuthStore(db)
         self.secret = secret
-        self.origin = (origin or "").rstrip("/") or None
+        normalized_origin = (origin or "").rstrip("/") or None
+        self.origin = validate_origin(normalized_origin)
         parsed = urlsplit(self.origin) if self.origin else None
         self.rp_id = parsed.hostname if parsed and parsed.hostname else None
         self.secure_cookie = bool(self.origin and self.origin.startswith("https://"))

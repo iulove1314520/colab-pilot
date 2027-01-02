@@ -10,7 +10,7 @@ from openapi_spec_validator import validate
 import contract as c
 from main import create_app
 
-TEST_TOKEN = "a" * 32
+TEST_TOKEN = "a1b2c3d4" * 4
 
 
 def test_artifacts():

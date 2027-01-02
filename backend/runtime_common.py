@@ -2,13 +2,13 @@
 
 import hashlib
 import logging
-import os
 import re
 from datetime import timedelta
 from math import ceil
 from uuid import UUID, uuid4, uuid5
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+import pilot_env
 import primitives
 from models import AttemptRecord, Metrics, Rate, Task
 from primitives import Problem
@@ -16,7 +16,8 @@ from primitives import Problem
 SILENT_LOGGER = logging.Logger("pilot.colab.silent")
 SILENT_LOGGER.disabled = True
 QUEUE_TASK_STATES = ("queued", "waiting", "paused")
-DEFAULT_WAIT_TIMEZONE = "Asia/Taipei"
+DEFAULT_WAIT_TIMEZONE = pilot_env.DEFAULT_TIMEZONE
+_default_timezone = DEFAULT_WAIT_TIMEZONE
 _CLOCK_WAIT_RE = re.compile(r"(?:[01]?[0-9]|2[0-3]):[0-5][0-9]")
 _DURATION_WAIT_RE = re.compile(r"([0-9]{1,8})(h|m)")
 
@@ -144,6 +145,13 @@ def control_task(store, task, action, *, clear_cancel_intent=False):
     return store.transition(task, "task.updated", True)
 
 
+def configure_timezone(timezone: str | None = None) -> ZoneInfo:
+    global _default_timezone
+    validated = pilot_env.validate_timezone(timezone)
+    _default_timezone = validated
+    return ZoneInfo(validated)
+
+
 def resolve_wait_timezone(timezone: str | None = None) -> ZoneInfo:
     if timezone is not None:
         cleaned = timezone.strip()
@@ -153,13 +161,7 @@ def resolve_wait_timezone(timezone: str | None = None) -> ZoneInfo:
             return ZoneInfo(cleaned)
         except (ZoneInfoNotFoundError, KeyError, ValueError):
             raise Problem("invalid_request", 422) from None
-    env_name = (
-        os.getenv("PILOT_TIMEZONE") or DEFAULT_WAIT_TIMEZONE
-    ).strip() or DEFAULT_WAIT_TIMEZONE
-    try:
-        return ZoneInfo(env_name)
-    except (ZoneInfoNotFoundError, KeyError, ValueError):
-        return ZoneInfo(DEFAULT_WAIT_TIMEZONE)
+    return ZoneInfo(_default_timezone)
 
 
 def parse_wait_value(value: str, at, *, timezone: str | None = None):

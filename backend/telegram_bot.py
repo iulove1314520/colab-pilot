@@ -1,9 +1,7 @@
 """TelegramService lifecycle, configuration, command orchestration, and long polling."""
 
 import asyncio
-import os
 from contextlib import suppress
-from pathlib import Path
 from uuid import uuid4
 
 from aiogram import Bot
@@ -12,6 +10,7 @@ from aiogram.utils.token import validate_token
 from pydantic import BaseModel, Field, ValidationError
 
 import telegram_notifications
+from config import PilotConfig
 from models import Ack, Notification, Telegram, Toggle, notifications
 from primitives import CommandContext, Problem, now
 from telegram_commands import (
@@ -43,18 +42,13 @@ def state(store):
 
 
 class TelegramService:
-    def __init__(self, db, access):
+    def __init__(self, db, access, *, config: PilotConfig | None = None):
         self.db = db
         self.access = access
-        token_file = os.getenv("PILOT_BOT_TOKEN_FILE")
-        self.token = (
-            Path(token_file).read_text(encoding="utf8").strip()
-            if token_file
-            else os.getenv("PILOT_BOT_TOKEN")
-        )
-        self.user = int(os.getenv("PILOT_TELEGRAM_USER_ID") or 0)
+        self.token = config.resolve_bot_token() if config is not None else None
+        self.user = config.telegram_user_id if config is not None else 0
         self.configured = bool(self.token and self.user > 0)
-        if self.configured:
+        if self.configured and self.token is not None:
             validate_token(self.token)
         self.connected = False
 

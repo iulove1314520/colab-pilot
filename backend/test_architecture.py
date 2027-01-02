@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 BACKEND_DIR = Path(__file__).resolve().parent
+DEPLOY_DIR = BACKEND_DIR.parent / "deploy"
 BASELINE_PATH = BACKEND_DIR / "architecture_baseline.json"
 
 LAYER_ORDER = (
@@ -23,8 +24,10 @@ MODULE_LAYERS: dict[str, str] = {
     # Layer 0: foundation
     "auth_schemas": "foundation",
     "backup": "foundation",
+    "config": "foundation",
     "model_enums": "foundation",
     "models": "foundation",
+    "pilot_env": "foundation",
     "plugin_inspect": "foundation",
     "primitives": "foundation",
     "private_access": "foundation",
@@ -101,6 +104,14 @@ def _backend_modules() -> dict[str, Path]:
     }
 
 
+def _deploy_modules() -> dict[str, Path]:
+    return {
+        f"deploy/{path.name}": path
+        for path in sorted(DEPLOY_DIR.glob("*.py"))
+        if not path.name.startswith("test_")
+    }
+
+
 def _imported_top_level_modules(path: Path) -> set[str]:
     """Return all top-level module names imported anywhere in ``path`` (including local imports)."""
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
@@ -159,10 +170,20 @@ def test_runtime_common_dependency_boundary():
     path = BACKEND_DIR / "runtime_common.py"
     assert path.exists(), "backend/runtime_common.py must exist"
     imported = _imported_top_level_modules(path)
-    allowed = set(sys.stdlib_module_names) | {"models", "primitives"}
+    allowed = set(sys.stdlib_module_names) | {"models", "pilot_env", "primitives"}
     disallowed = sorted(imported - allowed)
     assert not disallowed, (
-        f"runtime_common.py may only import stdlib, models, and primitives; found: {disallowed}"
+        f"runtime_common.py may only import stdlib, models, pilot_env, and primitives; found: {disallowed}"
+    )
+
+
+def test_pilot_env_is_stdlib_only():
+    path = BACKEND_DIR / "pilot_env.py"
+    assert path.exists(), "backend/pilot_env.py must exist"
+    imported = _imported_top_level_modules(path)
+    disallowed = sorted(imported - set(sys.stdlib_module_names))
+    assert not disallowed, (
+        f"pilot_env.py must only import Python stdlib modules; found: {disallowed}"
     )
 
 
@@ -355,6 +376,86 @@ def test_shared_routes_defined_canonically_in_api_common():
 
 STORAGE_MODULES = frozenset({"database", "storage", "storage_queries"})
 SQLITE3_ALLOWLIST = frozenset({"backup"})
+PILOT_ENV_READ_ALLOWLIST = frozenset({"config"})
+
+
+def _is_pilot_env_name(node: ast.AST | None) -> bool:
+    return (
+        isinstance(node, ast.Constant)
+        and isinstance(node.value, str)
+        and node.value.startswith("PILOT_")
+    )
+
+
+def _is_os_environ(node: ast.AST) -> bool:
+    return (
+        isinstance(node, ast.Attribute)
+        and isinstance(node.value, ast.Name)
+        and node.value.id == "os"
+        and node.attr == "environ"
+    ) or (isinstance(node, ast.Name) and node.id == "environ")
+
+
+def _find_direct_pilot_env_reads(source: str, filename: str) -> list[str]:
+    """Return violations for direct PILOT_* reads via os.getenv or os.environ."""
+    tree = ast.parse(source, filename=filename)
+    violations: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            first_arg = node.args[0] if node.args else None
+            if (
+                isinstance(node.func, ast.Attribute)
+                and isinstance(node.func.value, ast.Name)
+                and node.func.value.id == "os"
+                and node.func.attr == "getenv"
+                and _is_pilot_env_name(first_arg)
+            ):
+                violations.append(
+                    f"{filename}:{node.lineno} calls os.getenv({first_arg.value!r})"  # type: ignore[union-attr]
+                )
+            elif (
+                isinstance(node.func, ast.Name)
+                and node.func.id == "getenv"
+                and _is_pilot_env_name(first_arg)
+            ):
+                violations.append(
+                    f"{filename}:{node.lineno} calls getenv({first_arg.value!r})"  # type: ignore[union-attr]
+                )
+            elif (
+                isinstance(node.func, ast.Attribute)
+                and _is_os_environ(node.func.value)
+                and node.func.attr in {"get", "pop", "setdefault"}
+                and _is_pilot_env_name(first_arg)
+            ):
+                violations.append(
+                    f"{filename}:{node.lineno} calls os.environ.{node.func.attr}({first_arg.value!r})"  # type: ignore[union-attr]
+                )
+        elif (
+            isinstance(node, ast.Subscript)
+            and _is_os_environ(node.value)
+            and _is_pilot_env_name(node.slice)
+        ):
+            violations.append(
+                f"{filename}:{node.lineno} reads os.environ[{node.slice.value!r}]"  # type: ignore[union-attr]
+            )
+    return violations
+
+
+def test_no_direct_pilot_env_reads_outside_config():
+    violations: list[str] = []
+    for name, path in _backend_modules().items():
+        if name in PILOT_ENV_READ_ALLOWLIST:
+            continue
+        violations.extend(
+            _find_direct_pilot_env_reads(
+                path.read_text(encoding="utf-8"),
+                path.name,
+            )
+        )
+    assert not violations, (
+        "Direct PILOT_* environment reads are only allowed inside backend/config.py; "
+        "found: " + ", ".join(violations)
+    )
 
 
 def test_no_raw_sql_calls_outside_storage():
@@ -573,6 +674,10 @@ def test_backend_module_and_function_size_ratchets():
         source = path.read_text(encoding="utf-8")
         module_counts[path.name] = len(source.splitlines())
         function_counts.update(_collect_function_line_counts(source, path.name))
+    for label, path in _deploy_modules().items():
+        source = path.read_text(encoding="utf-8")
+        module_counts[label] = len(source.splitlines())
+        function_counts.update(_collect_function_line_counts(source, label))
 
     mod_growth, mod_tighten = _check_size_ratchet(
         module_counts,
@@ -698,3 +803,28 @@ def test_synthetic_negative_size_ratchet_guardrails():
     assert any("shrunk.py" in msg and "tighten" in msg for msg in tighten)
     assert any("fixed.py" in msg and "remove it" in msg for msg in tighten)
     assert any("deleted.py" in msg and "no longer exists" in msg for msg in tighten)
+
+
+def test_synthetic_negative_pilot_env_read_guardrail():
+    bad_getenv = 'import os\nx = os.getenv("PILOT_TOKEN")\n'
+    assert _find_direct_pilot_env_reads(bad_getenv, "synthetic.py") == [
+        "synthetic.py:2 calls os.getenv('PILOT_TOKEN')"
+    ]
+
+    bad_environ_get = 'import os\nx = os.environ.get("PILOT_ORIGIN")\n'
+    assert _find_direct_pilot_env_reads(bad_environ_get, "synthetic.py") == [
+        "synthetic.py:2 calls os.environ.get('PILOT_ORIGIN')"
+    ]
+
+    bad_environ_sub = 'import os\nx = os.environ["PILOT_TIMEZONE"]\n'
+    assert _find_direct_pilot_env_reads(bad_environ_sub, "synthetic.py") == [
+        "synthetic.py:2 reads os.environ['PILOT_TIMEZONE']"
+    ]
+
+    bad_from_getenv = 'from os import getenv\nx = getenv("PILOT_PROBE_DIR")\n'
+    assert _find_direct_pilot_env_reads(bad_from_getenv, "synthetic.py") == [
+        "synthetic.py:2 calls getenv('PILOT_PROBE_DIR')"
+    ]
+
+    safe_other = 'import os\nx = os.getenv("HOME")\n'
+    assert _find_direct_pilot_env_reads(safe_other, "synthetic.py") == []
