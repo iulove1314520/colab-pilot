@@ -1,9 +1,8 @@
-import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { NavLink } from 'react-router'
-import { Ellipsis, X } from 'lucide-react'
+import { Ellipsis } from 'lucide-react'
 import { Badge } from '@/components/ui/Badge'
+import { Drawer, DrawerContent } from '@/components/ui/Drawer'
 import { useHealth } from '@/hooks'
-import { useDialogFocusRestore } from '@/hooks/useDialogFocusRestore'
 import { cn } from '@/lib/utils'
 import { useUiStore } from '@/stores/uiStore'
 import { BOTTOM_NAV, MOBILE_BAR_PATHS, PRIMARY_NAV, type NavItem } from './navigation'
@@ -76,48 +75,32 @@ export function MobileDrawer() {
   const open = useUiStore((s) => s.mobileDrawerOpen)
   const setOpen = useUiStore((s) => s.setMobileDrawerOpen)
   const { data: health } = useHealth()
-  const { onOpenAutoFocus, onCloseAutoFocus } = useDialogFocusRestore()
 
   return (
-    <DialogPrimitive.Root open={open} onOpenChange={setOpen}>
-      <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-bg-scrim lg:hidden" />
-        <DialogPrimitive.Content
-          aria-describedby={undefined}
-          onOpenAutoFocus={onOpenAutoFocus}
-          onCloseAutoFocus={onCloseAutoFocus}
-          className="pt-safe pb-safe fixed inset-y-0 left-0 z-50 flex w-72 max-w-[82vw] flex-col border-r border-border-default bg-bg-surface shadow-overlay focus:outline-none lg:hidden"
-        >
-          <div className="flex h-13 items-center justify-between border-b border-border-subtle px-4">
-            <div className="flex items-center gap-2">
-              <DialogPrimitive.Title className="text-sm font-semibold text-text-primary">
-                Colab Pilot
-              </DialogPrimitive.Title>
-              {health?.provider === 'mock' ? <Badge tone="warn">Mock</Badge> : null}
-            </div>
-            <DialogPrimitive.Close
-              type="button"
-              aria-label="关闭菜单"
-              className="flex h-8 w-8 items-center justify-center rounded-md text-text-tertiary hover:bg-bg-subtle hover:text-text-primary"
-            >
-              <X className="h-4 w-4" aria-hidden="true" />
-            </DialogPrimitive.Close>
+    <Drawer open={open} onOpenChange={setOpen}>
+      <DrawerContent
+        side="left"
+        title="Colab Pilot"
+        titleExtra={health?.provider === 'mock' ? <Badge tone="warn">Mock</Badge> : null}
+        closeLabel="关闭菜单"
+        overlayClassName="lg:hidden"
+        className="w-72 max-w-[82vw] lg:hidden"
+        headerClassName="h-13 items-center px-4 py-0"
+        bodyClassName="px-3 py-3"
+      >
+        <nav aria-label="移动端导航">
+          <div className="space-y-0.5">
+            {PRIMARY_NAV.map((item) => (
+              <MobileDrawerLink key={item.path} item={item} onSelect={() => setOpen(false)} />
+            ))}
           </div>
-
-          <nav aria-label="移动端导航" className="flex-1 overflow-y-auto px-3 py-3">
-            <div className="space-y-0.5">
-              {PRIMARY_NAV.map((item) => (
-                <MobileDrawerLink key={item.path} item={item} onSelect={() => setOpen(false)} />
-              ))}
-            </div>
-            <div className="mt-4 space-y-0.5 border-t border-border-subtle pt-3">
-              {BOTTOM_NAV.map((item) => (
-                <MobileDrawerLink key={item.path} item={item} onSelect={() => setOpen(false)} />
-              ))}
-            </div>
-          </nav>
-        </DialogPrimitive.Content>
-      </DialogPrimitive.Portal>
-    </DialogPrimitive.Root>
+          <div className="mt-4 space-y-0.5 border-t border-border-subtle pt-3">
+            {BOTTOM_NAV.map((item) => (
+              <MobileDrawerLink key={item.path} item={item} onSelect={() => setOpen(false)} />
+            ))}
+          </div>
+        </nav>
+      </DrawerContent>
+    </Drawer>
   )
 }

@@ -2,6 +2,7 @@ import * as React from 'react'
 import { CircleAlert, Clock, Inbox, RefreshCw } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from './Button'
+import { Callout } from './Callout'
 import { Skeleton } from './Skeleton'
 
 export function EmptyState({
@@ -70,38 +71,31 @@ export function InlineErrorBanner({
   className?: string
 }) {
   return (
-    <div
+    <Callout
+      tone="danger"
       role="alert"
-      className={cn(
-        'flex flex-wrap items-center justify-between gap-2 rounded-md border border-status-danger/30 bg-status-danger-bg px-3 py-2.5 text-xs',
-        className,
-      )}
+      icon={<CircleAlert className="h-3.5 w-3.5 text-status-danger" />}
+      title={title}
+      action={
+        onRetry ? (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={onRetry}
+            loading={isRetrying}
+            className="shrink-0"
+          >
+            <RefreshCw className="h-3 w-3" />
+            重试
+          </Button>
+        ) : undefined
+      }
+      className={cn('py-2.5', className)}
     >
-      <div className="flex min-w-0 items-start gap-2">
-        <CircleAlert
-          className="mt-0.5 h-3.5 w-3.5 shrink-0 text-status-danger"
-          aria-hidden="true"
-        />
-        <div className="min-w-0">
-          <p className="font-medium text-text-primary">{title}</p>
-          {message ? (
-            <p className="mt-0.5 break-words text-caption text-text-secondary">{message}</p>
-          ) : null}
-        </div>
-      </div>
-      {onRetry ? (
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={onRetry}
-          loading={isRetrying}
-          className="shrink-0"
-        >
-          <RefreshCw className="h-3 w-3" />
-          重试
-        </Button>
+      {message ? (
+        <p className="mt-0.5 break-words text-caption text-text-secondary">{message}</p>
       ) : null}
-    </div>
+    </Callout>
   )
 }
 
@@ -128,15 +122,18 @@ export function StaleDataBanner({
   if (ageSec < 90) return null
 
   return (
-    <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-md border border-status-warn/30 bg-status-warn-bg px-3 py-2 text-xs text-status-warn">
-      <div className="flex items-center gap-2">
-        <Clock className="h-3.5 w-3.5 shrink-0" />
-        <span>当前页面数据可能已过期（超过 {Math.floor(ageSec / 60)} 分钟未同步）。</span>
-      </div>
-      <Button variant="outline" size="sm" onClick={onRefresh} loading={isFetching}>
-        立即刷新
-      </Button>
-    </div>
+    <Callout
+      tone="warn"
+      icon={<Clock className="h-3.5 w-3.5" />}
+      action={
+        <Button variant="outline" size="sm" onClick={onRefresh} loading={isFetching}>
+          立即刷新
+        </Button>
+      }
+      className="mb-4"
+    >
+      <span>当前页面数据可能已过期（超过 {Math.floor(ageSec / 60)} 分钟未同步）。</span>
+    </Callout>
   )
 }
 

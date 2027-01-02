@@ -4,6 +4,7 @@ import { Link } from 'react-router'
 import { SchemaForm } from '@/components/deploy/SchemaForm'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
+import { Callout } from '@/components/ui/Callout'
 import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
 import { Input, Label, SelectField } from '@/components/ui/Input'
 import {
@@ -89,25 +90,25 @@ function UnclaimedSessionBanner({
   const deadlineSuffix = formatClaimDeadlineSuffix(claimBy, nowMs)
 
   return (
-    <div
+    <Callout
+      tone="warn"
       role="status"
-      className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-status-warn/30 bg-status-warn-bg px-3 py-2 text-xs text-status-warn"
+      icon={<TriangleAlert className="h-3.5 w-3.5" />}
+      action={
+        <Button
+          variant="outline"
+          size="sm"
+          loading={isClaiming}
+          disabled={isDeploying}
+          onClick={onClaim}
+          className="shrink-0 border-status-warn/40 text-status-warn hover:bg-status-warn/15"
+        >
+          立即接管
+        </Button>
+      }
     >
-      <div className="flex items-center gap-2">
-        <TriangleAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-        <span>当前实例处于待接管状态，需先接管后才能部署{deadlineSuffix}</span>
-      </div>
-      <Button
-        variant="outline"
-        size="sm"
-        loading={isClaiming}
-        disabled={isDeploying}
-        onClick={onClaim}
-        className="shrink-0 border-status-warn/40 text-status-warn hover:bg-status-warn/15"
-      >
-        立即接管
-      </Button>
-    </div>
+      <span>当前实例处于待接管状态，需先接管后才能部署{deadlineSuffix}</span>
+    </Callout>
   )
 }
 
@@ -143,9 +144,9 @@ function DeployPlanPreview({
       </div>
 
       {plan.blockers.length > 0 ? (
-        <div className="rounded border border-status-danger/30 bg-status-danger-bg px-2.5 py-1.5 text-status-danger">
+        <Callout tone="danger" size="sm" className="text-xs">
           阻断原因：{plan.blockers.map((code) => formatErrorCode(code)).join('、')}
-        </div>
+        </Callout>
       ) : null}
 
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -204,9 +205,19 @@ function DirtyTemplateBanner({
   onReset: () => void
 }) {
   return (
-    <div
+    <Callout
+      tone="warn"
       role="status"
-      className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-status-warn/30 bg-status-warn-bg px-3 py-2 text-xs text-status-warn"
+      action={
+        <button
+          type="button"
+          onClick={onReset}
+          className="inline-flex items-center gap-1 text-xs font-medium text-status-warn underline underline-offset-2 hover:opacity-85 cursor-pointer"
+        >
+          <RotateCcw className="h-3 w-3" />
+          恢复模板默认值
+        </button>
+      }
     >
       <div className="flex flex-wrap items-center gap-2">
         <span
@@ -216,15 +227,7 @@ function DirtyTemplateBanner({
         <span>已基于「{templateName}」修改参数（未保存）</span>
         <Badge tone="warn">已修改</Badge>
       </div>
-      <button
-        type="button"
-        onClick={onReset}
-        className="inline-flex items-center gap-1 text-xs font-medium text-status-warn underline underline-offset-2 hover:opacity-85 cursor-pointer"
-      >
-        <RotateCcw className="h-3 w-3" />
-        恢复模板默认值
-      </button>
-    </div>
+    </Callout>
   )
 }
 
@@ -355,34 +358,24 @@ export function DeployConfigPanel({
       />
       <PanelBody className="space-y-4">
         {!activeSchema.deployable ? (
-          <div className="flex items-start gap-2 rounded-md border border-status-warn/30 bg-status-warn-bg px-3 py-2 text-xs text-status-warn">
-            <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-            <span>
-              <strong>{KIND_LABELS[activeSchema.kind]}</strong> 当前暂不支持直接部署：仅支持校验并保存为模板草稿。
-            </span>
-          </div>
+          <Callout tone="warn" icon={<TriangleAlert className="h-3.5 w-3.5" />}>
+            <strong>{KIND_LABELS[activeSchema.kind]}</strong> 当前暂不支持直接部署：仅支持校验并保存为模板草稿。
+          </Callout>
         ) : null}
 
         {sessionFallbackNotice ? (
-          <div
-            role="status"
-            className="flex items-start gap-2 rounded-md border border-status-warn/30 bg-status-warn-bg px-3 py-2 text-xs text-status-warn"
-          >
-            <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span>{sessionFallbackNotice}</span>
-          </div>
+          <Callout tone="warn" role="status" icon={<TriangleAlert className="h-3.5 w-3.5" />}>
+            {sessionFallbackNotice}
+          </Callout>
         ) : null}
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
             <Label htmlFor="dep-session">目标运行实例（仅托管实例）</Label>
             {activePilotSessions.length === 0 ? (
-              <div className="flex items-center justify-between rounded-md border border-status-warn/30 bg-status-warn-bg px-3 py-2 text-xs text-status-warn">
-                <span>无可用托管实例</span>
-                <Button asChild variant="outline" size="sm">
-                  <Link to="/scheduler">去申请</Link>
-                </Button>
-              </div>
+              <Callout tone="warn" action={<Button asChild variant="outline" size="sm"><Link to="/scheduler">去申请</Link></Button>}>
+                无可用托管实例
+              </Callout>
             ) : (
               <SelectField
                 id="dep-session"

@@ -12,6 +12,7 @@ import {
 } from 'lucide-react'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
+import { Callout } from '@/components/ui/Callout'
 import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { EMPTY_LOGS } from '@/components/ui/logConstants'
@@ -232,13 +233,9 @@ function DeploymentMetaBanner({
       </div>
 
       {unavailableReason ? (
-        <div
-          role="status"
-          className="flex items-start gap-2 rounded-md border border-status-warn/30 bg-status-warn-bg px-3 py-2 text-xs text-status-warn"
-        >
-          <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        <Callout tone="warn" role="status" icon={<TriangleAlert className="h-3.5 w-3.5" />}>
           <span>{unavailableReason}</span>
-        </div>
+        </Callout>
       ) : null}
     </>
   )
@@ -322,11 +319,7 @@ export function DeploymentProgressPanel({
                 deploymentStatus={deployment.status}
               />
 
-              {errorText ? (
-                <div className="rounded-md border border-status-danger/30 bg-status-danger-bg px-3 py-2 text-xs text-status-danger">
-                  {errorText}
-                </div>
-              ) : null}
+              {errorText ? <Callout tone="danger">{errorText}</Callout> : null}
 
               <LogViewer
                 logs={deployLogsPage?.items ?? EMPTY_LOGS}

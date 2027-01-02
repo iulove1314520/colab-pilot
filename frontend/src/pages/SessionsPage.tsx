@@ -18,7 +18,16 @@ import {
 } from '@/components/sessions/useSessionLifecycleActions'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
+import { Callout } from '@/components/ui/Callout'
 import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
+import {
+  DataTable,
+  DataTableBody,
+  DataTableCell,
+  DataTableHead,
+  DataTableHeader,
+  DataTableRow,
+} from '@/components/ui/DataTable'
 import { EMPTY_LOGS } from '@/components/ui/logConstants'
 import { LogViewer } from '@/components/ui/LogViewer'
 import { PercentTelemetryBar, VramTelemetryBar } from '@/components/ui/TelemetryBar'
@@ -110,17 +119,13 @@ const MetricsStaleBanner = React.memo(function MetricsStaleBanner({
   if (!isError && !isMetricsStale(sampledAt, nowMs)) return null
 
   return (
-    <div
-      role="status"
-      className="flex items-start gap-2 rounded-md border border-status-warn/30 bg-status-warn-bg px-3 py-2 text-xs text-status-warn"
-    >
-      <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+    <Callout tone="warn" role="status" icon={<TriangleAlert className="h-3.5 w-3.5" />}>
       <span>
         {isError
           ? '监控刷新失败，以下读数为历史快照（已过期，非实时值）。'
           : `以下读数为历史快照（采样时间已超过 ${METRICS_STALE_SECONDS} 秒，非实时值）。`}
       </span>
-    </div>
+    </Callout>
   )
 })
 
@@ -193,89 +198,82 @@ export function SessionsPage() {
           description="仅托管实例支持接管、延长与停止；外部及归属未知实例严格只读"
         />
 
-        <div className="hidden overflow-x-auto md:block">
-          <table className="w-full text-left text-xs">
-            <thead className="border-b border-border-subtle bg-bg-subtle/50 text-caption text-text-tertiary">
-              <tr>
-                <th className="px-4 py-2.5 font-medium">实例 ID</th>
-                <th className="px-4 py-2.5 font-medium">归属</th>
-                <th className="px-4 py-2.5 font-medium">GPU</th>
-                <th className="px-4 py-2.5 font-medium">状态</th>
-                <th className="px-4 py-2.5 font-medium">区域</th>
-                <th className="px-4 py-2.5 font-medium text-right">运行时间</th>
-                <th className="px-4 py-2.5 font-medium text-right">消耗速率</th>
-                <th className="px-4 py-2.5 font-medium text-right">估算消费</th>
-                <th className="px-4 py-2.5 font-medium text-right">截止倒计时</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border-subtle">
-              {sessions.map((session) => {
-                const isSelected = activeSession?.id === session.id
-                return (
-                  <tr
-                    key={session.id}
-                    aria-selected={isSelected}
-                    onClick={() => setSelectedId(session.id)}
-                    className={cn(
-                      'cursor-pointer transition-colors',
-                      isSelected ? 'bg-accent-muted/40' : 'hover:bg-bg-subtle/40',
-                    )}
-                  >
-                    <td className="mono-num px-4 py-2.5 font-medium text-text-primary">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          setSelectedId(session.id)
-                        }}
-                        className="w-full cursor-pointer text-left font-medium text-text-primary hover:underline"
-                      >
-                        {session.id}
-                      </button>
-                    </td>
-                    <td className="px-4 py-2.5">
-                      <Badge tone={SESSION_OWNERSHIP_BADGE[session.ownership].tone}>
-                        {SESSION_OWNERSHIP_BADGE[session.ownership].label}
-                      </Badge>
-                    </td>
-                    <td className="px-4 py-2.5 text-text-secondary">
-                      {session.gpu ?? '未知'}
-                    </td>
-                    <td className="px-4 py-2.5">
-                      <Badge tone={SESSION_STATE_BADGE[session.status].tone} dot>
-                        {SESSION_STATE_BADGE[session.status].label}
-                      </Badge>
-                    </td>
-                    <td className="mono-num px-4 py-2.5 text-text-tertiary">
-                      {session.region ?? '未知'}
-                    </td>
-                    <td className="mono-num px-4 py-2.5 text-right text-text-secondary">
-                      {session.uptime_seconds !== null
-                        ? formatDurationSeconds(session.uptime_seconds)
-                        : '不可用'}
-                    </td>
-                    <td className="mono-num px-4 py-2.5 text-right text-text-secondary">
-                      {session.rate.cu_per_hour !== null
-                        ? `${formatCuRate(session.rate.cu_per_hour)} (${RATE_SOURCE_LABEL[session.rate.source]})`
-                        : '不可用'}
-                    </td>
-                    <td className="mono-num px-4 py-2.5 text-right text-text-primary">
-                      {session.estimated_cu !== null
-                        ? formatCu(session.estimated_cu)
-                        : '不可用'}
-                    </td>
-                    <td className="mono-num px-4 py-2.5 text-right text-accent-text">
-                      <SessionDeadlineCountdown
-                        claimBy={session.claim_by}
-                        stopAt={session.stop_at}
-                      />
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        </div>
+        <DataTable wrapperClassName="hidden md:block">
+          <DataTableHeader>
+            <tr>
+              <DataTableHead>实例 ID</DataTableHead>
+              <DataTableHead>归属</DataTableHead>
+              <DataTableHead>GPU</DataTableHead>
+              <DataTableHead>状态</DataTableHead>
+              <DataTableHead>区域</DataTableHead>
+              <DataTableHead align="right">运行时间</DataTableHead>
+              <DataTableHead align="right">消耗速率</DataTableHead>
+              <DataTableHead align="right">估算消费</DataTableHead>
+              <DataTableHead align="right">截止倒计时</DataTableHead>
+            </tr>
+          </DataTableHeader>
+          <DataTableBody>
+            {sessions.map((session) => {
+              const isSelected = activeSession?.id === session.id
+              return (
+                <DataTableRow
+                  key={session.id}
+                  selected={isSelected}
+                  interactive
+                  onClick={() => setSelectedId(session.id)}
+                >
+                  <DataTableCell mono className="font-medium text-text-primary">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        setSelectedId(session.id)
+                      }}
+                      className="w-full cursor-pointer text-left font-medium text-text-primary hover:underline"
+                    >
+                      {session.id}
+                    </button>
+                  </DataTableCell>
+                  <DataTableCell>
+                    <Badge tone={SESSION_OWNERSHIP_BADGE[session.ownership].tone}>
+                      {SESSION_OWNERSHIP_BADGE[session.ownership].label}
+                    </Badge>
+                  </DataTableCell>
+                  <DataTableCell className="text-text-secondary">
+                    {session.gpu ?? '未知'}
+                  </DataTableCell>
+                  <DataTableCell>
+                    <Badge tone={SESSION_STATE_BADGE[session.status].tone} dot>
+                      {SESSION_STATE_BADGE[session.status].label}
+                    </Badge>
+                  </DataTableCell>
+                  <DataTableCell mono className="text-text-tertiary">
+                    {session.region ?? '未知'}
+                  </DataTableCell>
+                  <DataTableCell mono align="right" className="text-text-secondary">
+                    {session.uptime_seconds !== null
+                      ? formatDurationSeconds(session.uptime_seconds)
+                      : '不可用'}
+                  </DataTableCell>
+                  <DataTableCell mono align="right" className="text-text-secondary">
+                    {session.rate.cu_per_hour !== null
+                      ? `${formatCuRate(session.rate.cu_per_hour)} (${RATE_SOURCE_LABEL[session.rate.source]})`
+                      : '不可用'}
+                  </DataTableCell>
+                  <DataTableCell mono align="right" className="text-text-primary">
+                    {session.estimated_cu !== null ? formatCu(session.estimated_cu) : '不可用'}
+                  </DataTableCell>
+                  <DataTableCell mono align="right" className="text-accent-text">
+                    <SessionDeadlineCountdown
+                      claimBy={session.claim_by}
+                      stopAt={session.stop_at}
+                    />
+                  </DataTableCell>
+                </DataTableRow>
+              )
+            })}
+          </DataTableBody>
+        </DataTable>
 
         {/* Mobile Cards */}
         <div className="divide-y divide-border-subtle md:hidden">

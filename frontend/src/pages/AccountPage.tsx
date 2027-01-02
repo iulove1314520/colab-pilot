@@ -11,6 +11,7 @@ import {
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
+import { Callout } from '@/components/ui/Callout'
 import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { Dialog, DialogContent } from '@/components/ui/Dialog'
@@ -75,23 +76,23 @@ function AccountCard({
       />
       <PanelBody className="space-y-4">
         {isExpired ? (
-          <div
+          <Callout
+            tone="danger"
             role="alert"
-            className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-status-danger/30 bg-status-danger-bg px-3 py-2 text-xs text-status-danger"
+            icon={<TriangleAlert className="h-4 w-4" />}
+            action={
+              <Button
+                variant="primary"
+                size="sm"
+                disabled={!canManageGoogleAuth || oauthPending}
+                onClick={onReauthorize}
+              >
+                重新授权
+              </Button>
+            }
           >
-            <div className="flex items-center gap-2">
-              <TriangleAlert className="h-4 w-4 shrink-0" />
-              <span>Google 授权已失效，请重新完成 OAuth 授权。</span>
-            </div>
-            <Button
-              variant="primary"
-              size="sm"
-              disabled={!canManageGoogleAuth || oauthPending}
-              onClick={onReauthorize}
-            >
-              重新授权
-            </Button>
-          </div>
+            <span>Google 授权已失效，请重新完成 OAuth 授权。</span>
+          </Callout>
         ) : null}
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -207,13 +208,14 @@ export function AccountPage() {
       </div>
 
       {nonColabNotice ? (
-        <div
+        <Callout
+          tone="warn"
           role="status"
-          className="flex items-start gap-2.5 rounded-lg border border-status-warn/30 bg-status-warn-bg px-4 py-3 text-xs text-status-warn"
+          icon={<TriangleAlert className="h-4 w-4" />}
+          className="rounded-lg px-4 py-3"
         >
-          <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           <span>{nonColabNotice}</span>
-        </div>
+        </Callout>
       ) : null}
 
       {accounts.length === 0 ? (

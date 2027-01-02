@@ -2,6 +2,15 @@ import * as React from 'react'
 import { ChevronLeft, ChevronRight, Timer, TriangleAlert } from 'lucide-react'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
+import { Callout } from '@/components/ui/Callout'
+import {
+  DataTable,
+  DataTableBody,
+  DataTableCell,
+  DataTableHead,
+  DataTableHeader,
+  DataTableRow,
+} from '@/components/ui/DataTable'
 import { EMPTY_LOGS } from '@/components/ui/logConstants'
 import { LogViewer } from '@/components/ui/LogViewer'
 import { useTaskAttempts, useTaskLogs } from '@/hooks'
@@ -75,43 +84,47 @@ function AttemptsTable({ attemptsPage, attemptsPageIdx, onPageChange }: Attempts
           暂无尝试记录（旧版本任务可能无完整尝试历史）
         </p>
       ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-caption">
-            <thead className="border-b border-border-subtle text-text-tertiary">
-              <tr>
-                <th className="px-3 py-2 font-medium">#</th>
-                <th className="px-3 py-2 font-medium">目标 GPU</th>
-                <th className="px-3 py-2 font-medium">状态</th>
-                <th className="px-3 py-2 font-medium">错误原因</th>
-                <th className="px-3 py-2 font-medium">分配结果</th>
-                <th className="px-3 py-2 text-right font-medium">开始 / 结束</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border-subtle">
-              {items.map((att) => (
-                <tr key={att.id}>
-                  <td className="mono-num px-3 py-2 text-text-secondary">#{att.number}</td>
-                  <td className="mono-num px-3 py-2 text-text-primary">{att.gpu}</td>
-                  <td className="px-3 py-2">
-                    <Badge tone={TASK_STATE_BADGE[att.status].tone}>
-                      {TASK_STATE_BADGE[att.status].label}
-                    </Badge>
-                  </td>
-                  <td className="px-3 py-2 text-status-warn">
-                    {att.error ? formatErrorCode(att.error) : '--'}
-                  </td>
-                  <td className="mono-num px-3 py-2 text-text-secondary">
-                    {formatAllocationResult(att)}
-                  </td>
-                  <td className="mono-num px-3 py-2 text-right text-text-tertiary">
-                    {formatDateTime(att.started_at)}
-                    {att.finished_at ? ` → ${formatDateTime(att.finished_at)}` : ''}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <DataTable density="compact">
+          <DataTableHeader className="bg-transparent">
+            <tr>
+              <DataTableHead compact>#</DataTableHead>
+              <DataTableHead compact>目标 GPU</DataTableHead>
+              <DataTableHead compact>状态</DataTableHead>
+              <DataTableHead compact>错误原因</DataTableHead>
+              <DataTableHead compact>分配结果</DataTableHead>
+              <DataTableHead compact align="right">
+                开始 / 结束
+              </DataTableHead>
+            </tr>
+          </DataTableHeader>
+          <DataTableBody>
+            {items.map((att) => (
+              <DataTableRow key={att.id}>
+                <DataTableCell compact mono className="text-text-secondary">
+                  #{att.number}
+                </DataTableCell>
+                <DataTableCell compact mono className="text-text-primary">
+                  {att.gpu}
+                </DataTableCell>
+                <DataTableCell compact>
+                  <Badge tone={TASK_STATE_BADGE[att.status].tone}>
+                    {TASK_STATE_BADGE[att.status].label}
+                  </Badge>
+                </DataTableCell>
+                <DataTableCell compact className="text-status-warn">
+                  {att.error ? formatErrorCode(att.error) : '--'}
+                </DataTableCell>
+                <DataTableCell compact mono className="text-text-secondary">
+                  {formatAllocationResult(att)}
+                </DataTableCell>
+                <DataTableCell compact mono align="right" className="text-text-tertiary">
+                  {formatDateTime(att.started_at)}
+                  {att.finished_at ? ` → ${formatDateTime(att.finished_at)}` : ''}
+                </DataTableCell>
+              </DataTableRow>
+            ))}
+          </DataTableBody>
+        </DataTable>
       )}
     </div>
   )
@@ -195,13 +208,10 @@ export function TaskDiagnosticsBody({ task, isTaskInFlight }: TaskDiagnosticsBod
       <TaskDiagnosticsSummary task={task} isTaskInFlight={isTaskInFlight} />
 
       {task.error ? (
-        <div className="flex items-start gap-2 rounded-md border border-status-warn/30 bg-status-warn-bg px-3 py-2 text-xs text-status-warn">
-          <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          <div>
-            <span className="font-medium">最近一次错误：</span>
-            <span>{formatErrorCode(task.error)}</span>
-          </div>
-        </div>
+        <Callout tone="warn" icon={<TriangleAlert className="h-3.5 w-3.5" />}>
+          <span className="font-medium">最近一次错误：</span>
+          <span>{formatErrorCode(task.error)}</span>
+        </Callout>
       ) : null}
 
       <LogViewer

@@ -10,61 +10,12 @@ import { GpuPriorityQueuePanel } from '@/components/scheduler/GpuPriorityQueuePa
 import { SchedulerPolicyPanel } from '@/components/scheduler/SchedulerPolicyPanel'
 import { useSchedulerWorkflow } from '@/components/scheduler/useSchedulerWorkflow'
 import { ErrorState, PageLoadingSkeleton } from '@/components/ui/StateViews'
-import { cn } from '@/lib/utils'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/Tabs'
 
 type SchedulerModeTab = 'immediate' | 'daily'
 
 interface SchedulerLocationState {
   dailySchedulePrefill?: DailySchedulePrefill
-}
-
-function SchedulerModeSwitcher({
-  activeTab,
-  onChange,
-}: {
-  activeTab: SchedulerModeTab
-  onChange: (tab: SchedulerModeTab) => void
-}) {
-  return (
-    <div
-      role="tablist"
-      aria-label="调度模式切换"
-      className="inline-flex items-center rounded-lg border border-border-subtle bg-bg-surface p-1"
-    >
-      <button
-        type="button"
-        role="tab"
-        id="scheduler-tab-immediate"
-        aria-selected={activeTab === 'immediate'}
-        aria-controls="scheduler-panel-immediate"
-        onClick={() => onChange('immediate')}
-        className={cn(
-          'cursor-pointer rounded-md px-4 py-1.5 text-xs font-medium transition-colors sm:text-sm',
-          activeTab === 'immediate'
-            ? 'bg-accent text-white shadow-xs'
-            : 'text-text-secondary hover:text-text-primary',
-        )}
-      >
-        立即申请任务
-      </button>
-      <button
-        type="button"
-        role="tab"
-        id="scheduler-tab-daily"
-        aria-selected={activeTab === 'daily'}
-        aria-controls="scheduler-panel-daily"
-        onClick={() => onChange('daily')}
-        className={cn(
-          'cursor-pointer rounded-md px-4 py-1.5 text-xs font-medium transition-colors sm:text-sm',
-          activeTab === 'daily'
-            ? 'bg-accent text-white shadow-xs'
-            : 'text-text-secondary hover:text-text-primary',
-        )}
-      >
-        每日自动定时
-      </button>
-    </div>
-  )
 }
 
 function ImmediateTaskWorkspace({
@@ -117,12 +68,7 @@ function ImmediateTaskWorkspace({
   const finishedTask = activeTask && !isTaskInFlight ? activeTask : null
 
   return (
-    <div
-      role="tabpanel"
-      id="scheduler-panel-immediate"
-      aria-labelledby="scheduler-tab-immediate"
-      className="space-y-4"
-    >
+    <div className="space-y-4">
       {/* Live Scheduler Task Panel (only inline while task is in flight) */}
       {activeTask && isTaskInFlight ? (
         <ActiveTaskPanel
@@ -246,19 +192,22 @@ export function SchedulerPage() {
   const workflow = useSchedulerWorkflow(activeTab)
 
   return (
-    <div className="space-y-4">
-      <SchedulerModeSwitcher activeTab={activeTab} onChange={handleTabChange} />
+    <Tabs value={activeTab} onValueChange={handleTabChange} idPrefix="scheduler" className="space-y-4">
+      <TabsList aria-label="调度模式切换">
+        <TabsTrigger value="immediate">立即申请任务</TabsTrigger>
+        <TabsTrigger value="daily">每日自动定时</TabsTrigger>
+      </TabsList>
 
-      {activeTab === 'daily' ? (
-        <div role="tabpanel" id="scheduler-panel-daily" aria-labelledby="scheduler-tab-daily">
-          <DailyAutoScheduleView
-            draftPolicy={workflow.draft.policy}
-            initialPrefill={locationPrefill}
-          />
-        </div>
-      ) : (
+      <TabsContent value="immediate">
         <ImmediateTaskWorkspace workflow={workflow} />
-      )}
-    </div>
+      </TabsContent>
+
+      <TabsContent value="daily">
+        <DailyAutoScheduleView
+          draftPolicy={workflow.draft.policy}
+          initialPrefill={locationPrefill}
+        />
+      </TabsContent>
+    </Tabs>
   )
 }

@@ -12,6 +12,7 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/Button'
+import { Callout } from '@/components/ui/Callout'
 import { Dialog, DialogContent } from '@/components/ui/Dialog'
 import { Input, Label } from '@/components/ui/Input'
 import {
@@ -137,26 +138,18 @@ function AuthCredentialsForm({
   return (
     <div className="space-y-4">
       {displayError ? (
-        <div
-          role="alert"
-          className="flex items-start gap-2 rounded-md border border-status-danger/30 bg-status-danger-bg px-3 py-2 text-xs text-status-danger"
-        >
-          <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+        <Callout tone="danger" role="alert" icon={<CircleAlert className="h-3.5 w-3.5" />}>
           <span>{displayError}</span>
-        </div>
+        </Callout>
       ) : null}
 
       {showPasskeyHttpsHint ? (
-        <div
-          role="status"
-          className="flex items-start gap-2 rounded-md border border-status-warn/30 bg-status-warn-bg px-3 py-2 text-xs text-status-warn"
-        >
-          <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        <Callout tone="warn" role="status" icon={<Info className="h-3.5 w-3.5" />}>
           <span>
             当前账号已绑定 Passkey，但 Passkey 登录需要 HTTPS 安全连接或受支持的浏览器。请改用
             HTTPS 访问，或使用下方 Operator Token 登录。
           </span>
-        </div>
+        </Callout>
       ) : null}
 
       {canUsePasskey ? (
@@ -268,18 +261,17 @@ function BackendUnreachableScreen({
         </div>
 
         <div className="rounded-lg border border-border-default bg-bg-surface p-5 shadow-surface space-y-4">
-          <div
+          <Callout
+            tone="warn"
             role="alert"
-            className="flex items-start gap-2.5 rounded-md border border-status-warn/30 bg-status-warn-bg px-3 py-2.5 text-xs text-status-warn"
+            icon={<ServerOff className="h-4 w-4" />}
+            title="服务连接异常"
+            className="gap-2.5 py-2.5"
           >
-            <ServerOff className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-            <div className="space-y-1">
-              <div className="font-medium text-text-primary">服务连接异常</div>
-              <p className="leading-relaxed text-text-secondary">
-                {outageError ?? '无法获取后端会话状态，请稍后重试。'}
-              </p>
-            </div>
-          </div>
+            <p className="mt-1 leading-relaxed text-text-secondary">
+              {outageError ?? '无法获取后端会话状态，请稍后重试。'}
+            </p>
+          </Callout>
 
           <Button type="button" variant="primary" size="lg" className="w-full" onClick={onRetry}>
             <RefreshCw className="h-4 w-4" />

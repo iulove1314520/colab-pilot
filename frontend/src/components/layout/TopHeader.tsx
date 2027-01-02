@@ -1,5 +1,4 @@
 import * as React from 'react'
-import * as Popover from '@radix-ui/react-popover'
 import { useQueryClient } from '@tanstack/react-query'
 import {
   Bell,
@@ -18,6 +17,8 @@ import { Link, useLocation } from 'react-router'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/Popover'
+import { Tooltip } from '@/components/ui/Tooltip'
 import { useAccounts, useHealth, useLogoutSession, useRealtimeControls } from '@/hooks'
 import { getWsConnectionDisplay, HEALTH_PROVIDER_BADGE } from '@/lib/domainLabels'
 import { cn, formatRelativeTime } from '@/lib/utils'
@@ -166,34 +167,35 @@ export function TopHeader() {
               <span className="sm:hidden">{wsDisplay.compactLabel}</span>
             </Badge>
           ) : (
-            <button
-              type="button"
-              onClick={reconnectRealtime}
-              aria-label={`${wsDisplay.headerLabel}，点击立即重连`}
-              title={`${wsDisplay.headerLabel}，点击立即重连`}
-              className={cn(
-                'inline-flex items-center gap-1.5 rounded-xs border px-2 py-0.5 text-caption font-medium leading-4 whitespace-nowrap transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent cursor-pointer',
-                wsDisplay.tone === 'warn'
-                  ? 'bg-status-warn-bg text-status-warn border-status-warn/25'
-                  : 'bg-status-danger-bg text-status-danger border-status-danger/25',
-              )}
-            >
-              <span
+            <Tooltip content={`${wsDisplay.headerLabel}，点击立即重连`}>
+              <button
+                type="button"
+                onClick={reconnectRealtime}
+                aria-label={`${wsDisplay.headerLabel}，点击立即重连`}
                 className={cn(
-                  'h-1.5 w-1.5 rounded-full bg-current',
-                  wsState === 'reconnecting' && 'animate-pulse',
+                  'inline-flex items-center gap-1.5 rounded-xs border px-2 py-0.5 text-caption font-medium leading-4 whitespace-nowrap transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent cursor-pointer',
+                  wsDisplay.tone === 'warn'
+                    ? 'bg-status-warn-bg text-status-warn border-status-warn/25'
+                    : 'bg-status-danger-bg text-status-danger border-status-danger/25',
                 )}
-                aria-hidden="true"
-              />
-              <RefreshCw className="hidden h-3 w-3 sm:inline" aria-hidden="true" />
-              <span className="hidden sm:inline">{wsDisplay.headerLabel}</span>
-              <span className="sm:hidden">{wsDisplay.compactLabel}</span>
-            </button>
+              >
+                <span
+                  className={cn(
+                    'h-1.5 w-1.5 rounded-full bg-current',
+                    wsState === 'reconnecting' && 'animate-pulse',
+                  )}
+                  aria-hidden="true"
+                />
+                <RefreshCw className="hidden h-3 w-3 sm:inline" aria-hidden="true" />
+                <span className="hidden sm:inline">{wsDisplay.headerLabel}</span>
+                <span className="sm:hidden">{wsDisplay.compactLabel}</span>
+              </button>
+            </Tooltip>
           )}
 
           {/* Notifications */}
-          <Popover.Root>
-            <Popover.Trigger asChild>
+          <Popover>
+            <PopoverTrigger asChild>
               <button
                 type="button"
                 aria-label="消息通知"
@@ -206,81 +208,76 @@ export function TopHeader() {
                   </span>
                 ) : null}
               </button>
-            </Popover.Trigger>
-            <Popover.Portal>
-              <Popover.Content
-                align="end"
-                sideOffset={8}
-                className="z-50 w-80 max-w-[calc(100vw-1.5rem)] rounded-lg border border-border-default bg-bg-surface shadow-popover"
-              >
-                <div className="flex items-center justify-between border-b border-border-subtle px-3.5 py-2.5">
-                  <span className="text-xs font-semibold text-text-primary">消息通知</span>
-                  {unreadCount > 0 ? (
-                    <Button variant="ghost" size="sm" onClick={markAllRead}>
-                      全部已读
-                    </Button>
-                  ) : null}
-                </div>
-                <div className="max-h-72 overflow-y-auto divide-y divide-border-subtle">
-                  {notifications.length === 0 ? (
-                    <p className="py-8 text-center text-xs text-text-tertiary">暂无通知</p>
-                  ) : (
-                    notifications.map((n) => (
-                      <div
-                        key={n.id}
-                        className={cn(
-                          'px-3.5 py-2.5 text-xs',
-                          !n.read && 'bg-accent-muted/40',
-                        )}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-medium text-text-primary">{n.title}</span>
-                          <span className="shrink-0 text-caption text-text-tertiary">
-                            {formatRelativeTime(n.createdAt)}
-                          </span>
-                        </div>
-                        <p className="mt-1 text-text-secondary leading-relaxed">{n.body}</p>
+            </PopoverTrigger>
+            <PopoverContent className="w-80 max-w-[calc(100vw-1.5rem)]">
+              <div className="flex items-center justify-between border-b border-border-subtle px-3.5 py-2.5">
+                <span className="text-xs font-semibold text-text-primary">消息通知</span>
+                {unreadCount > 0 ? (
+                  <Button variant="ghost" size="sm" onClick={markAllRead}>
+                    全部已读
+                  </Button>
+                ) : null}
+              </div>
+              <div className="max-h-72 overflow-y-auto divide-y divide-border-subtle">
+                {notifications.length === 0 ? (
+                  <p className="py-8 text-center text-xs text-text-tertiary">暂无通知</p>
+                ) : (
+                  notifications.map((n) => (
+                    <div
+                      key={n.id}
+                      className={cn(
+                        'px-3.5 py-2.5 text-xs',
+                        !n.read && 'bg-accent-muted/40',
+                      )}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-medium text-text-primary">{n.title}</span>
+                        <span className="shrink-0 text-caption text-text-tertiary">
+                          {formatRelativeTime(n.createdAt)}
+                        </span>
                       </div>
-                    ))
-                  )}
-                </div>
-              </Popover.Content>
-            </Popover.Portal>
-          </Popover.Root>
+                      <p className="mt-1 text-text-secondary leading-relaxed">{n.body}</p>
+                    </div>
+                  ))
+                )}
+              </div>
+            </PopoverContent>
+          </Popover>
 
           {/* Current Google Account (compact icon button on mobile, full pill on md+) */}
-          <Link
-            to="/account"
-            aria-label={googleAccount.ariaLabel}
-            title={googleAccount.ariaLabel}
-            className={cn(
-              'relative flex h-8 w-8 items-center justify-center rounded-md border text-xs transition-colors md:h-auto md:w-auto md:justify-start md:gap-2 md:px-2.5 md:py-1',
-              googleAccount.isConnected
-                ? 'border-border-subtle bg-bg-subtle/70 text-text-secondary hover:border-border-default hover:text-text-primary'
-                : 'border-status-warn/35 bg-status-warn-bg/60 text-status-warn hover:border-status-warn/60',
-            )}
-          >
-            <span
+          <Tooltip content={googleAccount.ariaLabel}>
+            <Link
+              to="/account"
+              aria-label={googleAccount.ariaLabel}
               className={cn(
-                'relative flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-micro font-semibold md:h-4.5 md:w-4.5',
+                'relative flex h-8 w-8 items-center justify-center rounded-md border text-xs transition-colors md:h-auto md:w-auto md:justify-start md:gap-2 md:px-2.5 md:py-1',
                 googleAccount.isConnected
-                  ? 'bg-accent-muted text-accent-text'
-                  : 'bg-status-warn/20 text-status-warn',
+                  ? 'border-border-subtle bg-bg-subtle/70 text-text-secondary hover:border-border-default hover:text-text-primary'
+                  : 'border-status-warn/35 bg-status-warn-bg/60 text-status-warn hover:border-status-warn/60',
               )}
             >
-              {googleAccount.initial}
               <span
-                aria-hidden="true"
                 className={cn(
-                  'absolute -right-0.5 -bottom-0.5 h-2 w-2 rounded-full border border-bg-surface',
-                  googleAccount.isConnected ? 'bg-status-active' : 'bg-status-warn',
+                  'relative flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-micro font-semibold md:h-4.5 md:w-4.5',
+                  googleAccount.isConnected
+                    ? 'bg-accent-muted text-accent-text'
+                    : 'bg-status-warn/20 text-status-warn',
                 )}
-              />
-            </span>
-            <span className="hidden max-w-[140px] truncate md:inline">
-              {googleAccount.label}
-            </span>
-          </Link>
+              >
+                {googleAccount.initial}
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    'absolute -right-0.5 -bottom-0.5 h-2 w-2 rounded-full border border-bg-surface',
+                    googleAccount.isConnected ? 'bg-status-active' : 'bg-status-warn',
+                  )}
+                />
+              </span>
+              <span className="hidden max-w-[140px] truncate md:inline">
+                {googleAccount.label}
+              </span>
+            </Link>
+          </Tooltip>
 
           {/* Theme Toggle */}
           <button
@@ -293,66 +290,63 @@ export function TopHeader() {
           </button>
 
           {/* Unified Session Menu */}
-          <Popover.Root open={sessionMenuOpen} onOpenChange={setSessionMenuOpen}>
-            <Popover.Trigger asChild>
-              <Button
-                variant="ghost"
-                size="sm"
-                loading={loggingOut}
-                aria-label="管理端会话菜单"
-                title="管理端会话与退出登录"
-                className="gap-1.5"
-              >
-                <ShieldCheck className="h-3.5 w-3.5 text-status-active" aria-hidden="true" />
-                <span className="hidden sm:inline">会话</span>
-                <ChevronDown className="h-3 w-3 text-text-tertiary" aria-hidden="true" />
-              </Button>
-            </Popover.Trigger>
-            <Popover.Portal>
-              <Popover.Content
-                align="end"
-                sideOffset={8}
-                aria-label="管理端会话菜单"
-                className="z-50 w-72 max-w-[calc(100vw-1.5rem)] rounded-lg border border-border-default bg-bg-surface shadow-popover"
-              >
-                <div className="space-y-1.5 border-b border-border-subtle px-3.5 py-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-text-primary">管理端会话</span>
-                    <Badge tone={sessionSummary.badgeTone} dot>
-                      {sessionSummary.badgeLabel}
-                    </Badge>
-                  </div>
-                  <p className="text-xs font-medium text-text-primary">
-                    {sessionSummary.methodLabel}
-                  </p>
-                  <p className="text-caption leading-relaxed text-text-tertiary">
-                    {sessionSummary.detail}
-                  </p>
+          <Popover open={sessionMenuOpen} onOpenChange={setSessionMenuOpen}>
+            <Tooltip content="管理端会话与退出登录">
+              <PopoverTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  loading={loggingOut}
+                  aria-label="管理端会话菜单"
+                  className="gap-1.5"
+                >
+                  <ShieldCheck className="h-3.5 w-3.5 text-status-active" aria-hidden="true" />
+                  <span className="hidden sm:inline">会话</span>
+                  <ChevronDown className="h-3 w-3 text-text-tertiary" aria-hidden="true" />
+                </Button>
+              </PopoverTrigger>
+            </Tooltip>
+            <PopoverContent
+              aria-label="管理端会话菜单"
+              className="w-72 max-w-[calc(100vw-1.5rem)]"
+            >
+              <div className="space-y-1.5 border-b border-border-subtle px-3.5 py-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-text-primary">管理端会话</span>
+                  <Badge tone={sessionSummary.badgeTone} dot>
+                    {sessionSummary.badgeLabel}
+                  </Badge>
                 </div>
+                <p className="text-xs font-medium text-text-primary">
+                  {sessionSummary.methodLabel}
+                </p>
+                <p className="text-caption leading-relaxed text-text-tertiary">
+                  {sessionSummary.detail}
+                </p>
+              </div>
 
-                <div className="p-1.5 space-y-0.5">
-                  <Link
-                    to="/settings"
-                    onClick={() => setSessionMenuOpen(false)}
-                    className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-xs text-text-secondary hover:bg-bg-subtle hover:text-text-primary transition-colors"
-                  >
-                    <Fingerprint className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    <span>Passkey 与安全设置</span>
-                  </Link>
+              <div className="p-1.5 space-y-0.5">
+                <Link
+                  to="/settings"
+                  onClick={() => setSessionMenuOpen(false)}
+                  className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-xs text-text-secondary hover:bg-bg-subtle hover:text-text-primary transition-colors"
+                >
+                  <Fingerprint className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>Passkey 与安全设置</span>
+                </Link>
 
-                  <button
-                    type="button"
-                    disabled={loggingOut}
-                    onClick={() => void handleLogout()}
-                    className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-xs text-status-danger hover:bg-status-danger-bg transition-colors cursor-pointer disabled:pointer-events-none disabled:opacity-45"
-                  >
-                    <LogOut className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    <span>{loggingOut ? '正在退出...' : '退出登录'}</span>
-                  </button>
-                </div>
-              </Popover.Content>
-            </Popover.Portal>
-          </Popover.Root>
+                <button
+                  type="button"
+                  disabled={loggingOut}
+                  onClick={() => void handleLogout()}
+                  className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-xs text-status-danger hover:bg-status-danger-bg transition-colors cursor-pointer disabled:pointer-events-none disabled:opacity-45"
+                >
+                  <LogOut className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>{loggingOut ? '正在退出...' : '退出登录'}</span>
+                </button>
+              </div>
+            </PopoverContent>
+          </Popover>
         </div>
       </div>
     </header>

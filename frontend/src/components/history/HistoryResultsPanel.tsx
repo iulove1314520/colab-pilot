@@ -3,8 +3,17 @@ import { ChevronLeft, ChevronRight, Download, FileText, RotateCcw } from 'lucide
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
+import {
+  DataTable,
+  DataTableBody,
+  DataTableCell,
+  DataTableHead,
+  DataTableHeader,
+  DataTableRow,
+} from '@/components/ui/DataTable'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { EmptyState, InlineErrorBanner } from '@/components/ui/StateViews'
+import { Tooltip } from '@/components/ui/Tooltip'
 import { cn, getErrorMessage } from '@/lib/utils'
 import type { HistoryItem } from '@/types/api'
 import { type HistoryRowViewModel, mapHistoryRow } from './historyHelpers'
@@ -68,33 +77,35 @@ function HistoryTableRow({
   onReapply: (item: HistoryItem) => void
 }) {
   return (
-    <tr className="hover:bg-bg-subtle/40 transition-colors">
-      <td className="mono-num px-4 py-2.5">
+    <DataTableRow>
+      <DataTableCell mono>
         <div className="font-medium text-text-primary">{row.displayId}</div>
         {row.region ? <div className="text-caption text-text-tertiary">{row.region}</div> : null}
-      </td>
-      <td className="whitespace-nowrap px-4 py-2.5 text-text-secondary">{row.gpuLabel}</td>
-      <td className="whitespace-nowrap px-4 py-2.5">
+      </DataTableCell>
+      <DataTableCell className="whitespace-nowrap text-text-secondary">
+        {row.gpuLabel}
+      </DataTableCell>
+      <DataTableCell className="whitespace-nowrap">
         <Badge tone={row.statusBadge.tone}>{row.statusBadge.label}</Badge>
-      </td>
-      <td className="mono-num whitespace-nowrap px-4 py-2.5 text-right text-text-secondary">
+      </DataTableCell>
+      <DataTableCell mono align="right" className="whitespace-nowrap text-text-secondary">
         {row.waitLabel}
-      </td>
-      <td className="mono-num whitespace-nowrap px-4 py-2.5 text-right text-text-secondary">
+      </DataTableCell>
+      <DataTableCell mono align="right" className="whitespace-nowrap text-text-secondary">
         {row.uptimeLabel}
-      </td>
-      <td className="mono-num whitespace-nowrap px-4 py-2.5 text-right text-text-primary">
+      </DataTableCell>
+      <DataTableCell mono align="right" className="whitespace-nowrap text-text-primary">
         {row.measuredCuLabel}
-      </td>
-      <td className="mono-num whitespace-nowrap px-4 py-2.5 text-right text-text-tertiary">
+      </DataTableCell>
+      <DataTableCell mono align="right" className="whitespace-nowrap text-text-tertiary">
         {row.createdAtLabel}
-      </td>
-      <td className="whitespace-nowrap px-4 py-2.5 text-right">
+      </DataTableCell>
+      <DataTableCell align="right" className="whitespace-nowrap">
         <div className="inline-flex items-center gap-1">
           <HistoryRowActions row={row} onInspect={onInspect} onReapply={onReapply} />
         </div>
-      </td>
-    </tr>
+      </DataTableCell>
+    </DataTableRow>
   )
 }
 
@@ -111,9 +122,11 @@ function HistoryMobileCard({
     <article className="space-y-3 rounded-lg border border-border-subtle bg-bg-inset/70 p-3.5 text-xs">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <div className="mono-num truncate font-medium text-text-primary" title={row.displayId}>
-            {row.displayId}
-          </div>
+          <Tooltip content={row.displayId}>
+            <div tabIndex={0} className="mono-num truncate font-medium text-text-primary">
+              {row.displayId}
+            </div>
+          </Tooltip>
           {row.region ? (
             <div className="mono-num mt-0.5 truncate text-caption text-text-tertiary">
               {row.region}
@@ -263,37 +276,42 @@ export function HistoryResultsPanel({
         </PanelBody>
       ) : (
         <>
-          <div
-            className={cn(
-              'hidden overflow-x-auto transition-opacity md:block',
-              isRefreshing && 'opacity-65',
-            )}
+          <DataTable
+            wrapperClassName={cn('hidden transition-opacity md:block', isRefreshing && 'opacity-65')}
           >
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-border-subtle bg-bg-subtle/50 text-caption text-text-tertiary">
-                <tr>
-                  <th className="whitespace-nowrap px-4 py-2.5 font-medium">任务 / 实例</th>
-                  <th className="whitespace-nowrap px-4 py-2.5 font-medium">GPU</th>
-                  <th className="whitespace-nowrap px-4 py-2.5 font-medium">状态</th>
-                  <th className="whitespace-nowrap px-4 py-2.5 text-right font-medium">等待时长</th>
-                  <th className="whitespace-nowrap px-4 py-2.5 text-right font-medium">运行时长</th>
-                  <th className="whitespace-nowrap px-4 py-2.5 text-right font-medium">实测消费</th>
-                  <th className="whitespace-nowrap px-4 py-2.5 text-right font-medium">时间</th>
-                  <th className="whitespace-nowrap px-4 py-2.5 text-right font-medium">操作</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border-subtle">
-                {rows.map((row) => (
-                  <HistoryTableRow
-                    key={row.rowKey}
-                    row={row}
-                    onInspect={onInspect}
-                    onReapply={onReapply}
-                  />
-                ))}
-              </tbody>
-            </table>
-          </div>
+            <DataTableHeader>
+              <tr>
+                <DataTableHead className="whitespace-nowrap">任务 / 实例</DataTableHead>
+                <DataTableHead className="whitespace-nowrap">GPU</DataTableHead>
+                <DataTableHead className="whitespace-nowrap">状态</DataTableHead>
+                <DataTableHead align="right" className="whitespace-nowrap">
+                  等待时长
+                </DataTableHead>
+                <DataTableHead align="right" className="whitespace-nowrap">
+                  运行时长
+                </DataTableHead>
+                <DataTableHead align="right" className="whitespace-nowrap">
+                  实测消费
+                </DataTableHead>
+                <DataTableHead align="right" className="whitespace-nowrap">
+                  时间
+                </DataTableHead>
+                <DataTableHead align="right" className="whitespace-nowrap">
+                  操作
+                </DataTableHead>
+              </tr>
+            </DataTableHeader>
+            <DataTableBody>
+              {rows.map((row) => (
+                <HistoryTableRow
+                  key={row.rowKey}
+                  row={row}
+                  onInspect={onInspect}
+                  onReapply={onReapply}
+                />
+              ))}
+            </DataTableBody>
+          </DataTable>
 
           {/* Mobile Cards */}
           <div

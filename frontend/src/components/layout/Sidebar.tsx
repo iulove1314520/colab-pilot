@@ -1,5 +1,6 @@
 import { NavLink } from 'react-router'
 import { PanelLeftClose, PanelLeftOpen } from 'lucide-react'
+import { Tooltip } from '@/components/ui/Tooltip'
 import { cn } from '@/lib/utils'
 import { useUiStore } from '@/stores/uiStore'
 import { BOTTOM_NAV, PRIMARY_NAV, type NavItem } from './navigation'
@@ -21,34 +22,35 @@ function BrandMark() {
 function SidebarLink({ item, collapsed }: { item: NavItem; collapsed: boolean }) {
   const Icon = item.icon
   return (
-    <NavLink
-      to={item.path}
-      end={item.path === '/'}
-      title={collapsed ? item.label : undefined}
-      aria-label={collapsed ? item.label : undefined}
-      className={({ isActive }) =>
-        cn(
-          'group flex items-center gap-2.5 rounded-md px-2.5 py-2 text-body-sm font-medium transition-colors',
-          collapsed && 'justify-center px-0',
-          isActive
-            ? 'bg-accent-muted text-text-primary'
-            : 'text-text-secondary hover:bg-bg-subtle hover:text-text-primary',
-        )
-      }
-    >
-      {({ isActive }) => (
-        <>
-          <Icon
-            className={cn(
-              'h-4 w-4 shrink-0 transition-colors',
-              isActive ? 'text-accent-text' : 'text-text-tertiary group-hover:text-text-secondary',
-            )}
-            aria-hidden="true"
-          />
-          {!collapsed ? <span className="truncate">{item.label}</span> : null}
-        </>
-      )}
-    </NavLink>
+    <Tooltip content={collapsed ? item.label : undefined} side="right">
+      <NavLink
+        to={item.path}
+        end={item.path === '/'}
+        aria-label={collapsed ? item.label : undefined}
+        className={({ isActive }) =>
+          cn(
+            'group flex items-center gap-2.5 rounded-md px-2.5 py-2 text-body-sm font-medium transition-colors',
+            collapsed && 'justify-center px-0',
+            isActive
+              ? 'bg-accent-muted text-text-primary'
+              : 'text-text-secondary hover:bg-bg-subtle hover:text-text-primary',
+          )
+        }
+      >
+        {({ isActive }) => (
+          <>
+            <Icon
+              className={cn(
+                'h-4 w-4 shrink-0 transition-colors',
+                isActive ? 'text-accent-text' : 'text-text-tertiary group-hover:text-text-secondary',
+              )}
+              aria-hidden="true"
+            />
+            {!collapsed ? <span className="truncate">{item.label}</span> : null}
+          </>
+        )}
+      </NavLink>
+    </Tooltip>
   )
 }
 
@@ -71,15 +73,16 @@ export function Sidebar() {
         )}
       >
         {collapsed ? (
-          <button
-            type="button"
-            onClick={toggleSidebar}
-            title="展开导航栏"
-            aria-label="展开导航栏"
-            className="flex h-8 w-8 items-center justify-center rounded-md text-text-secondary hover:bg-bg-subtle hover:text-text-primary cursor-pointer"
-          >
-            <PanelLeftOpen className="h-4 w-4" />
-          </button>
+          <Tooltip content="展开导航栏" side="right">
+            <button
+              type="button"
+              onClick={toggleSidebar}
+              aria-label="展开导航栏"
+              className="flex h-8 w-8 items-center justify-center rounded-md text-text-secondary hover:bg-bg-subtle hover:text-text-primary cursor-pointer"
+            >
+              <PanelLeftOpen className="h-4 w-4" />
+            </button>
+          </Tooltip>
         ) : (
           <>
             <div className="flex items-center gap-2.5 overflow-hidden">
@@ -88,15 +91,16 @@ export function Sidebar() {
                 Colab Pilot
               </span>
             </div>
-            <button
-              type="button"
-              onClick={toggleSidebar}
-              title="收起导航栏"
-              aria-label="收起导航栏"
-              className="rounded-md p-1 text-text-tertiary hover:bg-bg-subtle hover:text-text-primary cursor-pointer"
-            >
-              <PanelLeftClose className="h-4 w-4" />
-            </button>
+            <Tooltip content="收起导航栏" side="right">
+              <button
+                type="button"
+                onClick={toggleSidebar}
+                aria-label="收起导航栏"
+                className="rounded-md p-1 text-text-tertiary hover:bg-bg-subtle hover:text-text-primary cursor-pointer"
+              >
+                <PanelLeftClose className="h-4 w-4" />
+              </button>
+            </Tooltip>
           </>
         )}
       </div>
