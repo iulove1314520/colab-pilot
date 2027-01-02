@@ -47,13 +47,20 @@ pytest -n auto -q
 
 ## Pre-commit Hooks
 
-Pre-commit hooks are configured in `.pre-commit-config.yaml` and pinned to the same Ruff version as `backend/requirements-dev.txt`:
+Pre-commit hooks are configured in `.pre-commit-config.yaml` and cover:
+
+- **Python (`backend/` and `deploy/`)**: `ruff-check` and `ruff-format` (pinned to the same Ruff version as `backend/requirements-dev.txt`).
+- **File & secret hygiene**: `check-yaml`, `check-json`, `check-merge-conflict`, `detect-private-key`, `end-of-file-fixer`, and `trailing-whitespace` (`pre-commit-hooks`).
+- **Deployment shell scripts (`deploy/install.sh`, `deploy/backup-daily.sh`)**: `shellcheck` (`shellcheck-py`).
+- **Frontend & OpenAPI contract**: local hooks for ESLint (`npm --prefix frontend run lint`, on `^frontend/`), TypeScript (`npm --prefix frontend run typecheck`, on `^frontend/`), and OpenAPI type freshness (`npm --prefix frontend run openapi:check`, on `contracts/openapi.json` and `frontend/src/types/openapi.generated.ts`).
+
+The local frontend hooks require `frontend/node_modules` to be installed (`cd frontend && npm ci`); they are scoped to frontend/OpenAPI paths so backend-only and deploy-only commits do not require Node.js. Full test suites (`pytest`, `npm test`), Vite production builds, bundle hygiene, and Docker builds/compose validation remain outside pre-commit and should still be run manually before pushing.
 
 ```bash
 # Install git pre-commit hooks
 pre-commit install
 
-# Run hooks manually across all files
+# Run hooks manually across all files (requires `npm ci` in frontend/)
 pre-commit run --all-files
 ```
 
