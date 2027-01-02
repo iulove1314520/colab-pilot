@@ -1,14 +1,21 @@
 import * as React from 'react'
-import { Plus, Search, Upload, X } from 'lucide-react'
+import { Plus, Upload } from 'lucide-react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { PageHeader } from '@/components/shared/PageHeader'
-import { TemplateCard } from '@/components/templates/TemplateCard'
 import { TemplateDeleteDialog } from '@/components/templates/TemplateDeleteDialog'
 import {
   TemplateEditorDialog,
   type TemplateEditorState,
 } from '@/components/templates/TemplateEditorDialog'
+import {
+  TemplateGallery,
+  type KindFilter,
+} from '@/components/templates/TemplateGallery'
+import {
+  downloadExportedTemplate,
+  parseImportedTemplateJson,
+} from '@/components/templates/templateIo'
 import {
   createInitialEditorState,
   EMPTY_TEMPLATE_EDITOR,
@@ -17,8 +24,8 @@ import {
   matchesTemplateSearch,
 } from '@/components/templates/templateUtils'
 import { Button } from '@/components/ui/Button'
-import { FileInput, Input } from '@/components/ui/Input'
-import { EmptyState, ErrorState, PageLoadingSkeleton } from '@/components/ui/StateViews'
+import { FileInput } from '@/components/ui/Input'
+import { ErrorState, PageLoadingSkeleton } from '@/components/ui/StateViews'
 import { UnsavedChangesDialog } from '@/components/ui/UnsavedChangesDialog'
 import {
   useAutoSchedule,
@@ -32,13 +39,10 @@ import {
   useTemplates,
   useUnsavedChangesGuard,
 } from '@/hooks'
-import { formatApiError, KIND_LABELS } from '@/lib/domainLabels'
+import { formatApiError } from '@/lib/domainLabels'
 import { getSchemaDefaults } from '@/lib/schemaUtils'
-import { cn, downloadFile } from '@/lib/utils'
-import { sanitizeNonSensitiveParams, useDraftStore } from '@/stores/draftStore'
-import type { ErrorCode, Kind, ScalarParamValue, Template, TemplateInput } from '@/types/api'
-
-type KindFilter = 'all' | Kind
+import { useDraftStore } from '@/stores/draftStore'
+import type { ErrorCode, Template } from '@/types/api'
 
 const DELETE_TEMPLATE_ERROR_OVERRIDES: Partial<Record<ErrorCode, string>> = {
   conflict: '该模板正被进行中的调度任务或已启用的每日自动定时使用，请先取消任务或解除绑定后再删除',
@@ -150,11 +154,7 @@ export function TemplatesPage() {
     setExportingId(tpl.id)
     try {
       const exported = await exportMutation.mutateAsync(tpl.id)
-      downloadFile(
-        `template-${tpl.id}.json`,
-        JSON.stringify(exported, null, 2),
-        'application/json',
-      )
+      downloadExportedTemplate(tpl.id, exported)
       toast.success(`已导出模板「${tpl.name}」（不含 ID 与凭据）`)
     } catch (err) {
       toast.error(formatApiError(err, '导出失败'))
@@ -171,20 +171,13 @@ export function TemplatesPage() {
     const file = e.target.files?.[0]
     if (!file) return
     try {
-      const parsed = JSON.parse(await file.text()) as Partial<TemplateInput>
-      if (!parsed.name || !parsed.kind) {
+      const parsed = parseImportedTemplateJson(await file.text())
+      if (!parsed.ok) {
         toast.warning('JSON 缺少 name 或 kind 字段')
         return
       }
-      await importMutation.mutateAsync({
-        name: parsed.name,
-        kind: parsed.kind,
-        parameters: sanitizeNonSensitiveParams(
-          (parsed.parameters ?? {}) as Record<string, ScalarParamValue>,
-        ),
-        plugin: parsed.plugin ?? null,
-      })
-      toast.success(`已导入模板「${parsed.name}」`)
+      await importMutation.mutateAsync(parsed.payload)
+      toast.success(`已导入模板「${parsed.payload.name}」`)
     } catch (err) {
       toast.error(formatApiError(err, '导入失败：JSON 格式无效'))
     } finally {
@@ -210,7 +203,12 @@ export function TemplatesPage() {
 
   if (isLoading) return <PageLoadingSkeleton cards={3} />
   if (isError || !page) {
-    return <ErrorState message={formatApiError(error, '无法加载部署模板列表，请稍后重试')} onRetry={() => void refetch()} />
+    return (
+      <ErrorState
+        message={formatApiError(error, '无法加载部署模板列表，请稍后重试')}
+        onRetry={() => void refetch()}
+      />
+    )
   }
 
   const templates = page.items
@@ -252,118 +250,32 @@ export function TemplatesPage() {
         }
       />
 
-      {templates.length > 0 ? (
-        <div className="space-y-3 rounded-lg border border-border-subtle bg-bg-surface p-3.5">
-          <div className="relative">
-            <Search
-              className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-text-tertiary"
-              aria-hidden="true"
-            />
-            <Input
-              aria-label="搜索模板"
-              placeholder="搜索模板名称或参数值..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="pl-8 pr-8"
-            />
-            {searchQuery ? (
-              <button
-                type="button"
-                aria-label="清空搜索"
-                onClick={() => setSearchQuery('')}
-                className="absolute right-2 top-1/2 -translate-y-1/2 rounded-xs p-0.5 text-text-tertiary hover:text-text-primary cursor-pointer"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            ) : null}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="按应用类型筛选">
-            <button
-              type="button"
-              aria-pressed={kindFilter === 'all'}
-              onClick={() => setKindFilter('all')}
-              className={cn(
-                'rounded-md border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer',
-                kindFilter === 'all'
-                  ? 'border-accent bg-accent-muted/35 text-accent-text'
-                  : 'border-border-subtle bg-bg-subtle/40 text-text-secondary hover:border-border-default hover:text-text-primary',
-              )}
-            >
-              全部
-            </button>
-            {filterKinds.map((kind) => (
-              <button
-                key={kind}
-                type="button"
-                aria-pressed={kindFilter === kind}
-                onClick={() => setKindFilter(kind)}
-                className={cn(
-                  'rounded-md border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer',
-                  kindFilter === kind
-                    ? 'border-accent bg-accent-muted/35 text-accent-text'
-                    : 'border-border-subtle bg-bg-subtle/40 text-text-secondary hover:border-border-default hover:text-text-primary',
-                )}
-              >
-                {KIND_LABELS[kind]}
-              </button>
-            ))}
-          </div>
-        </div>
-      ) : null}
-
-      {templates.length === 0 ? (
-        <EmptyState
-          title="尚未创建部署模板"
-          description="创建模板以保存常用运行参数，并支持在 GPU 调度成功后自动部署。"
-          action={
-            <Button variant="primary" size="sm" onClick={handleOpenCreate}>
-              新建模板
-            </Button>
-          }
-        />
-      ) : filteredTemplates.length === 0 ? (
-        <EmptyState
-          title="没有匹配的部署模板"
-          description="尝试调整搜索关键词或切换应用类型筛选条件。"
-          action={
-            hasActiveFilters ? (
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => {
-                  setSearchQuery('')
-                  setKindFilter('all')
-                }}
-              >
-                重置筛选条件
-              </Button>
-            ) : undefined
-          }
-        />
-      ) : (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          {filteredTemplates.map((tpl) => (
-            <TemplateCard
-              key={tpl.id}
-              template={tpl}
-              schema={schemaByKind.get(tpl.kind)}
-              schemasLoaded={schemasLoaded}
-              isSettingDefault={
-                defaultMutation.isPending && defaultMutation.variables === tpl.id
-              }
-              isCopying={copyMutation.isPending && copyMutation.variables === tpl.id}
-              isExporting={exportingId === tpl.id}
-              onUse={handleUseTemplate}
-              onEdit={handleOpenEdit}
-              onSetDefault={(target) => defaultMutation.mutate(target.id)}
-              onCopy={(target) => copyMutation.mutate(target.id)}
-              onExport={(target) => void handleExportSingle(target)}
-              onDelete={setDeleteTarget}
-            />
-          ))}
-        </div>
-      )}
+      <TemplateGallery
+        templates={templates}
+        filteredTemplates={filteredTemplates}
+        filterKinds={filterKinds}
+        searchQuery={searchQuery}
+        kindFilter={kindFilter}
+        hasActiveFilters={hasActiveFilters}
+        schemaByKind={schemaByKind}
+        schemasLoaded={schemasLoaded}
+        settingDefaultId={defaultMutation.isPending ? (defaultMutation.variables ?? null) : null}
+        copyingId={copyMutation.isPending ? (copyMutation.variables ?? null) : null}
+        exportingId={exportingId}
+        onSearchChange={setSearchQuery}
+        onKindFilterChange={setKindFilter}
+        onResetFilters={() => {
+          setSearchQuery('')
+          setKindFilter('all')
+        }}
+        onCreate={handleOpenCreate}
+        onUse={handleUseTemplate}
+        onEdit={handleOpenEdit}
+        onSetDefault={(target) => defaultMutation.mutate(target.id)}
+        onCopy={(target) => copyMutation.mutate(target.id)}
+        onExport={(target) => void handleExportSingle(target)}
+        onDelete={setDeleteTarget}
+      />
 
       <TemplateEditorDialog
         open={editorOpen}

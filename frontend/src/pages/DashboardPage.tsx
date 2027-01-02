@@ -1,37 +1,25 @@
 import { useCallback, useMemo } from 'react'
-import {
-  Activity,
-  ArrowRight,
-  Clock,
-  Server,
-  TriangleAlert,
-  Zap,
-} from 'lucide-react'
+import { ArrowRight, TriangleAlert } from 'lucide-react'
 import { Link } from 'react-router'
 import { MetricChart } from '@/components/charts/MetricChart'
 import { CurrentGpuStatusPanel } from '@/components/dashboard/CurrentGpuStatusPanel'
 import { DashboardActionStrip } from '@/components/dashboard/DashboardActionStrip'
+import { DashboardKpiSection } from '@/components/dashboard/DashboardKpiSection'
+import {
+  deriveDashboardChartData,
+  deriveDashboardViewState,
+} from '@/components/dashboard/dashboardMetrics'
 import { RecentHistoryContent } from '@/components/dashboard/RecentHistoryContent'
 import { Callout } from '@/components/ui/Callout'
 import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
-import { MetricCard } from '@/components/ui/MetricCard'
 import {
   ErrorState,
-  InlineErrorBanner,
   PageLoadingSkeleton,
   StaleDataBanner,
 } from '@/components/ui/StateViews'
 import { useAnalytics, useDashboard, useHistory, useSessions } from '@/hooks'
-import {
-  formatApiError,
-  HEALTH_PROVIDER_BADGE,
-  RATE_SOURCE_LABEL,
-} from '@/lib/domainLabels'
+import { formatApiError, HEALTH_PROVIDER_BADGE } from '@/lib/domainLabels'
 import { getVramUsageGb } from '@/lib/telemetry'
-import {
-  formatCuRate,
-  formatNumber,
-} from '@/lib/utils'
 
 const DASHBOARD_CHART_MARGIN = { top: 14, right: 12, left: 4, bottom: 0 }
 const DASHBOARD_CHART_Y_AXIS_WIDTH = 'auto' as const
@@ -78,11 +66,7 @@ export function DashboardPage() {
 
   const dayAnalyticsItems = dayAnalytics?.items
   const chartData = useMemo(
-    () =>
-      (dayAnalyticsItems ?? []).map((b) => ({
-        label: b.key.slice(5),
-        cu: b.measured_cu ?? b.estimated_cu,
-      })),
+    () => deriveDashboardChartData(dayAnalyticsItems),
     [dayAnalyticsItems],
   )
 
@@ -100,41 +84,26 @@ export function DashboardPage() {
     )
   }
 
-  const { health, account, task, session } = dashboard
-  const isAccountConnected = Boolean(account && account.status === 'connected')
-  const activeSessions = (sessionsPage?.items ?? []).filter(
-    (s) => s.status === 'active' || s.status === 'unclaimed' || s.status === 'verifying',
-  )
-  const primarySession = session ?? activeSessions[0] ?? null
-  const hasActivePilotSession =
-    activeSessions.some(
-      (s) => s.ownership === 'pilot' && (s.status === 'active' || s.status === 'unclaimed'),
-    ) ||
-    Boolean(
-      session &&
-        session.ownership === 'pilot' &&
-        (session.status === 'active' || session.status === 'unclaimed'),
-    )
-
-  const balanceCu = account?.balance_cu ?? null
-  const currentRate =
-    account?.rate.cu_per_hour ?? primarySession?.rate.cu_per_hour ?? null
-  const rateSource =
-    account?.rate.source !== 'unavailable'
-      ? account?.rate.source ?? 'unavailable'
-      : primarySession?.rate.source ?? 'unavailable'
-
-  const estimatedHours =
-    balanceCu !== null && currentRate !== null && currentRate > 0
-      ? balanceCu / currentRate
-      : null
-
+  const {
+    health,
+    account,
+    task,
+    isAccountConnected,
+    activeSessions,
+    primarySession,
+    hasActivePilotSession,
+    staleUpdatedAt,
+    balanceCu,
+    currentRate,
+    rateSource,
+    estimatedHours,
+  } = deriveDashboardViewState(dashboard, sessionsPage?.items)
   const { vramUsedGb, vramTotalGb } = getVramUsageGb(primarySession?.metrics)
 
   return (
     <div className="space-y-4">
       <StaleDataBanner
-        updatedAt={account?.sampled_at ?? primarySession?.metrics.sampled_at}
+        updatedAt={staleUpdatedAt}
         onRefresh={() => void refetch()}
         isFetching={isFetching}
       />
@@ -170,63 +139,19 @@ export function DashboardPage() {
       />
 
       {/* Primary KPI Grid */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <MetricCard
-          accent
-          label="剩余 CU"
-          value={balanceCu !== null ? formatNumber(balanceCu, 2) : '不可用'}
-          icon={<Zap className="h-4 w-4 text-accent-text" />}
-          subtext={
-            isAccountConnected && account ? (
-              `账号 ${account.email ?? account.id}`
-            ) : (
-              <Link
-                to="/account"
-                className="inline-flex items-center gap-1 text-accent-text hover:underline"
-              >
-                连接 Google 账号
-                <ArrowRight className="h-3 w-3" />
-              </Link>
-            )
-          }
-        />
-        <MetricCard
-          label="当前 CU/h"
-          value={currentRate !== null ? formatCuRate(currentRate) : '不可用'}
-          icon={<Activity className="h-4 w-4" />}
-          subtext={`来源：${RATE_SOURCE_LABEL[rateSource]}`}
-        />
-        <MetricCard
-          label="预计剩余时间"
-          value={estimatedHours !== null ? `${formatNumber(estimatedHours, 1)} h` : '--'}
-          icon={<Clock className="h-4 w-4" />}
-          subtext="按账号当前总消耗速率估算"
-        />
-        <MetricCard
-          label="运行实例数量"
-          value={sessionsError ? '不可用' : activeSessions.length}
-          icon={<Server className="h-4 w-4" />}
-          subtext={
-            sessionsError ? (
-              <InlineErrorBanner
-                title="实例列表加载失败"
-                message={formatApiError(sessionsErr)}
-                onRetry={() => void refetchSessions()}
-                isRetrying={sessionsFetching}
-                className="mt-1 px-2.5 py-1.5"
-              />
-            ) : (
-              <Link
-                to="/sessions"
-                className="inline-flex items-center gap-1 text-accent-text hover:underline"
-              >
-                管理运行实例
-                <ArrowRight className="h-3 w-3" />
-              </Link>
-            )
-          }
-        />
-      </div>
+      <DashboardKpiSection
+        account={account}
+        isAccountConnected={isAccountConnected}
+        balanceCu={balanceCu}
+        currentRate={currentRate}
+        rateSource={rateSource}
+        estimatedHours={estimatedHours}
+        activeSessionCount={activeSessions.length}
+        sessionsError={sessionsError}
+        sessionsErr={sessionsErr}
+        sessionsFetching={sessionsFetching}
+        onRetrySessions={() => void refetchSessions()}
+      />
 
       {/* Middle Row: CU Trend + Active GPU Status */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
