@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { toast } from 'sonner'
@@ -78,7 +78,8 @@ describe('Colab Pilot Frontend (Contract v0.2.0)', () => {
     expect(screen.getAllByText('NVIDIA H100').length).toBeGreaterThan(0)
 
     // Preflight must NOT trigger createTask
-    const preflightBtn = screen.getByRole('button', { name: /预检调度/ })
+    const policyPanel = screen.getByTestId('scheduler-policy-panel')
+    const preflightBtn = within(policyPanel).getByRole('button', { name: /预检调度/ })
     await user.click(preflightBtn)
 
     expect(await screen.findByText(/预检结果/)).toBeInTheDocument()
@@ -87,7 +88,7 @@ describe('Colab Pilot Frontend (Contract v0.2.0)', () => {
     expect(createSpy).not.toHaveBeenCalled()
 
     // Now start task explicitly and confirm attempts table renders
-    const startBtn = screen.getByRole('button', { name: /开始自动调度申请 GPU/ })
+    const startBtn = within(policyPanel).getByRole('button', { name: /开始自动调度申请 GPU/ })
     await user.click(startBtn)
 
     await waitFor(() => {

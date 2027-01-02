@@ -268,8 +268,9 @@ describe('Stale template reconciliation and draft filtering in Scheduler & Templ
     expect(select).toHaveAttribute('aria-invalid', 'true')
     expect(select.value).toBe('tpl_removed_old')
 
-    const preflightBtn = screen.getByRole('button', { name: /预检调度/ })
-    const startBtn = screen.getByRole('button', { name: /开始自动调度申请 GPU/ })
+    const policyPanel = screen.getByTestId('scheduler-policy-panel')
+    const preflightBtn = within(policyPanel).getByRole('button', { name: /预检调度/ })
+    const startBtn = within(policyPanel).getByRole('button', { name: /开始自动调度申请 GPU/ })
     expect(preflightBtn).toBeDisabled()
     expect(startBtn).toBeDisabled()
 
@@ -314,13 +315,16 @@ describe('Stale template reconciliation and draft filtering in Scheduler & Templ
 
     const notice = await screen.findByTestId('stale-template-notice')
     expect(notice).toHaveTextContent(/草稿状态，无法用于自动部署/)
-    expect(screen.getByRole('button', { name: /预检调度/ })).toBeDisabled()
-    expect(screen.getByRole('button', { name: /开始自动调度申请 GPU/ })).toBeDisabled()
+    const policyPanel = screen.getByTestId('scheduler-policy-panel')
+    expect(within(policyPanel).getByRole('button', { name: /预检调度/ })).toBeDisabled()
+    expect(
+      within(policyPanel).getByRole('button', { name: /开始自动调度申请 GPU/ }),
+    ).toBeDisabled()
 
     await user.click(within(notice).getByRole('button', { name: /重置为不自动部署/ }))
     await waitFor(() => {
       expect(useDraftStore.getState().schedulerDraft.templateId).toBeNull()
-      expect(screen.getByRole('button', { name: /预检调度/ })).toBeEnabled()
+      expect(within(policyPanel).getByRole('button', { name: /预检调度/ })).toBeEnabled()
     })
   })
 

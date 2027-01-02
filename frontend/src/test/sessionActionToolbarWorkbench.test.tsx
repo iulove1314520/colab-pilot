@@ -156,11 +156,11 @@ describe('SessionsPage dedicated toolbar, read-only hiding, and two-tier workben
       expect(extendSpy).toHaveBeenCalledWith('sess-a100-01', { minutes: 30 })
     })
 
-    // Top tier uses xl:col-span-8 for telemetry panel and xl:col-span-4 for 安全访问入口 panel
+    // Top tier uses lg:col-span-8 for telemetry panel and lg:col-span-4 for 安全访问入口 panel
     const telemetryPanel = toolbar.parentElement as HTMLElement
-    expect(telemetryPanel.className).toContain('xl:col-span-8')
+    expect(telemetryPanel.className).toContain('lg:col-span-8')
     const accessHeading = screen.getByRole('heading', { name: '安全访问入口' })
-    const accessPanel = accessHeading.closest('.xl\\:col-span-4')
+    const accessPanel = accessHeading.closest('.lg\\:col-span-4')
     expect(accessPanel).not.toBeNull()
 
     // Bottom tier LogViewer sits outside top-tier grid with taller max-h-96 viewport

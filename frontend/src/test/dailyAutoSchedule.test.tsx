@@ -197,7 +197,11 @@ describe('Daily Auto-Schedule UI & Analytics heatmap handoff', () => {
     const dailyTab = screen.getByRole('tab', { name: '每日自动定时' })
     expect(immediateTab).toHaveAttribute('aria-selected', 'true')
     expect(dailyTab).toHaveAttribute('aria-selected', 'false')
-    expect(await screen.findByRole('button', { name: /开始自动调度申请 GPU/ })).toBeInTheDocument()
+    expect(
+      within(await screen.findByTestId('scheduler-policy-panel')).getByRole('button', {
+        name: /开始自动调度申请 GPU/,
+      }),
+    ).toBeInTheDocument()
 
     // Switch to Daily Auto-Schedule tab
     await user.click(dailyTab)
@@ -211,7 +215,11 @@ describe('Daily Auto-Schedule UI & Analytics heatmap handoff', () => {
     // Switch back to Immediate Task tab
     await user.click(immediateTab)
     expect(immediateTab).toHaveAttribute('aria-selected', 'true')
-    expect(screen.getByRole('button', { name: /开始自动调度申请 GPU/ })).toBeInTheDocument()
+    expect(
+      within(screen.getByTestId('scheduler-policy-panel')).getByRole('button', {
+        name: /开始自动调度申请 GPU/,
+      }),
+    ).toBeInTheDocument()
   })
 
   it('submits PUT /api/v1/scheduler/schedule with Idempotency-Key and supports policy override vs default null', async () => {

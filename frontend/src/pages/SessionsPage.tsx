@@ -323,8 +323,8 @@ export function SessionsPage() {
       {activeSession ? (
         <div className="space-y-4">
           {/* Top Tier: 8-col Telemetry + Action Toolbar paired with 4-col Secure Access */}
-          <div className="grid grid-cols-1 gap-4 xl:grid-cols-12 xl:items-stretch">
-            <Panel className="flex h-full flex-col xl:col-span-8">
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 lg:items-stretch">
+            <Panel className="flex h-full flex-col lg:col-span-8">
               <PanelHeader
                 title={
                   <div className="flex flex-wrap items-center gap-2">
@@ -389,7 +389,7 @@ export function SessionsPage() {
               </PanelBody>
             </Panel>
 
-            <Panel className="flex h-full flex-col xl:col-span-4">
+            <Panel className="flex h-full flex-col lg:col-span-4">
               <PanelHeader title="安全访问入口" />
               <PanelBody className="flex flex-1 flex-col justify-between gap-4 text-xs">
                 <div className="space-y-3">

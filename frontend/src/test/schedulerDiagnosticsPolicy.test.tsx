@@ -285,7 +285,8 @@ describe('Scheduler finished diagnostics banner, drawer, and advanced policy dis
     await user.type(retryInitInput, '45')
 
     // Preflight submits exact converted max_wait_seconds & min_vram_mib values
-    await user.click(screen.getByRole('button', { name: /预检调度/ }))
+    const policyPanel = screen.getByTestId('scheduler-policy-panel')
+    await user.click(within(policyPanel).getByRole('button', { name: /预检调度/ }))
     await waitFor(() => {
       expect(preflightSpy).toHaveBeenCalledTimes(1)
     })
@@ -296,7 +297,7 @@ describe('Scheduler finished diagnostics banner, drawer, and advanced policy dis
     expect(preflightBody.policy?.priority.find((c) => c.gpu === 'L4')?.min_vram_mib).toBe(22528)
 
     // Submit task -> records lastSubmittedScheduler
-    await user.click(screen.getByRole('button', { name: /开始自动调度申请 GPU/ }))
+    await user.click(within(policyPanel).getByRole('button', { name: /开始自动调度申请 GPU/ }))
     await waitFor(() => {
       expect(createSpy).toHaveBeenCalledTimes(1)
     })

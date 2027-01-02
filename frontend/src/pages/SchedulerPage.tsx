@@ -8,6 +8,7 @@ import { FinishedTaskBanner } from '@/components/scheduler/FinishedTaskBanner'
 import { FinishedTaskDiagnosticsDrawer } from '@/components/scheduler/FinishedTaskDiagnosticsDrawer'
 import { GpuHardwareSelector } from '@/components/scheduler/GpuHardwareSelector'
 import { GpuPriorityQueuePanel } from '@/components/scheduler/GpuPriorityQueuePanel'
+import { MobileSchedulerActionBar } from '@/components/scheduler/MobileSchedulerActionBar'
 import { SchedulerPolicyPanel } from '@/components/scheduler/SchedulerPolicyPanel'
 import { useSchedulerWorkflow } from '@/components/scheduler/useSchedulerWorkflow'
 import { ErrorState, PageLoadingSkeleton } from '@/components/ui/StateViews'
@@ -69,7 +70,7 @@ function ImmediateTaskWorkspace({
   const finishedTask = activeTask && !isTaskInFlight ? activeTask : null
 
   return (
-    <div className="space-y-4">
+    <div data-testid="immediate-task-workspace" className="space-y-4 pb-20 lg:pb-0">
       {/* Live Scheduler Task Panel (only inline while task is in flight) */}
       {activeTask && isTaskInFlight ? (
         <ActiveTaskPanel
@@ -114,8 +115,8 @@ function ImmediateTaskWorkspace({
       ) : null}
 
       {/* Main Workspace */}
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
-        <div className="space-y-4 xl:col-span-7">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+        <div className="space-y-4 lg:col-span-7">
           <GpuHardwareSelector
             mode={draft.mode}
             priority={draft.policy.priority}
@@ -138,7 +139,7 @@ function ImmediateTaskWorkspace({
         </div>
 
         {/* Right 5 cols: Policy & Submit */}
-        <div className="xl:col-span-5">
+        <div className="lg:col-span-5">
           <SchedulerPolicyPanel
             draft={draft}
             hasLastSubmitted={Boolean(lastSubmitted)}
@@ -159,6 +160,17 @@ function ImmediateTaskWorkspace({
           />
         </div>
       </div>
+
+      <MobileSchedulerActionBar
+        priority={draft.policy.priority}
+        activeAccountId={activeAccountId}
+        hasTemplateIssue={Boolean(templateIssue)}
+        isTaskInFlight={isTaskInFlight}
+        isPreflighting={preflightMutation.isPending}
+        isStarting={startMutation.isPending}
+        onPreflight={() => preflightMutation.mutate()}
+        onStart={() => startMutation.mutate()}
+      />
     </div>
   )
 }

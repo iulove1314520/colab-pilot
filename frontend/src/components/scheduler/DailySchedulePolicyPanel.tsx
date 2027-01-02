@@ -201,7 +201,10 @@ export function DailySchedulePolicyPanel({
   const activeChain = formatGpuChain(useCustomPolicy ? customPolicy : draftPolicy)
 
   return (
-    <Panel className="sticky top-18">
+    <Panel
+      data-testid="daily-schedule-policy-panel"
+      className="lg:sticky lg:top-[calc(4.5rem+env(safe-area-inset-top))] lg:max-h-[calc(100dvh-5rem-env(safe-area-inset-top))] lg:overflow-y-auto"
+    >
       <PanelHeader
         title="调度策略参数"
         description="可覆盖每日定时专用策略，或留空以继承系统默认设置"

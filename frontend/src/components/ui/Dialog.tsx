@@ -8,12 +8,14 @@ export const Dialog = DialogPrimitive.Root
 export function DialogContent({
   className,
   children,
+  footer,
   title,
   description,
   dismissible = true,
 }: {
   className?: string
   children: React.ReactNode
+  footer?: React.ReactNode
   title: string
   description?: string
   dismissible?: boolean
@@ -26,11 +28,14 @@ export function DialogContent({
         onPointerDownOutside={dismissible ? undefined : (e) => e.preventDefault()}
         onInteractOutside={dismissible ? undefined : (e) => e.preventDefault()}
         className={cn(
-          'fixed left-1/2 top-1/2 z-50 w-[calc(100vw-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 rounded-lg border border-border-default bg-bg-surface p-5 shadow-overlay focus:outline-none max-h-[88dvh] overflow-y-auto',
+          'fixed left-1/2 top-1/2 z-50 flex max-h-[88dvh] w-[calc(100vw-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-lg border border-border-default bg-bg-surface shadow-overlay focus:outline-none',
           className,
         )}
       >
-        <div className="flex items-start justify-between gap-3">
+        <div
+          data-testid="dialog-header"
+          className="flex shrink-0 items-start justify-between gap-3 border-b border-border-subtle px-5 py-4"
+        >
           <div>
             <DialogPrimitive.Title className="text-sm font-semibold text-text-primary">
               {title}
@@ -44,13 +49,23 @@ export function DialogContent({
           {dismissible ? (
             <DialogPrimitive.Close
               aria-label="关闭弹窗"
-              className="rounded-md p-1 text-text-tertiary hover:bg-bg-subtle hover:text-text-primary"
+              className="rounded-md p-1 text-text-tertiary hover:bg-bg-subtle hover:text-text-primary cursor-pointer"
             >
               <X className="h-4 w-4" />
             </DialogPrimitive.Close>
           ) : null}
         </div>
-        <div className="mt-4">{children}</div>
+        <div data-testid="dialog-body" className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+          {children}
+        </div>
+        {footer ? (
+          <div
+            data-testid="dialog-footer"
+            className="pb-safe shrink-0 border-t border-border-subtle bg-bg-surface"
+          >
+            <div className="px-5 py-3.5">{footer}</div>
+          </div>
+        ) : null}
       </DialogPrimitive.Content>
     </DialogPrimitive.Portal>
   )

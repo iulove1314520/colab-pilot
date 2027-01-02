@@ -1,3 +1,4 @@
+import * as React from 'react'
 import { toast } from 'sonner'
 import { SchemaForm } from '@/components/deploy/SchemaForm'
 import {
@@ -50,6 +51,7 @@ export function TemplateEditorDialog({
   onFormErrorsChange,
   onSave,
 }: TemplateEditorDialogProps) {
+  const formId = React.useId()
   const activeEditorSchema = schemaByKind.get(editor.kind)
 
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
@@ -100,8 +102,18 @@ export function TemplateEditorDialog({
       <DialogContent
         title={editor.id ? '编辑部署模板' : '新建部署模板'}
         description="内置应用按后端参数规范校验并渲染；仅提交非敏感标量参数"
+        footer={
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
+              取消
+            </Button>
+            <Button type="submit" form={formId} variant="primary" loading={isSaving}>
+              保存
+            </Button>
+          </div>
+        }
       >
-        <form className="space-y-3.5" onSubmit={handleSubmit}>
+        <form id={formId} className="space-y-3.5" onSubmit={handleSubmit}>
           <div>
             <Label htmlFor="tpl-name">模板名称</Label>
             <Input
@@ -157,15 +169,6 @@ export function TemplateEditorDialog({
               />
             </div>
           )}
-
-          <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
-              取消
-            </Button>
-            <Button type="submit" variant="primary" loading={isSaving}>
-              保存
-            </Button>
-          </div>
         </form>
       </DialogContent>
     </Dialog>
