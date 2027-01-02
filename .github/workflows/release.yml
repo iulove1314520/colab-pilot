@@ -69,8 +69,8 @@ jobs:
             echo "is_prerelease=${IS_PRERELEASE}"
           } >> "${GITHUB_OUTPUT}"
 
-  build-backend:
-    name: Publish Backend Image
+  build-images:
+    name: Publish ${{ matrix.display_name }} Image
     needs: [prepare]
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -79,9 +79,16 @@ jobs:
       packages: write
       id-token: write
       attestations: write
-    outputs:
-      image: ${{ steps.image.outputs.name }}
-      digest: ${{ steps.build.outputs.digest }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - component: backend
+            display_name: Backend
+            dockerfile: deploy/Dockerfile
+          - component: web
+            display_name: Web
+            dockerfile: deploy/Dockerfile.web
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -90,9 +97,10 @@ jobs:
         id: image
         env:
           IMAGE_OWNER: ${{ needs.prepare.outputs.image_owner }}
+          COMPONENT: ${{ matrix.component }}
         run: |
           set -euo pipefail
-          echo "name=ghcr.io/${IMAGE_OWNER}/colab-pilot-backend" >> "${GITHUB_OUTPUT}"
+          echo "name=ghcr.io/${IMAGE_OWNER}/colab-pilot-${COMPONENT}" >> "${GITHUB_OUTPUT}"
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -115,129 +123,47 @@ jobs:
             type=raw,value=sha-${{ needs.prepare.outputs.short_sha }}
             type=raw,value=latest,enable=${{ needs.prepare.outputs.is_prerelease == 'false' }}
 
-      - name: Build and push backend image
+      - name: Build and push ${{ matrix.component }} image
         id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          file: deploy/Dockerfile
+          file: ${{ matrix.dockerfile }}
           push: true
           provenance: false
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha,scope=backend
-          cache-to: type=gha,mode=max,scope=backend
+          cache-from: type=gha,scope=${{ matrix.component }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.component }}
 
-      - name: Attest backend image build provenance
+      - name: Attest ${{ matrix.component }} image build provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-name: ${{ steps.image.outputs.name }}
           subject-digest: ${{ steps.build.outputs.digest }}
           push-to-registry: true
 
-      - name: Record backend image digest
+      - name: Record ${{ matrix.component }} image digest
         env:
+          COMPONENT: ${{ matrix.component }}
           IMAGE_NAME: ${{ steps.image.outputs.name }}
           IMAGE_DIGEST: ${{ steps.build.outputs.digest }}
         run: |
           set -euo pipefail
-          mkdir -p dist-backend
-          printf '%s  %s\n' "${IMAGE_DIGEST#sha256:}" "${IMAGE_NAME}@${IMAGE_DIGEST}" > dist-backend/backend-digest.txt
+          mkdir -p "dist-${COMPONENT}"
+          printf '%s  %s\n' "${IMAGE_DIGEST#sha256:}" "${IMAGE_NAME}@${IMAGE_DIGEST}" > "dist-${COMPONENT}/${COMPONENT}-digest.txt"
 
-      - name: Upload backend digest artifact
+      - name: Upload ${{ matrix.component }} digest artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: release-digest-backend
-          path: dist-backend/backend-digest.txt
-          retention-days: 7
-          if-no-files-found: error
-
-  build-web:
-    name: Publish Web Image
-    needs: [prepare]
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    permissions:
-      contents: read
-      packages: write
-      id-token: write
-      attestations: write
-    outputs:
-      image: ${{ steps.image.outputs.name }}
-      digest: ${{ steps.build.outputs.digest }}
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set image repository name
-        id: image
-        env:
-          IMAGE_OWNER: ${{ needs.prepare.outputs.image_owner }}
-        run: |
-          set -euo pipefail
-          echo "name=ghcr.io/${IMAGE_OWNER}/colab-pilot-web" >> "${GITHUB_OUTPUT}"
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-
-      - name: Log in to GitHub Container Registry
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Extract Docker metadata
-        id: meta
-        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
-        with:
-          images: ${{ steps.image.outputs.name }}
-          tags: |
-            type=raw,value=${{ needs.prepare.outputs.tag_name }}
-            type=raw,value=${{ needs.prepare.outputs.version }}
-            type=raw,value=sha-${{ needs.prepare.outputs.short_sha }}
-            type=raw,value=latest,enable=${{ needs.prepare.outputs.is_prerelease == 'false' }}
-
-      - name: Build and push web image
-        id: build
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          file: deploy/Dockerfile.web
-          push: true
-          provenance: false
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha,scope=web
-          cache-to: type=gha,mode=max,scope=web
-
-      - name: Attest web image build provenance
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-name: ${{ steps.image.outputs.name }}
-          subject-digest: ${{ steps.build.outputs.digest }}
-          push-to-registry: true
-
-      - name: Record web image digest
-        env:
-          IMAGE_NAME: ${{ steps.image.outputs.name }}
-          IMAGE_DIGEST: ${{ steps.build.outputs.digest }}
-        run: |
-          set -euo pipefail
-          mkdir -p dist-web
-          printf '%s  %s\n' "${IMAGE_DIGEST#sha256:}" "${IMAGE_NAME}@${IMAGE_DIGEST}" > dist-web/web-digest.txt
-
-      - name: Upload web digest artifact
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: release-digest-web
-          path: dist-web/web-digest.txt
+          name: release-digest-${{ matrix.component }}
+          path: dist-${{ matrix.component }}/${{ matrix.component }}-digest.txt
           retention-days: 7
           if-no-files-found: error
 
   release:
     name: Publish GitHub Release
-    needs: [prepare, build-backend, build-web]
+    needs: [prepare, build-images]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -264,13 +190,64 @@ jobs:
         env:
           RELEASE_TAG: ${{ needs.prepare.outputs.tag_name }}
           RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
-          BACKEND_IMAGE: ${{ needs.build-backend.outputs.image }}
-          BACKEND_DIGEST: ${{ needs.build-backend.outputs.digest }}
-          WEB_IMAGE: ${{ needs.build-web.outputs.image }}
-          WEB_DIGEST: ${{ needs.build-web.outputs.digest }}
           REPO_FULL_NAME: ${{ github.repository }}
         run: |
           set -euo pipefail
+
+          parse_image_digest() {
+            local label="$1"
+            local file="$2"
+            local image_var="$3"
+            local digest_var="$4"
+
+            if [[ ! -s "${file}" ]]; then
+              echo "::error::Missing or empty ${label} digest file: ${file}" >&2
+              exit 1
+            fi
+
+            local -a lines=()
+            mapfile -t lines < "${file}"
+            if (( ${#lines[@]} != 1 )); then
+              echo "::error::Expected exactly one line in ${label} digest file (${file}), found ${#lines[@]}." >&2
+              exit 1
+            fi
+
+            local line="${lines[0]}"
+            if [[ "${line}" != *"  "* ]]; then
+              echo "::error::Malformed ${label} digest entry in ${file}: missing separator." >&2
+              exit 1
+            fi
+
+            local hex_part="${line%%  *}"
+            local image_ref="${line#*  }"
+            if [[ "${image_ref}" != *@* ]]; then
+              echo "::error::Malformed ${label} image reference in ${file}: '${image_ref}'." >&2
+              exit 1
+            fi
+
+            local image_name="${image_ref%@*}"
+            local image_digest="${image_ref##*@}"
+            if [[ -z "${image_name}" || "${image_name}" == *[[:space:]]* || "${image_name}" == *@* ]]; then
+              echo "::error::Invalid ${label} image name parsed from ${file}: '${image_name}'." >&2
+              exit 1
+            fi
+
+            if [[ ! "${image_digest}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+              echo "::error::Invalid ${label} image digest parsed from ${file}: '${image_digest}'." >&2
+              exit 1
+            fi
+
+            if [[ "${hex_part}" != "${image_digest#sha256:}" ]]; then
+              echo "::error::Mismatched ${label} checksum prefix and digest in ${file}." >&2
+              exit 1
+            fi
+
+            printf -v "${image_var}" '%s' "${image_name}"
+            printf -v "${digest_var}" '%s' "${image_digest}"
+          }
+
+          parse_image_digest "backend" "release-artifacts/backend/backend-digest.txt" BACKEND_IMAGE BACKEND_DIGEST
+          parse_image_digest "web" "release-artifacts/web/web-digest.txt" WEB_IMAGE WEB_DIGEST
 
           ARCHIVE_NAME="colab-pilot-${RELEASE_VERSION}.tar.gz"
           git archive --format=tar.gz --prefix="colab-pilot-${RELEASE_VERSION}/" \
