@@ -97,6 +97,7 @@ export function handleRealtimeEvent(queryClient: QueryClient, event: WsEventFram
 
   if (type.startsWith('deployment.')) {
     void invalidateDeploymentState(queryClient, {
+      includeList: type !== 'deployment.updated',
       includeSessions: type === 'deployment.failed' || type === 'deployment.cancelled',
     })
     pushEventNotification(event)

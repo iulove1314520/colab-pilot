@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { toast } from 'sonner'
@@ -7,8 +7,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '@/api/client'
 import { api } from '@/api/endpoints'
 import { AppRoutes } from '@/App'
+import { handleRealtimeEvent } from '@/hooks/useRealtimeConnection'
 import { useDraftStore } from '@/stores/draftStore'
-import type { Session } from '@/types/api'
+import type { EventType, Session } from '@/types/api'
 import { installApiFetchMock, type ApiFetchMockHandle } from './fixtures/apiFetchMock'
 
 function makeUnclaimedSession(overrides: Partial<Session> = {}): Session {
@@ -52,13 +53,14 @@ function renderDeployPage() {
       queries: { retry: false },
     },
   })
-  return render(
+  const rendered = render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter initialEntries={['/deploy']}>
         <AppRoutes />
       </MemoryRouter>
     </QueryClientProvider>,
   )
+  return { ...rendered, queryClient }
 }
 
 describe('Pre-deploy claim guard and one-click claim flow', () => {
@@ -245,18 +247,91 @@ describe('Pre-deploy claim guard and one-click claim flow', () => {
     expect(errorMessage).toContain('重新申请实例')
   })
 
-  it('triggers zero requests to GET /api/v1/deployments/last when GET /api/v1/deployments returns zero items', async () => {
-    vi.spyOn(api, 'getDeployments').mockResolvedValue({ items: [], total: 0 })
-    const lastDepSpy = vi.spyOn(api, 'getLastDeployment')
+  it('fetches GET /api/v1/deployments/last directly, skips GET /api/v1/deployments, and renders empty state when 404 maps to null', async () => {
+    const baseFetchImpl = fetchHandle.fetchMock.getMockImplementation() as typeof fetch
+    let lastDeploymentHits = 0
+    fetchHandle.fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+      const pathname = new URL(url, 'http://localhost').pathname
+      if (pathname === '/api/v1/deployments/last') {
+        lastDeploymentHits += 1
+        return new Response(
+          JSON.stringify({ code: 'not_found', message: 'not_found', request_id: 'req_404' }),
+          {
+            status: 404,
+            headers: { 'Content-Type': 'application/json', 'X-Request-ID': 'req_404' },
+          },
+        )
+      }
+      return baseFetchImpl(input, init)
+    })
 
     renderDeployPage()
 
     expect(await screen.findByText('部署分阶段进度与实时日志')).toBeInTheDocument()
     expect(await screen.findByText('暂无部署记录')).toBeInTheDocument()
 
-    expect(lastDepSpy).not.toHaveBeenCalled()
+    expect(lastDeploymentHits).toBe(1)
     expect(
-      fetchHandle.requests.filter((r) => r.path === '/deployments/last'),
+      fetchHandle.requests.filter((r) => r.method === 'GET' && r.path === '/deployments'),
+    ).toHaveLength(0)
+  })
+
+  it('makes 1 deployment request on cold mount and 7 total refetches across 7 deployment.* WebSocket invalidations', async () => {
+    const { queryClient } = renderDeployPage()
+
+    expect(await screen.findByText('部署分阶段进度与实时日志')).toBeInTheDocument()
+    await waitFor(() => {
+      expect(
+        fetchHandle.requests.filter((r) => r.method === 'GET' && r.path === '/deployments/last'),
+      ).toHaveLength(1)
+    })
+    expect(
+      fetchHandle.requests.filter((r) => r.method === 'GET' && r.path === '/deployments'),
+    ).toHaveLength(0)
+
+    const initialLastCount = fetchHandle.requests.filter(
+      (r) => r.method === 'GET' && r.path === '/deployments/last',
+    ).length
+    expect(initialLastCount).toBe(1)
+
+    const wsEventTypes: EventType[] = [
+      'deployment.started',
+      'deployment.updated',
+      'deployment.updated',
+      'deployment.updated',
+      'deployment.updated',
+      'deployment.updated',
+      'deployment.succeeded',
+    ]
+
+    for (let i = 0; i < wsEventTypes.length; i += 1) {
+      act(() => {
+        handleRealtimeEvent(queryClient, {
+          sequence: i + 1,
+          type: wsEventTypes[i],
+          at: new Date().toISOString(),
+          resource_id: 'dep_hist_01',
+          request_id: null,
+          log: null,
+        })
+      })
+      const expectedTotal = initialLastCount + i + 1
+      await waitFor(() => {
+        expect(
+          fetchHandle.requests.filter((r) => r.method === 'GET' && r.path === '/deployments/last'),
+        ).toHaveLength(expectedTotal)
+      })
+    }
+
+    const totalDeploymentFetchesAfterMount =
+      fetchHandle.requests.filter(
+        (r) => r.method === 'GET' && (r.path === '/deployments' || r.path === '/deployments/last'),
+      ).length - initialLastCount
+
+    expect(totalDeploymentFetchesAfterMount).toBe(7)
+    expect(
+      fetchHandle.requests.filter((r) => r.method === 'GET' && r.path === '/deployments'),
     ).toHaveLength(0)
   })
 })

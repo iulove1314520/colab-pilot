@@ -5,7 +5,6 @@ import {
   CLAIM_ERROR_OVERRIDES,
   executeDeployFlow,
   isDeploymentStatusActive,
-  resolveCurrentDeployment,
   resolveSelectedSession,
   type DirtyDeployMode,
 } from '@/components/deploy/deployFlow'
@@ -19,7 +18,6 @@ import {
   useCancelDeployment,
   useClaimSession,
   useCreateDeployment,
-  useDeployments,
   useHealth,
   useLastDeployment,
   usePluginSchemas,
@@ -60,12 +58,7 @@ export function useDeployWorkflow() {
 
   const { data: templatesPage } = useTemplates()
   const { data: sessionsPage } = useSessions()
-  const { data: deploymentsPage } = useDeployments({
-    refetchWhen: (page) => isDeploymentStatusActive(page?.items[0]),
-  })
-  const hasDeployments = (deploymentsPage?.items.length ?? 0) > 0
   const { data: lastDeployment } = useLastDeployment({
-    enabled: hasDeployments,
     refetchWhen: isDeploymentStatusActive,
   })
 
@@ -170,11 +163,7 @@ export function useDeployWorkflow() {
   const isDirty = dirtyKeys.size > 0
   const unsavedGuard = useUnsavedChangesGuard(hasUnsavedChanges)
 
-  const currentDeployment = resolveCurrentDeployment(
-    hasDeployments,
-    lastDeployment,
-    deploymentsPage?.items[0],
-  )
+  const currentDeployment = lastDeployment ?? null
   const isDeploymentActive = isDeploymentStatusActive(currentDeployment)
 
   const saveAsNewBase = useSaveTemplate({
