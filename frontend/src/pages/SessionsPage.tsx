@@ -1,27 +1,11 @@
 import * as React from 'react'
-import { Lock, Shield, Terminal } from 'lucide-react'
 import { Link } from 'react-router'
-import { SessionActionToolbar } from '@/components/sessions/SessionActionToolbar'
-import {
-  MetricsStaleBanner,
-  SessionDeadlineCountdown,
-} from '@/components/sessions/SessionTelemetryBanners'
+import { SessionDetailPanel } from '@/components/sessions/SessionDetailPanel'
+import { SessionListPanel } from '@/components/sessions/SessionListPanel'
 import { PageHeader } from '@/components/shared/PageHeader'
 import { StopSessionConfirmDialog } from '@/components/shared/StopSessionConfirmDialog'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
-import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
-import {
-  DataTable,
-  DataTableBody,
-  DataTableCell,
-  DataTableHead,
-  DataTableHeader,
-  DataTableRow,
-} from '@/components/ui/DataTable'
-import { EMPTY_LOGS } from '@/components/ui/logConstants'
-import { LogViewer } from '@/components/ui/LogViewer'
-import { PercentTelemetryBar, VramTelemetryBar } from '@/components/ui/TelemetryBar'
 import {
   EmptyState,
   ErrorState,
@@ -29,32 +13,13 @@ import {
   StaleDataBanner,
 } from '@/components/ui/StateViews'
 import {
-  canMutateSession,
   useHealth,
   useSessionLifecycleActions,
   useSessionLogs,
   useSessionMetrics,
   useSessions,
 } from '@/hooks'
-import {
-  formatApiError,
-  getMetricsSourceBadge,
-  RATE_SOURCE_LABEL,
-  SESSION_ACCESS_LABEL,
-  SESSION_OWNERSHIP_BADGE,
-  SESSION_OWNERSHIP_LABEL,
-  SESSION_STATE_BADGE,
-  SESSION_WATCHDOG_LABEL,
-} from '@/lib/domainLabels'
-import { getVramUsageGb } from '@/lib/telemetry'
-import {
-  cn,
-  formatCu,
-  formatCuRate,
-  formatDateTime,
-  formatDurationSeconds,
-  formatRelativeTime,
-} from '@/lib/utils'
+import { formatApiError } from '@/lib/domainLabels'
 import { useDraftStore } from '@/stores/draftStore'
 
 export function SessionsPage() {
@@ -104,285 +69,68 @@ export function SessionsPage() {
     )
   }
 
-  if (sessions.length === 0) {
+  if (sessions.length === 0 || !activeSession) {
     return (
       <div className="space-y-4">
-        <PageHeader title="运行实例" status={<Badge tone="neutral">0 个实例</Badge>} description="管理托管 GPU 运行时生命周期、实时硬件遥测与日志输出" />
+        <PageHeader
+          title="运行实例"
+          status={<Badge tone="neutral">0 个实例</Badge>}
+          description="管理托管 GPU 运行时生命周期、实时硬件遥测与日志输出"
+        />
         <EmptyState
           title="当前没有运行中的 GPU 实例"
           description="您可以前往 GPU 调度页面申请新实例。"
-          action={<Button asChild variant="primary"><Link to="/scheduler">前往 GPU 调度</Link></Button>}
+          action={
+            <Button asChild variant="primary">
+              <Link to="/scheduler">前往 GPU 调度</Link>
+            </Button>
+          }
         />
       </div>
     )
   }
 
-  const isPilotOwned = activeSession?.ownership === 'pilot'
-  const canMutate = canMutateSession(activeSession)
-  const liveMetrics = metricsQuery.data ?? activeSession?.metrics ?? null
-  const metricsSourceInfo = getMetricsSourceBadge(liveMetrics?.source, health?.provider)
-  const { vramUsedGb, vramTotalGb } = getVramUsageGb(liveMetrics)
+  const liveMetrics = metricsQuery.data ?? activeSession.metrics
 
   return (
     <div className="space-y-4">
-      <PageHeader title="运行实例" status={<Badge tone="active" dot>{sessions.length} 个实例</Badge>} description="仅托管实例支持接管、延长与停止；外部及归属未知实例严格只读" />
+      <PageHeader
+        title="运行实例"
+        status={<Badge tone="active" dot>{sessions.length} 个实例</Badge>}
+        description="仅托管实例支持接管、延长与停止；外部及归属未知实例严格只读"
+      />
       <StaleDataBanner
-        updatedAt={activeSession?.metrics.sampled_at}
+        updatedAt={activeSession.metrics.sampled_at}
         onRefresh={() => void refetch()}
         isFetching={isFetching}
       />
 
-      {/* Sessions Table / Mobile Cards */}
-      <Panel>
-        <PanelHeader
-          title={`运行实例 (${sessions.length})`}
-          description="仅托管实例支持接管、延长与停止；外部及归属未知实例严格只读"
-        />
+      <SessionListPanel
+        sessions={sessions}
+        activeSessionId={activeSession.id}
+        onSelectSession={setSelectedId}
+      />
 
-        <DataTable wrapperClassName="hidden md:block">
-          <DataTableHeader>
-            <tr>
-              <DataTableHead>实例 ID</DataTableHead>
-              <DataTableHead>归属</DataTableHead>
-              <DataTableHead>GPU</DataTableHead>
-              <DataTableHead>状态</DataTableHead>
-              <DataTableHead>区域</DataTableHead>
-              <DataTableHead align="right">运行时间</DataTableHead>
-              <DataTableHead align="right">消耗速率</DataTableHead>
-              <DataTableHead align="right">估算消费</DataTableHead>
-              <DataTableHead align="right">截止倒计时</DataTableHead>
-            </tr>
-          </DataTableHeader>
-          <DataTableBody>
-            {sessions.map((session) => {
-              const isSelected = activeSession?.id === session.id
-              return (
-                <DataTableRow
-                  key={session.id}
-                  selected={isSelected}
-                  interactive
-                  onClick={() => setSelectedId(session.id)}
-                >
-                  <DataTableCell mono className="font-medium text-text-primary">
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        setSelectedId(session.id)
-                      }}
-                      className="w-full cursor-pointer text-left font-medium text-text-primary hover:underline"
-                    >
-                      {session.id}
-                    </button>
-                  </DataTableCell>
-                  <DataTableCell>
-                    <Badge tone={SESSION_OWNERSHIP_BADGE[session.ownership].tone}>
-                      {SESSION_OWNERSHIP_BADGE[session.ownership].label}
-                    </Badge>
-                  </DataTableCell>
-                  <DataTableCell className="text-text-secondary">
-                    {session.gpu ?? '未知'}
-                  </DataTableCell>
-                  <DataTableCell>
-                    <Badge tone={SESSION_STATE_BADGE[session.status].tone} dot>
-                      {SESSION_STATE_BADGE[session.status].label}
-                    </Badge>
-                  </DataTableCell>
-                  <DataTableCell mono className="text-text-tertiary">
-                    {session.region ?? '未知'}
-                  </DataTableCell>
-                  <DataTableCell mono align="right" className="text-text-secondary">
-                    {session.uptime_seconds !== null
-                      ? formatDurationSeconds(session.uptime_seconds)
-                      : '不可用'}
-                  </DataTableCell>
-                  <DataTableCell mono align="right" className="text-text-secondary">
-                    {session.rate.cu_per_hour !== null
-                      ? `${formatCuRate(session.rate.cu_per_hour)} (${RATE_SOURCE_LABEL[session.rate.source]})`
-                      : '不可用'}
-                  </DataTableCell>
-                  <DataTableCell mono align="right" className="text-text-primary">
-                    {session.estimated_cu !== null ? formatCu(session.estimated_cu) : '不可用'}
-                  </DataTableCell>
-                  <DataTableCell mono align="right" className="text-accent-text">
-                    <SessionDeadlineCountdown
-                      claimBy={session.claim_by}
-                      stopAt={session.stop_at}
-                    />
-                  </DataTableCell>
-                </DataTableRow>
-              )
-            })}
-          </DataTableBody>
-        </DataTable>
-
-        {/* Mobile Cards */}
-        <div className="divide-y divide-border-subtle md:hidden">
-          {sessions.map((session) => {
-            const isSelected = activeSession?.id === session.id
-            return (
-              <button
-                key={session.id}
-                type="button"
-                onClick={() => setSelectedId(session.id)}
-                className={cn(
-                  'w-full px-4 py-3 text-left text-xs transition-colors',
-                  isSelected ? 'bg-accent-muted/35' : 'hover:bg-bg-subtle/40',
-                )}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="mono-num min-w-0 truncate font-semibold text-text-primary">
-                    {session.id}
-                  </span>
-                  <div className="flex shrink-0 items-center gap-1.5">
-                    <Badge tone={SESSION_OWNERSHIP_BADGE[session.ownership].tone}>
-                      {SESSION_OWNERSHIP_BADGE[session.ownership].label}
-                    </Badge>
-                    <Badge tone="neutral">{session.gpu ?? '未知'}</Badge>
-                  </div>
-                </div>
-                <div className="mono-num mt-1.5 flex items-center justify-between text-text-secondary">
-                  <span>{session.region ?? '未知区域'}</span>
-                  <span>
-                    {session.rate.cu_per_hour !== null
-                      ? formatCuRate(session.rate.cu_per_hour)
-                      : '费率不可用'}
-                  </span>
-                </div>
-                <div className="mono-num mt-1 flex items-center justify-between text-caption text-text-tertiary">
-                  <span>状态：{SESSION_STATE_BADGE[session.status].label}</span>
-                  <span className="text-accent-text">
-                    <SessionDeadlineCountdown
-                      claimBy={session.claim_by}
-                      stopAt={session.stop_at}
-                    />
-                  </span>
-                </div>
-              </button>
-            )
-          })}
-        </div>
-      </Panel>
-
-      {/* Selected Session Detail */}
-      {activeSession ? (
-        <div className="space-y-4">
-          {/* Top Tier: 8-col Telemetry + Action Toolbar paired with 4-col Secure Access */}
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 lg:items-stretch">
-            <Panel className="flex h-full flex-col lg:col-span-8">
-              <PanelHeader
-                title={
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="mono-num break-all">{activeSession.id}</span>
-                    <Badge tone="neutral">
-                      {liveMetrics?.gpu_name ?? activeSession.gpu ?? '未知 GPU'}
-                    </Badge>
-                    <Badge tone={metricsSourceInfo.tone}>{metricsSourceInfo.label}</Badge>
-                    {!isPilotOwned ? (
-                      <Badge tone="warn">
-                        <Lock className="h-3 w-3" />
-                        只读（{SESSION_OWNERSHIP_LABEL[activeSession.ownership]}）
-                      </Badge>
-                    ) : null}
-                  </div>
-                }
-                description={`守护进程：${SESSION_WATCHDOG_LABEL[activeSession.watchdog]} · 费率来源：${RATE_SOURCE_LABEL[activeSession.rate.source]}${liveMetrics?.sampled_at ? ` · 采样时间：${formatDateTime(liveMetrics.sampled_at)} (${formatRelativeTime(liveMetrics.sampled_at)})` : ' · 采样时间：不可用'}`}
-              />
-              <SessionActionToolbar
-                session={activeSession}
-                canMutate={canMutate}
-                isRefreshing={metricsQuery.isFetching}
-                isClaiming={claimMutation.isPending}
-                isExtending={extendMutation.isPending}
-                onRefresh={() => void metricsQuery.refetch()}
-                onClaim={() => claimMutation.mutate(activeSession.id)}
-                onExtend={(minutes) =>
-                  extendMutation.mutate({ id: activeSession.id, minutes })
-                }
-                onRequestStop={() => setStopTarget(activeSession)}
-              />
-              <PanelBody className="flex-1 space-y-4">
-                <MetricsStaleBanner
-                  isError={metricsQuery.isError}
-                  sampledAt={liveMetrics?.sampled_at}
-                />
-
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <PercentTelemetryBar
-                    label="GPU 使用率"
-                    percent={liveMetrics?.gpu_percent}
-                  />
-                  <VramTelemetryBar
-                    vramUsedGb={vramUsedGb}
-                    vramTotalGb={vramTotalGb}
-                  />
-                  <PercentTelemetryBar
-                    label="CPU 使用率"
-                    percent={liveMetrics?.cpu_percent}
-                  />
-                  <PercentTelemetryBar
-                    label="内存占用"
-                    percent={liveMetrics?.memory_percent}
-                    tone="info"
-                  />
-                  <PercentTelemetryBar
-                    label="磁盘占用"
-                    percent={liveMetrics?.disk_percent}
-                    className="sm:col-span-2"
-                  />
-                </div>
-              </PanelBody>
-            </Panel>
-
-            <Panel className="flex h-full flex-col lg:col-span-4">
-              <PanelHeader title="安全访问入口" />
-              <PanelBody className="flex flex-1 flex-col justify-between gap-4 text-xs">
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between rounded-md border border-border-subtle px-3 py-2.5">
-                    <span className="flex items-center gap-2 text-text-secondary">
-                      <Shield className="h-4 w-4 text-accent-text" />
-                      访问模式
-                    </span>
-                    <Badge tone={activeSession.access === 'private_tunnel' ? 'active' : 'neutral'}>
-                      {SESSION_ACCESS_LABEL[activeSession.access]}
-                    </Badge>
-                  </div>
-                  <p className="rounded-md border border-border-subtle bg-bg-subtle/40 p-3 leading-relaxed text-text-tertiary">
-                    {activeSession.access === 'private_tunnel'
-                      ? '本实例仅支持由管理员维护的私密隧道端口转发，不暴露公共端口链接。'
-                      : '当前实例未建立私密访问隧道或不属于 Colab Pilot 托管范围。'}
-                  </p>
-                </div>
-                {isPilotOwned ? (
-                  <div className="border-t border-border-subtle pt-3">
-                    <Button asChild variant="secondary" size="sm" className="min-h-[36px] w-full sm:min-h-0">
-                      <Link
-                        to={`/deploy?session_id=${encodeURIComponent(activeSession.id)}`}
-                        onClick={() => setDeploySelection({ sessionId: activeSession.id })}
-                      >
-                        <Terminal className="h-3.5 w-3.5" />
-                        前往应用部署页
-                      </Link>
-                    </Button>
-                  </div>
-                ) : null}
-              </PanelBody>
-            </Panel>
-          </div>
-
-          {/* Bottom Tier: Full-width Instance Logs */}
-          <LogViewer
-            logs={logsPage?.items ?? EMPTY_LOGS}
-            title={`实例日志 · ${activeSession.id}`}
-            maxHeightClass="max-h-96"
-            isLoading={logsLoading}
-            isError={logsError}
-            errorMessage={formatApiError(logsErr, '无法加载实例日志，请重试')}
-            onRetry={() => void refetchLogs()}
-            isRetrying={logsFetching}
-          />
-        </div>
-      ) : null}
+      <SessionDetailPanel
+        session={activeSession}
+        provider={health?.provider}
+        liveMetrics={liveMetrics}
+        metricsIsFetching={metricsQuery.isFetching}
+        metricsIsError={metricsQuery.isError}
+        onRefreshMetrics={() => void metricsQuery.refetch()}
+        isClaiming={claimMutation.isPending}
+        isExtending={extendMutation.isPending}
+        onClaim={(id) => claimMutation.mutate(id)}
+        onExtend={(id, minutes) => extendMutation.mutate({ id, minutes })}
+        onRequestStop={setStopTarget}
+        onSelectForDeploy={(id) => setDeploySelection({ sessionId: id })}
+        logs={logsPage?.items}
+        logsLoading={logsLoading}
+        logsError={logsError}
+        logsErr={logsErr}
+        logsFetching={logsFetching}
+        onRetryLogs={() => void refetchLogs()}
+      />
 
       <StopSessionConfirmDialog
         session={stopTarget}
