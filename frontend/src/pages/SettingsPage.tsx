@@ -1,12 +1,15 @@
 import * as React from 'react'
-import { useSearchParams } from 'react-router'
+import { useLocation, useNavigate, useSearchParams } from 'react-router'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { AccountSettingsTab } from '@/components/settings/AccountSettingsTab'
+import { isSettingsDraftDirty } from '@/components/settings/policySettingsState'
 import { PolicySettingsTab } from '@/components/settings/PolicySettingsTab'
 import { SecuritySettingsTab } from '@/components/settings/SecuritySettingsTab'
 import { SystemSettingsTab } from '@/components/settings/SystemSettingsTab'
 import { TelegramSettingsTab } from '@/components/settings/TelegramSettingsTab'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/Tabs'
+import { useSettings } from '@/hooks'
+import type { Settings } from '@/types/api'
 
 type SettingsTab = 'policy' | 'security' | 'account' | 'telegram' | 'system'
 
@@ -34,8 +37,36 @@ function resolveSettingsTab(raw: string | null): SettingsTab {
 }
 
 export function SettingsPage() {
-  const [searchParams, setSearchParams] = useSearchParams()
-  const activeTab = resolveSettingsTab(searchParams.get('tab'))
+  const location = useLocation()
+  const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+  const { data: settingsData } = useSettings()
+  const [policyDraftOverride, setPolicyDraftOverride] = React.useState<Partial<Settings>>({})
+
+  const isPolicyHash = location.hash === '#default-policy'
+  const activeTab: SettingsTab = isPolicyHash
+    ? 'policy'
+    : resolveSettingsTab(searchParams.get('tab'))
+
+  const isPolicyDirty = React.useMemo(() => {
+    if (!settingsData || Object.keys(policyDraftOverride).length === 0) return false
+    return isSettingsDraftDirty(settingsData, { ...settingsData, ...policyDraftOverride })
+  }, [settingsData, policyDraftOverride])
+
+  React.useEffect(() => {
+    if (!isPolicyHash || !searchParams.has('tab')) return
+    const nextParams = new URLSearchParams(searchParams)
+    nextParams.delete('tab')
+    const nextSearch = nextParams.toString()
+    void navigate(
+      {
+        pathname: location.pathname,
+        search: nextSearch ? `?${nextSearch}` : '',
+        hash: location.hash,
+      },
+      { replace: true },
+    )
+  }, [isPolicyHash, location.hash, location.pathname, navigate, searchParams])
 
   const handleTabChange = React.useCallback(
     (next: SettingsTab) => {
@@ -45,13 +76,21 @@ export function SettingsPage() {
       } else {
         nextParams.set('tab', next)
       }
-      setSearchParams(nextParams, { replace: true })
+      const nextSearch = nextParams.toString()
+      void navigate(
+        {
+          pathname: location.pathname,
+          search: nextSearch ? `?${nextSearch}` : '',
+          hash: '',
+        },
+        { replace: true },
+      )
     },
-    [searchParams, setSearchParams],
+    [location.pathname, navigate, searchParams],
   )
 
   return (
-    <div className="space-y-4 max-w-4xl">
+    <div className="mx-auto max-w-5xl space-y-4">
       <PageHeader
         title="系统设置"
         description="统一管理默认调度策略、Passkey 安全凭据、Google 账号、Telegram 通知与系统状态"
@@ -71,15 +110,26 @@ export function SettingsPage() {
             <TabsTrigger
               key={item.value}
               value={item.value}
-              className="shrink-0 whitespace-nowrap"
+              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap"
             >
-              {item.label}
+              <span>{item.label}</span>
+              {item.value === 'policy' && isPolicyDirty ? (
+                <span
+                  data-testid="policy-tab-dirty-dot"
+                  title="有未保存更改"
+                  aria-hidden="true"
+                  className="h-1.5 w-1.5 rounded-full bg-status-warn"
+                />
+              ) : null}
             </TabsTrigger>
           ))}
         </TabsList>
 
         <TabsContent value="policy">
-          <PolicySettingsTab />
+          <PolicySettingsTab
+            draftOverride={policyDraftOverride}
+            onDraftOverrideChange={setPolicyDraftOverride}
+          />
         </TabsContent>
 
         <TabsContent value="security">

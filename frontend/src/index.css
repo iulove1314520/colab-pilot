@@ -103,6 +103,10 @@
   }
 }
 
+@utility bottom-mobile-nav-offset {
+  bottom: calc(54px + env(safe-area-inset-bottom, 0px) + 0.75rem);
+}
+
 /* Subtle custom scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
