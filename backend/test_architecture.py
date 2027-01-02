@@ -63,16 +63,17 @@ MODULE_LAYERS: dict[str, str] = {
     "colab_lease_accounting": "domain_policies",
     "colab_watchdog": "domain_policies",
     "deployments": "domain_policies",
+    "google_refresh": "domain_policies",
     "web_auth": "domain_policies",
     # Layer 3: runtime_orchestration
     "colab_runtime": "runtime_orchestration",
+    "google_access": "runtime_orchestration",
     "runtime": "runtime_orchestration",
     # Layer 4: app_surfaces
     "api_common": "app_surfaces",
     "app_routes": "app_surfaces",
     "auth_routes": "app_surfaces",
-    "google_access": "app_surfaces",
-    "google_refresh": "app_surfaces",
+    "google_routes": "app_surfaces",
     "http_security": "app_surfaces",
     "main": "app_surfaces",
     "mock_api": "app_surfaces",
@@ -266,6 +267,7 @@ def test_api_common_module_boundaries():
         "api_common": {
             "mock_api",
             "google_access",
+            "google_routes",
             "colab_runtime",
             "colab_allocation",
             "colab_lease",
@@ -275,7 +277,8 @@ def test_api_common_module_boundaries():
         },
         "app_routes": {"mock_api"},
         "google_access": {"mock_api"},
-        "mock_api": {"google_access", "colab_runtime"},
+        "google_routes": {"mock_api"},
+        "mock_api": {"google_access", "google_routes", "colab_runtime"},
     }
     for mod, disallowed in forbidden.items():
         path = BACKEND_DIR / f"{mod}.py"
@@ -309,7 +312,7 @@ def test_shared_routes_defined_canonically_in_api_common():
     missing = sorted(canonical_routes - api_common_routes)
     assert not missing, f"api_common.py is missing canonical routes: {missing}"
 
-    for mod in ("mock_api", "google_access"):
+    for mod in ("mock_api", "google_routes"):
         mod_routes = _route_decorator_paths(BACKEND_DIR / f"{mod}.py")
         duplicated = sorted(mod_routes & canonical_routes)
         assert not duplicated, (
@@ -355,7 +358,7 @@ def test_storage_and_domain_services_do_not_depend_on_fastapi_or_request():
         "api_common",
         "app_routes",
         "auth_routes",
-        "google_access",
+        "google_routes",
         "http_security",
         "main",
         "mock_api",
@@ -382,25 +385,6 @@ def test_storage_and_domain_services_do_not_depend_on_fastapi_or_request():
                     assert not _annotation_mentions_request(arg.annotation), (
                         f"{path.name}:{node.lineno} ({node.name}) must not accept HTTP Request parameter"
                     )
-
-    # GoogleAccess service methods in google_access.py must not accept HTTP Request.
-    ga_path = BACKEND_DIR / "google_access.py"
-    ga_tree = ast.parse(ga_path.read_text(encoding="utf-8"), filename=str(ga_path))
-    for node in ga_tree.body:
-        if isinstance(node, ast.ClassDef) and node.name == "GoogleAccess":
-            for item in node.body:
-                if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                    for arg in [
-                        *item.args.posonlyargs,
-                        *item.args.args,
-                        *item.args.kwonlyargs,
-                    ]:
-                        assert (
-                            arg.arg != "request"
-                            and not _annotation_mentions_request(arg.annotation)
-                        ), (
-                            f"GoogleAccess.{item.name} must accept CommandContext, not HTTP request"
-                        )
 
     # tg_request stub must remain removed.
     for mod in ("telegram_commands", "telegram_bot"):

@@ -87,9 +87,12 @@ def _mount_routers(
         auth_routes.router(auth_svc),
     ]
     if db:
-        import google_access
+        if access:
+            import google_routes
 
-        routers.append(google_access.router(access) if access else mock_api.router(db))
+            routers.append(google_routes.router(access))
+        else:
+            routers.append(mock_api.router(db))
     implemented = {
         (route.path, method)
         for router in routers

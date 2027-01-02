@@ -7,20 +7,10 @@ from pathlib import Path
 from time import monotonic
 
 from cryptography.fernet import Fernet, InvalidToken
-from fastapi import APIRouter, Request
 from google.auth.transport.requests import AuthorizedSession
 from google.oauth2.credentials import Credentials
 
-import runtime
 import runtime_common
-import templates
-from api_common import (
-    Pagination,
-    mount_mutations,
-    mount_provider_queries,
-    mount_readonly,
-    mount_session_queries,
-)
 from colab_errors import handle_colab_error
 from colab_runtime import ColabRuntime
 from google_refresh import (
@@ -32,19 +22,14 @@ from google_refresh import (
     exchange,
     fetch_colab_snapshot,
     fetch_userinfo,
-    list_hardware,
-    merged_sessions_page,
     read_degraded,
     refresh_credentials,
     remote_session,
     start_flow,
     translate,
 )
-from google_refresh import SCOPES as SCOPES
-from http_security import command_context
-from models import Account, Ack, Exchange, Session, Task
+from models import Account, Ack, Session, Task
 from primitives import CommandContext, Problem, now
-from telemetry import enrich
 
 
 class ReadSession(AuthorizedSession):
@@ -308,76 +293,3 @@ class GoogleAccess:
 
     def read_degraded(self):
         return read_degraded(self)
-
-
-def router(access):
-    api = APIRouter(prefix="/api/v1")
-
-    @api.post("/auth/google/start")
-    def start(request: Request):
-        return access.start(command_context(request))
-
-    @api.post("/auth/google/complete")
-    def complete(request: Request, data: Exchange):
-        return access.complete(command_context(request), data)
-
-    @api.post("/accounts/{id}/logout")
-    def logout(request: Request, id: str):
-        return access.logout(command_context(request), id)
-
-    def read_account():
-        return access.read_degraded()[0]
-
-    def get_session(id: str):
-        with access.db.transaction() as store:
-            local = store.get(Session, id, False)
-        if local is not None and local.status != "released":
-            return local
-        _, remote = access.read_degraded()
-        match = next((item for item in remote if item.id == id), local)
-        if match is None:
-            raise Problem("not_found", 404)
-        return match
-
-    mount_provider_queries(
-        api,
-        get_account=read_account,
-        list_hardware=lambda: list_hardware(access.allow_allocate),
-        preflight=access.runtime.preflight,
-    )
-    mount_session_queries(
-        api,
-        sessions_page=lambda **kw: merged_sessions_page(access, **kw),
-        get_session=get_session,
-        project_session=lambda item: enrich(runtime.snapshot(item, now())),
-    )
-    if access.allow_allocate:
-        mount_mutations(
-            api,
-            schedule=access.runtime.schedule,
-            control=access.runtime.control,
-            adjust_wait=access.runtime.adjust_wait,
-            manage=access.runtime.manage,
-        )
-
-    mount_readonly(
-        api,
-        access.db,
-        session_exists=lambda sid: any(
-            item.id == sid for item in access.read_degraded()[1]
-        ),
-    )
-    templates.mount(
-        api,
-        access.db,
-        Pagination,
-        allow_deploy=access.allow_allocate,
-        deploy_handlers=(
-            access.runtime.start_deployment,
-            access.runtime.cancel_deployment,
-            access.runtime.redeploy,
-        )
-        if access.allow_allocate
-        else None,
-    )
-    return api
