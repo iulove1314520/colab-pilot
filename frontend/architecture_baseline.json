@@ -3,7 +3,6 @@
   "components_to_api": [],
   "complexity": {
     "src/api/client.ts": 23,
-    "src/components/deploy/schemaUtils.ts": 19,
     "src/components/layout/TopHeader.tsx": 16,
     "src/components/scheduler/ActiveTaskPanel.tsx": 21,
     "src/pages/DashboardPage.tsx": 44,
@@ -12,8 +11,6 @@
   },
   "max_lines": {
     "src/components/auth/LoginGate.tsx": 404,
-    "src/components/deploy/DeployConfigPanel.tsx": 404,
-    "src/components/deploy/useDeployWorkflow.ts": 450,
     "src/lib/domainLabels.ts": 453
   }
 }

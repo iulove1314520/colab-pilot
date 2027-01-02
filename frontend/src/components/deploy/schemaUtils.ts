@@ -53,7 +53,7 @@ export function getSchemaDefaults(
   return result
 }
 
-function validateStringField(
+function validateStringParam(
   prop: JsonSchemaProperty,
   label: string,
   str: string,
@@ -78,7 +78,7 @@ function validateStringField(
   return undefined
 }
 
-function validateNumericField(
+function validateNumericParam(
   prop: JsonSchemaProperty,
   label: string,
   val: ScalarParamValue,
@@ -91,6 +91,39 @@ function validateNumericField(
   return undefined
 }
 
+function validateEnumParam(
+  prop: JsonSchemaProperty,
+  label: string,
+  val: ScalarParamValue,
+): string | undefined {
+  if (prop.enum && prop.enum.length > 0 && !prop.enum.includes(val)) {
+    return `${label} 必须是允许的选项之一`
+  }
+  return undefined
+}
+
+function validateSingleParam(
+  prop: JsonSchemaProperty,
+  label: string,
+  val: ScalarParamValue | undefined,
+  isRequired: boolean,
+): string | undefined {
+  const isEmpty = val === undefined || val === null || val === ''
+  if (isRequired && isEmpty) {
+    return `${label} 为必填项`
+  }
+  if (val === undefined || val === '') return undefined
+
+  let error: string | undefined
+  if (prop.type === 'string') {
+    error = validateStringParam(prop, label, String(val)) ?? error
+  }
+  if (prop.type === 'integer' || prop.type === 'number') {
+    error = validateNumericParam(prop, label, val) ?? error
+  }
+  return validateEnumParam(prop, label, val) ?? error
+}
+
 export function validateSchemaParams(
   schema: JsonSchemaObject,
   values: Record<string, ScalarParamValue>,
@@ -100,28 +133,9 @@ export function validateSchemaParams(
   const required = new Set(schema.required ?? [])
 
   for (const [key, prop] of Object.entries(props)) {
-    const val = values[key]
-    const label = prop.title ?? key
-
-    if (required.has(key) && (val === undefined || val === null || val === '')) {
-      errors[key] = `${label} 为必填项`
-      continue
-    }
-
-    if (val === undefined || val === '') continue
-
-    if (prop.type === 'string') {
-      const stringErr = validateStringField(prop, label, String(val))
-      if (stringErr) errors[key] = stringErr
-    }
-
-    if (prop.type === 'integer' || prop.type === 'number') {
-      const numericErr = validateNumericField(prop, label, val)
-      if (numericErr) errors[key] = numericErr
-    }
-
-    if (prop.enum && prop.enum.length > 0 && !prop.enum.includes(val)) {
-      errors[key] = `${label} 必须是允许的选项之一`
+    const err = validateSingleParam(prop, prop.title ?? key, values[key], required.has(key))
+    if (err) {
+      errors[key] = err
     }
   }
 
