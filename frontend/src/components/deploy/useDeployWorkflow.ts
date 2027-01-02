@@ -3,16 +3,17 @@ import { useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 import {
   CLAIM_ERROR_OVERRIDES,
+  FORM_VALIDATION_ERROR_MESSAGE,
+  buildTemplateUpdatePayload,
   executeDeployFlow,
   isDeploymentStatusActive,
   resolveSelectedSession,
+  validateAndPickFormParams,
   type DirtyDeployMode,
 } from '@/components/deploy/deployFlow'
 import {
   getDirtySchemaKeys,
   getSchemaDefaults,
-  pickAllowedSchemaParams,
-  validateSchemaParams,
 } from '@/components/deploy/schemaUtils'
 import {
   useCancelDeployment,
@@ -30,10 +31,27 @@ import {
 } from '@/hooks'
 import { formatApiError, KIND_LABELS } from '@/lib/domainLabels'
 import { useDraftStore } from '@/stores/draftStore'
-import type { Kind, ScalarParamValue } from '@/types/api'
+import type { Kind, PluginSchema, ScalarParamValue } from '@/types/api'
 
 function isAnyPending(...flags: boolean[]): boolean {
   return flags.some(Boolean)
+}
+
+function prepareSavableFormParams(
+  activeSchema: PluginSchema,
+  formValues: Record<string, ScalarParamValue>,
+  setFormErrors: (errors: Record<string, string>) => void,
+): Record<string, ScalarParamValue> | null {
+  if (!activeSchema.can_save) {
+    toast.error('该应用类型当前不支持保存模板')
+    return null
+  }
+  const cleanParams = validateAndPickFormParams(activeSchema, formValues, setFormErrors)
+  if (!cleanParams) {
+    toast.error(FORM_VALIDATION_ERROR_MESSAGE)
+    return null
+  }
+  return cleanParams
 }
 
 export function useDeployWorkflow() {
@@ -202,21 +220,6 @@ export function useDeployWorkflow() {
     },
   }
 
-  const validateCurrentForm = React.useCallback(() => {
-    if (!activeSchema) {
-      toast.error('未选择应用类型')
-      return null
-    }
-    const errs = validateSchemaParams(activeSchema.parameters_schema, formValues)
-    if (Object.keys(errs).length > 0) {
-      setFormErrors(errs)
-      toast.error('请先修正表单参数校验错误')
-      return null
-    }
-    setFormErrors({})
-    return pickAllowedSchemaParams(activeSchema.parameters_schema, formValues)
-  }, [activeSchema, formValues])
-
   const saveTemplateMutation = {
     isPending: saveAsNewBase.isPending,
     mutate: () => {
@@ -224,11 +227,7 @@ export function useDeployWorkflow() {
         toast.error('未选择应用类型')
         return
       }
-      if (!activeSchema.can_save) {
-        toast.error('该应用类型当前不支持保存模板')
-        return
-      }
-      const cleanParams = validateCurrentForm()
+      const cleanParams = prepareSavableFormParams(activeSchema, formValues, setFormErrors)
       if (!cleanParams) return
       const fallbackName = selectedTemplate
         ? `${selectedTemplate.name} (副本)`
@@ -251,21 +250,11 @@ export function useDeployWorkflow() {
         toast.error('请先选择要更新的已保存模板')
         return
       }
-      if (!activeSchema.can_save) {
-        toast.error('该应用类型当前不支持保存模板')
-        return
-      }
-      const cleanParams = validateCurrentForm()
+      const cleanParams = prepareSavableFormParams(activeSchema, formValues, setFormErrors)
       if (!cleanParams) return
-      updateTemplateBase.mutate({
-        id: selectedTemplate.id,
-        input: {
-          name: selectedTemplate.name,
-          kind: activeSchema.kind,
-          parameters: cleanParams,
-          plugin: selectedTemplate.plugin,
-        },
-      })
+      updateTemplateBase.mutate(
+        buildTemplateUpdatePayload(selectedTemplate, activeSchema.kind, cleanParams),
+      )
     },
   }
 
