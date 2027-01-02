@@ -19,6 +19,8 @@ export function sanitizeNonSensitiveParams(
   return clean
 }
 
+export type PolicySource = 'system' | 'custom'
+
 export interface SchedulerFormDraft {
   mode: 'single' | 'priority'
   accountId: string
@@ -50,15 +52,68 @@ export const DEFAULT_SCHEDULER_DRAFT: SchedulerFormDraft = {
   policy: DEFAULT_POLICY,
 }
 
+export function clonePolicyDraft(policy: Policy): Policy {
+  return {
+    ...policy,
+    priority: policy.priority.map((c) => ({ ...c })),
+    retry: { ...policy.retry },
+  }
+}
+
+export function modeFromPolicy(policy: Policy): 'single' | 'priority' {
+  return policy.priority.length === 1 ? 'single' : 'priority'
+}
+
+function isSameRetry(a: Policy['retry'], b: Policy['retry']): boolean {
+  return (
+    a.initial_seconds === b.initial_seconds &&
+    a.cap_seconds === b.cap_seconds &&
+    a.multiplier === b.multiplier &&
+    a.jitter_fraction === b.jitter_fraction
+  )
+}
+
+export function isSamePolicy(a: Policy, b: Policy): boolean {
+  if (
+    a.min_vram_mib !== b.min_vram_mib ||
+    a.max_cu_per_hour !== b.max_cu_per_hour ||
+    a.max_wait_seconds !== b.max_wait_seconds ||
+    a.priority.length !== b.priority.length ||
+    !isSameRetry(a.retry, b.retry)
+  ) {
+    return false
+  }
+  return a.priority.every(
+    (item, idx) =>
+      item.gpu === b.priority[idx].gpu && item.min_vram_mib === b.priority[idx].min_vram_mib,
+  )
+}
+
+function inferMigratedPolicySource(persisted: Partial<DraftState>): PolicySource {
+  if (persisted.policySource === 'system' || persisted.policySource === 'custom') {
+    return persisted.policySource
+  }
+  const legacyDraft = persisted.schedulerDraft
+  if (!legacyDraft || !legacyDraft.policy || !legacyDraft.policy.retry) {
+    return 'system'
+  }
+  const matchesLegacyDefault =
+    (legacyDraft.mode ?? 'priority') === DEFAULT_SCHEDULER_DRAFT.mode &&
+    isSamePolicy(legacyDraft.policy, DEFAULT_POLICY)
+  return matchesLegacyDefault ? 'system' : 'custom'
+}
+
 interface DraftState {
   schedulerDraft: SchedulerFormDraft
+  policySource: PolicySource
   lastSubmittedScheduler: SchedulerFormDraft | null
   deploySelectedSessionId: string
   deploySelectedTemplateId: string
   deploySelectedKind: Kind | ''
   updateSchedulerDraft: (patch: Partial<SchedulerFormDraft>) => void
   updateSchedulerPolicy: (patch: Partial<Policy>) => void
-  setSchedulerDraft: (draft: SchedulerFormDraft) => void
+  setSchedulerDraft: (draft: SchedulerFormDraft, source?: PolicySource) => void
+  resetSchedulerPolicyToSystem: (systemPolicy: Policy | null) => void
   recordLastSubmittedScheduler: (draft: SchedulerFormDraft) => void
   setDeploySelection: (patch: { sessionId?: string; templateId?: string; kind?: Kind | '' }) => void
   clearDeletedTemplate: (templateId: string) => void
@@ -68,24 +123,43 @@ export const useDraftStore = create<DraftState>()(
   persist(
     (set) => ({
       schedulerDraft: DEFAULT_SCHEDULER_DRAFT,
+      policySource: 'system',
       lastSubmittedScheduler: null,
       deploySelectedSessionId: '',
       deploySelectedTemplateId: '',
       deploySelectedKind: '',
       updateSchedulerDraft: (patch) =>
-        set((state) => ({
-          schedulerDraft: { ...state.schedulerDraft, ...patch },
-        })),
+        set((state) => {
+          const mutatesPolicy = patch.mode !== undefined || patch.policy !== undefined
+          return {
+            schedulerDraft: { ...state.schedulerDraft, ...patch },
+            policySource: mutatesPolicy ? 'custom' : state.policySource,
+          }
+        }),
       updateSchedulerPolicy: (patch) =>
         set((state) => ({
           schedulerDraft: {
             ...state.schedulerDraft,
             policy: { ...state.schedulerDraft.policy, ...patch },
           },
+          policySource: 'custom',
         })),
-      setSchedulerDraft: (draft) =>
+      setSchedulerDraft: (draft, source = 'custom') =>
         set({
           schedulerDraft: draft,
+          policySource: source,
+        }),
+      resetSchedulerPolicyToSystem: (systemPolicy) =>
+        set((state) => {
+          const nextPolicy = clonePolicyDraft(systemPolicy ?? DEFAULT_POLICY)
+          return {
+            schedulerDraft: {
+              ...state.schedulerDraft,
+              mode: modeFromPolicy(nextPolicy),
+              policy: nextPolicy,
+            },
+            policySource: 'system',
+          }
         }),
       recordLastSubmittedScheduler: (draft) =>
         set({
@@ -125,11 +199,20 @@ export const useDraftStore = create<DraftState>()(
       name: 'colab-pilot-non-sensitive-drafts-v3',
       partialize: (state) => ({
         schedulerDraft: state.schedulerDraft,
+        policySource: state.policySource,
         lastSubmittedScheduler: state.lastSubmittedScheduler,
         deploySelectedSessionId: state.deploySelectedSessionId,
         deploySelectedTemplateId: state.deploySelectedTemplateId,
         deploySelectedKind: state.deploySelectedKind,
       }),
+      merge: (persistedState, currentState) => {
+        const persisted = (persistedState ?? {}) as Partial<DraftState>
+        return {
+          ...currentState,
+          ...persisted,
+          policySource: inferMigratedPolicySource(persisted),
+        }
+      },
     },
   ),
 )

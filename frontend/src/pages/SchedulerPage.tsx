@@ -30,6 +30,10 @@ function ImmediateTaskWorkspace({
 
   const {
     draft,
+    isPolicyCustomized,
+    systemDefaultPolicy,
+    settingsLoading,
+    settingsError,
     lastSubmitted,
     accounts,
     activeAccountId,
@@ -53,6 +57,7 @@ function ImmediateTaskWorkspace({
     handleMovePriority,
     handleReorderPriority,
     handleUpdateCandidateMinVram,
+    handleResetPolicyToSystemDefault,
     handleRestoreLastSubmitted,
     preflightMutation,
     startMutation,
@@ -142,6 +147,10 @@ function ImmediateTaskWorkspace({
         <div className="lg:col-span-5">
           <SchedulerPolicyPanel
             draft={draft}
+            isPolicyCustomized={isPolicyCustomized}
+            systemDefaultPolicy={systemDefaultPolicy}
+            settingsLoading={settingsLoading}
+            settingsError={settingsError}
             hasLastSubmitted={Boolean(lastSubmitted)}
             accounts={accounts}
             activeAccountId={activeAccountId}
@@ -152,6 +161,7 @@ function ImmediateTaskWorkspace({
             isTaskInFlight={isTaskInFlight}
             isPreflighting={preflightMutation.isPending}
             isStarting={startMutation.isPending}
+            onResetPolicyToSystemDefault={handleResetPolicyToSystemDefault}
             onRestoreLastSubmitted={handleRestoreLastSubmitted}
             onUpdateDraft={updateDraft}
             onUpdatePolicy={updatePolicy}

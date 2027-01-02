@@ -137,6 +137,7 @@ describe('Scheduler finished diagnostics banner, drawer, and advanced policy dis
     fetchHandle = installApiFetchMock()
     useDraftStore.setState({
       schedulerDraft: DEFAULT_SCHEDULER_DRAFT,
+      policySource: 'system',
       lastSubmittedScheduler: null,
     })
   })
@@ -264,8 +265,8 @@ describe('Scheduler finished diagnostics banner, drawer, and advanced policy dis
     expect(
       screen.getByText(/单卡最低显存高于全局设置时，以单卡要求为准/),
     ).toBeInTheDocument()
-    const l4VramInput = screen.getByLabelText('L4 最低显存 (GB)')
-    await user.type(l4VramInput, '22')
+    const g4VramInput = await screen.findByLabelText('G4 最低显存 (GB)')
+    await user.type(g4VramInput, '22')
 
     // Use wait preset chip (30 分钟 -> 1800s) then edit manually to 90 minutes (5400s)
     await user.click(screen.getByRole('button', { name: '30 分钟' }))
@@ -294,7 +295,7 @@ describe('Scheduler finished diagnostics banner, drawer, and advanced policy dis
     expect(preflightBody.policy?.max_wait_seconds).toBe(5400)
     expect(preflightBody.policy?.min_vram_mib).toBe(16384)
     expect(preflightBody.policy?.retry.initial_seconds).toBe(45)
-    expect(preflightBody.policy?.priority.find((c) => c.gpu === 'L4')?.min_vram_mib).toBe(22528)
+    expect(preflightBody.policy?.priority.find((c) => c.gpu === 'G4')?.min_vram_mib).toBe(22528)
 
     // Submit task -> records lastSubmittedScheduler
     await user.click(within(policyPanel).getByRole('button', { name: /开始自动调度申请 GPU/ }))
