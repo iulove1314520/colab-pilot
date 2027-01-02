@@ -19,7 +19,10 @@ from models import (
     Candidate,
     Gpu,
     Log,
+    Metrics,
     Policy,
+    Rate,
+    Session,
     Settings,
     Task,
     TaskState,
@@ -429,7 +432,7 @@ def test_migration_002_upgrades_legacy_001_db_with_non_json_warning(tmp_path):
     try:
         with db.transaction(True) as store:
             version = store._sql("SELECT version_num FROM alembic_version").scalar()
-            assert version == "002"
+            assert version == "003"
             existing_indexes = set(
                 store._sql(
                     "SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='records'"
@@ -459,6 +462,205 @@ def test_migration_002_upgrades_legacy_001_db_with_non_json_warning(tmp_path):
             assert expected_indexes.isdisjoint(remaining_indexes)
     finally:
         db.engine.dispose()
+
+
+def _make_session(
+    session_id: str,
+    *,
+    gpu: str | None = "T4",
+    started_at: datetime | None,
+    ended_at: datetime | None,
+) -> Session:
+    return Session(
+        id=session_id,
+        account_id="mock",
+        task_id="task-1",
+        ownership="pilot",
+        status="released" if ended_at else "active",
+        gpu=gpu,
+        region="us-central1",
+        metrics=Metrics(
+            source="unavailable",
+            sampled_at=None,
+            gpu_name=None,
+            vram_total_mib=None,
+            vram_used_mib=None,
+            gpu_percent=None,
+            cpu_percent=None,
+            memory_percent=None,
+            disk_percent=None,
+        ),
+        rate=Rate(source="estimated", cu_per_hour=1.5, observed_at=started_at),
+        estimated_cu=None,
+        started_at=started_at,
+        uptime_seconds=None,
+        claim_by=None,
+        stop_at=None,
+        ended_at=ended_at,
+        watchdog="unavailable",
+        access="unavailable",
+    )
+
+
+def test_migration_003_upgrades_legacy_002_db_with_non_json_warning(tmp_path):
+    db_path = tmp_path / "legacy_002.sqlite"
+    t0 = datetime(2026, 12, 31, 10, 0, 0, tzinfo=UTC)
+    legacy_task = _make_task(1, status=TaskState.SUCCEEDED, gpu=Gpu.T4, created_at=t0)
+    legacy_attempt = AttemptRecord(
+        id="att-legacy-003",
+        task_id="task-001",
+        number=1,
+        gpu=Gpu.T4,
+        status="succeeded",
+        started_at=t0,
+        finished_at=t0 + timedelta(seconds=5),
+    )
+    active_session = _make_session("sess-active", started_at=t0, ended_at=None)
+    closed_session = _make_session(
+        "sess-closed", started_at=t0 - timedelta(hours=1), ended_at=t0
+    )
+
+    engine = create_engine(URL.create("sqlite", database=str(db_path)))
+    try:
+        with engine.begin() as conn:
+            command.upgrade(_alembic_config(conn), "002")
+            conn.execute(
+                text(
+                    "INSERT INTO records(kind, id, payload) "
+                    "VALUES('Warning', :id, :payload)"
+                ),
+                {"id": "sess-legacy", "payload": t0.isoformat()},
+            )
+            for kind, obj in (
+                ("Task", legacy_task),
+                ("AttemptRecord", legacy_attempt),
+                ("Session", active_session),
+                ("Session", closed_session),
+            ):
+                conn.execute(
+                    text(
+                        "INSERT INTO records(kind, id, payload) "
+                        "VALUES(:kind, :id, :payload)"
+                    ),
+                    {"kind": kind, "id": obj.id, "payload": obj.model_dump_json()},
+                )
+    finally:
+        engine.dispose()
+
+    indexes_002 = {
+        "ix_records_log_resource_id",
+        "ix_records_attempt_task_id",
+        "ix_records_kind",
+    }
+    indexes_003 = {
+        "ix_records_task_created_at",
+        "ix_records_attempt_started_at",
+        "ix_records_session_active_started_at",
+        "ix_records_session_closed_ended_at",
+    }
+
+    db = Database(db_path)
+    try:
+        with db.transaction(True) as store:
+            assert (
+                store._sql("SELECT version_num FROM alembic_version").scalar() == "003"
+            )
+            existing_indexes = set(
+                store._sql(
+                    "SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='records'"
+                ).scalars()
+            )
+            assert (indexes_002 | indexes_003) <= existing_indexes
+            assert store.record_warning("sess-legacy", t0) is False
+            total, tasks = store.tasks_page(
+                limit=10,
+                offset=0,
+                start=t0 - timedelta(minutes=1),
+                end=t0 + timedelta(minutes=1),
+            )
+            assert total == 1 and [t.id for t in tasks] == [legacy_task.id]
+            assert len(store.analytics_tasks(start=t0 - timedelta(minutes=1))) == 1
+            assert len(store.analytics_attempts(start=t0 - timedelta(minutes=1))) == 1
+            assert len(store.analytics_sessions(start=t0 - timedelta(minutes=1))) == 2
+
+        with db.engine.begin() as conn:
+            command.downgrade(_alembic_config(conn), "002")
+            assert (
+                conn.execute(text("SELECT version_num FROM alembic_version")).scalar()
+                == "002"
+            )
+            remaining_indexes = set(
+                conn.execute(
+                    text(
+                        "SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='records'"
+                    )
+                ).scalars()
+            )
+            assert indexes_003.isdisjoint(remaining_indexes)
+            assert indexes_002 <= remaining_indexes
+    finally:
+        db.engine.dispose()
+
+
+def test_time_bounded_query_plans_use_timestamp_indexes(tmp_path):
+    db = Database(tmp_path / "timestamp_plans.sqlite")
+    t0 = datetime(2026, 12, 31, 12, 0, 0, tzinfo=UTC)
+
+    with db.transaction(True) as store:
+        store.save(_make_task(1, status=TaskState.SUCCEEDED, gpu=Gpu.T4, created_at=t0))
+        store.save(
+            AttemptRecord(
+                id="att-1",
+                task_id="task-001",
+                number=1,
+                gpu=Gpu.T4,
+                status="succeeded",
+                started_at=t0,
+                finished_at=t0 + timedelta(seconds=5),
+            )
+        )
+        store.save(_make_session("sess-active", started_at=t0, ended_at=None))
+        store.save(
+            _make_session(
+                "sess-closed",
+                started_at=t0 - timedelta(hours=1),
+                ended_at=t0,
+            )
+        )
+
+    start = t0 - timedelta(minutes=5)
+    end = t0 + timedelta(minutes=5)
+
+    with db.transaction() as store:
+        with _capture_sql(db.engine) as task_page_queries:
+            total, tasks = store.tasks_page(limit=10, offset=0, start=start, end=end)
+        assert total == 1 and len(tasks) == 1 and len(task_page_queries) == 1
+        plan = "\n".join(_explain_details(store._conn, *task_page_queries[0]))
+        assert "ix_records_task_created_at" in plan
+        assert "ix_records_kind" not in plan
+
+        with _capture_sql(db.engine) as analytics_task_queries:
+            rows = store.analytics_tasks(start=start, end=end)
+        assert len(rows) == 1 and len(analytics_task_queries) == 1
+        plan = "\n".join(_explain_details(store._conn, *analytics_task_queries[0]))
+        assert "ix_records_task_created_at" in plan
+        assert "ix_records_kind" not in plan
+
+        with _capture_sql(db.engine) as analytics_attempt_queries:
+            rows = store.analytics_attempts(start=start, end=end)
+        assert len(rows) == 1 and len(analytics_attempt_queries) == 1
+        plan = "\n".join(_explain_details(store._conn, *analytics_attempt_queries[0]))
+        assert "ix_records_attempt_started_at" in plan
+        assert "ix_records_kind" not in plan
+
+        for session_kwargs in ({"start": start, "end": end}, {"start": start}):
+            with _capture_sql(db.engine) as session_queries:
+                sessions = store.analytics_sessions(**session_kwargs)
+            assert len(sessions) == 2 and len(session_queries) == 1
+            plan = "\n".join(_explain_details(store._conn, *session_queries[0]))
+            assert "ix_records_session_active_started_at" in plan
+            assert "ix_records_session_closed_ended_at" in plan
+            assert "ix_records_kind" not in plan
 
 
 def _make_task(
