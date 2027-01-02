@@ -1243,8 +1243,9 @@ export interface components {
             /**
              * Parameters
              * @description Non-secret scalar inputs only. No commands, credentials or environment variables.
+             * @default {}
              */
-            parameters?: {
+            parameters: {
                 [key: string]: string | number | boolean;
             };
             /** @default null */
@@ -1425,8 +1426,9 @@ export interface components {
             /**
              * Parameters
              * @description Non-secret scalar inputs only. No commands, credentials or environment variables.
+             * @default {}
              */
-            parameters?: {
+            parameters: {
                 [key: string]: string | number | boolean;
             };
             /** @default null */
@@ -1521,13 +1523,9 @@ export interface components {
         Schedule: {
             /** Account Id */
             account_id: string;
-            /** @default null */
-            policy: components["schemas"]["Policy"] | null;
-            /**
-             * Template Id
-             * @default null
-             */
-            template_id: string | null;
+            policy?: components["schemas"]["Policy"] | null;
+            /** Template Id */
+            template_id?: string | null;
         };
         /** CandidateCheck */
         CandidateCheck: {
@@ -1587,21 +1585,15 @@ export interface components {
         };
         /** Redeploy */
         Redeploy: {
-            /**
-             * Session Id
-             * @default null
-             */
-            session_id: string | null;
+            /** Session Id */
+            session_id?: string | null;
         };
         /** AdjustWait */
         AdjustWait: {
             /** Value */
             value: string;
-            /**
-             * Timezone
-             * @default null
-             */
-            timezone: string | null;
+            /** Timezone */
+            timezone?: string | null;
         };
         /** Extend */
         Extend: {

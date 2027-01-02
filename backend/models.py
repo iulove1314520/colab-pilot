@@ -3,35 +3,17 @@ from typing import Annotated, Literal
 import pydantic
 from pydantic import BaseModel, ConfigDict, Field, NonNegativeFloat, PositiveInt
 
-from model_enums import (
-    AutoScheduleOutcome as AutoScheduleOutcome,
-)
-from model_enums import (
-    DeploymentState as DeploymentState,
-)
-from model_enums import (
-    ErrorCode as ErrorCode,
-)
-from model_enums import (
-    EventType as EventType,
-)
-from model_enums import (
-    Gpu as Gpu,
-)
-from model_enums import (
-    Kind as Kind,
-)
-from model_enums import (
-    Notification as Notification,
-)
-from model_enums import (
-    SessionState as SessionState,
-)
-from model_enums import (
-    StageName as StageName,
-)
-from model_enums import (
-    TaskState as TaskState,
+from model_enums import (  # noqa: F401
+    AutoScheduleOutcome,
+    DeploymentState,
+    ErrorCode,
+    EventType,
+    Gpu,
+    Kind,
+    Notification,
+    SessionState,
+    StageName,
+    TaskState,
 )
 
 
@@ -136,8 +118,8 @@ class Settings(Model):
 
 class Schedule(Model):
     account_id: Id
-    policy: Policy | None = None
-    template_id: Id | None = None
+    policy: Policy | None = Field(default_factory=lambda: None)
+    template_id: Id | None = Field(default_factory=lambda: None)
 
 
 class AutoScheduleInput(Model):
@@ -260,7 +242,9 @@ class Extend(Model):
 
 class AdjustWait(Model):
     value: Annotated[str, Field(min_length=1, max_length=32)]
-    timezone: Annotated[str | None, Field(min_length=1, max_length=64)] = None
+    timezone: str | None = Field(
+        default_factory=lambda: None, min_length=1, max_length=64
+    )
 
 
 class Plugin(Model):
@@ -275,7 +259,7 @@ class TemplateInput(Model):
     name: Annotated[str, Field(min_length=1, max_length=100)]
     kind: Kind
     parameters: dict[str, str | int | float | bool] = Field(
-        default_factory=dict,
+        default={},
         description="Non-secret scalar inputs only. No commands, credentials or environment variables.",
     )
     plugin: Plugin | None = None
@@ -293,7 +277,7 @@ class Deploy(Model):
 
 
 class Redeploy(Model):
-    session_id: Id | None = None
+    session_id: Id | None = Field(default_factory=lambda: None)
 
 
 class DeploymentPlan(Model):

@@ -3,6 +3,7 @@ import type {
   ConnectionState,
   Log,
   Page,
+  WsAuthenticateFrame,
   WsCloseReason,
   WsEventFrame,
   WsHeartbeatFrame,
@@ -11,6 +12,13 @@ import type {
 
 export const MAX_BUFFERED_LOGS = 500
 export const WS_HEARTBEAT_TIMEOUT_MS = 60_000
+export const WS_RECONNECT_MIN_MS = 1_000
+export const WS_RECONNECT_MAX_MS = 30_000
+export const WS_CLOSE_CODES = {
+  malformed_input: 4400,
+  authentication_failed: 4401,
+  origin_denied: 4403,
+} as const
 
 const seenLogIdsByPage = new WeakMap<Page<Log>, Set<string>>()
 
@@ -226,9 +234,7 @@ export class RealtimeClient {
 
       ws.onopen = () => {
         if (!this.active || this.ws !== ws) return
-        const authFrame:
-          | { type: 'authenticate'; token: string; after?: number }
-          | { type: 'authenticate'; use_cookie: true; after?: number } = operatorToken
+        const authFrame: WsAuthenticateFrame = operatorToken
           ? { type: 'authenticate', token: operatorToken }
           : { type: 'authenticate', use_cookie: true }
         if (this.lastSequence !== null) {
@@ -275,16 +281,18 @@ export class RealtimeClient {
         this.clearWatchdogTimer()
         this.lastFrameAt = null
         if (!this.active) return
-        if (ev.code === 4401) {
+        if (ev.code === WS_CLOSE_CODES.authentication_failed) {
           this.clearReconnectTimer()
           this.adapter?.onStateChange('auth_failed', {
             closeReason: 'auth_expired',
             nextRetryAt: null,
           })
-          this.adapter?.onAuthExpired('实时连接认证已失效 (4401)，请重新登录。')
+          this.adapter?.onAuthExpired(
+            `实时连接认证已失效 (${WS_CLOSE_CODES.authentication_failed})，请重新登录。`,
+          )
           return
         }
-        if (ev.code === 4403) {
+        if (ev.code === WS_CLOSE_CODES.origin_denied) {
           this.clearReconnectTimer()
           this.adapter?.onStateChange('disconnected', {
             closeReason: 'origin_rejected',
@@ -318,7 +326,10 @@ export class RealtimeClient {
   private scheduleReconnect() {
     if (!this.active || this.isPausedForExpiredSession()) return
     this.clearReconnectTimer()
-    const base = Math.min(30_000, 1000 * Math.pow(2, this.reconnectAttempt))
+    const base = Math.min(
+      WS_RECONNECT_MAX_MS,
+      WS_RECONNECT_MIN_MS * Math.pow(2, this.reconnectAttempt),
+    )
     const delayMs = Math.round(base * (0.8 + Math.random() * 0.4))
     this.reconnectAttempt += 1
     this.adapter?.onNextRetryAtChange(Date.now() + delayMs)

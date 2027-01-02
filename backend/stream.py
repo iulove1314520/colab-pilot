@@ -4,8 +4,18 @@ from secrets import compare_digest
 
 from fastapi import WebSocket, WebSocketDisconnect
 
+import ws_contract
 from models import Event
 from primitives import now
+from ws_contract import (
+    WS_AUTH_TIMEOUT_SECONDS,
+    WS_CLOSE_FORBIDDEN_ORIGIN,
+    WS_CLOSE_MALFORMED,
+    WS_CLOSE_UNAUTHORIZED,
+    WS_PATH,
+    WsHeartbeatFrame,
+    WsReadyFrame,
+)
 
 
 def batch(db, cursor):
@@ -44,20 +54,20 @@ async def _authenticate(
     ws: WebSocket, secret: str, auth_svc
 ) -> tuple[bool, int | None, str | None]:
     try:
-        auth = await asyncio.wait_for(ws.receive_json(), 5)
+        auth = await asyncio.wait_for(ws.receive_json(), WS_AUTH_TIMEOUT_SECONDS)
         if not isinstance(auth, dict) or auth.get("type") != "authenticate":
-            await ws.close(4401)
+            await ws.close(WS_CLOSE_UNAUTHORIZED)
             return False, None, None
         ok, raw_cookie = await _verify_credentials(ws, auth, secret, auth_svc)
         if not ok:
-            await ws.close(4401)
+            await ws.close(WS_CLOSE_UNAUTHORIZED)
             return False, None, None
         cursor = auth.get("after")
         if not _valid_cursor(cursor):
-            await ws.close(4400)
+            await ws.close(WS_CLOSE_MALFORMED)
             return False, None, None
     except (TimeoutError, ValueError, KeyError):
-        await ws.close(4400)
+        await ws.close(WS_CLOSE_MALFORMED)
         return False, None, None
     except WebSocketDisconnect:
         return False, None, None
@@ -87,7 +97,7 @@ async def _send_events(ws: WebSocket, events: list[Event], cursor: int) -> int:
     return cursor
 
 
-HEARTBEAT_INTERVAL_SECONDS = 25.0
+HEARTBEAT_INTERVAL_SECONDS = ws_contract.HEARTBEAT_INTERVAL_SECONDS
 
 
 async def _wait_for_activity(
@@ -119,7 +129,7 @@ async def _maybe_send_heartbeat(ws: WebSocket, last_activity: float) -> float:
     loop = asyncio.get_running_loop()
     if loop.time() - last_activity < HEARTBEAT_INTERVAL_SECONDS:
         return last_activity
-    await ws.send_json({"type": "heartbeat"})
+    await ws.send_json(WsHeartbeatFrame(type="heartbeat").model_dump())
     return loop.time()
 
 
@@ -128,7 +138,7 @@ async def _close_if_cookie_invalid(
 ) -> bool:
     if not await _cookie_invalid(auth_svc, raw_cookie):
         return False
-    await ws.close(4401)
+    await ws.close(WS_CLOSE_UNAUTHORIZED)
     return True
 
 
@@ -140,7 +150,7 @@ async def _poll_and_send(
     latest, events = await asyncio.to_thread(batch, db, cursor)
     if events is None:
         if not latest:
-            await ws.close(4400)
+            await ws.close(WS_CLOSE_MALFORMED)
             return False, cursor, 0
         events = [_resync_event(latest)]
     if events and await _close_if_cookie_invalid(ws, auth_svc, raw_cookie):
@@ -221,7 +231,7 @@ async def _pump_events(
                 if not should_poll:
                     break
         if incoming.done() and incoming.result()["type"] != "websocket.disconnect":
-            await ws.close(4400)
+            await ws.close(WS_CLOSE_MALFORMED)
     except (WebSocketDisconnect, RuntimeError, OSError):
         return
     finally:
@@ -232,7 +242,7 @@ async def _pump_events(
 async def _handle_stream(ws: WebSocket, db, secret: str, origin, auth_svc) -> None:
     await ws.accept()
     if not origin or ws.headers.get("origin") != origin:
-        await ws.close(code=4403)
+        await ws.close(code=WS_CLOSE_FORBIDDEN_ORIGIN)
         return
     ok, cursor, raw_cookie = await _authenticate(ws, secret, auth_svc)
     if not ok:
@@ -246,10 +256,10 @@ async def _handle_stream(ws: WebSocket, db, secret: str, origin, auth_svc) -> No
     )
     try:
         if await _cookie_invalid(auth_svc, raw_cookie):
-            await ws.close(4401)
+            await ws.close(WS_CLOSE_UNAUTHORIZED)
             return
         latest, _ = await asyncio.to_thread(batch, db, None)
-        await ws.send_json({"type": "ready", "latest": latest})
+        await ws.send_json(WsReadyFrame(type="ready", latest=latest).model_dump())
         await _pump_events(
             ws,
             db,
@@ -266,6 +276,6 @@ async def _handle_stream(ws: WebSocket, db, secret: str, origin, auth_svc) -> No
 
 
 def mount(app, db, secret, origin, auth_svc=None):
-    @app.websocket("/api/v1/ws")
+    @app.websocket(WS_PATH)
     async def stream(ws: WebSocket):
         await _handle_stream(ws, db, secret, origin, auth_svc)

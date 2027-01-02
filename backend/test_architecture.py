@@ -39,6 +39,7 @@ MODULE_LAYERS: dict[str, str] = {
     "runtime_probe": "foundation",
     "telemetry": "foundation",
     "watchdog": "foundation",
+    "ws_contract": "foundation",
     # Layer 1: storage_and_primitives
     "auth_store": "storage_and_primitives",
     "colab_attempt": "storage_and_primitives",
@@ -49,6 +50,8 @@ MODULE_LAYERS: dict[str, str] = {
     "colab_exec_watchdog": "storage_and_primitives",
     "colab_transport": "storage_and_primitives",
     "contract": "storage_and_primitives",
+    "contract_examples": "storage_and_primitives",
+    "contract_routes": "storage_and_primitives",
     "database": "storage_and_primitives",
     "launch_plan": "storage_and_primitives",
     "plugin_schemas": "storage_and_primitives",

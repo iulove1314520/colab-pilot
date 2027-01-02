@@ -3,7 +3,7 @@
   "info": {
     "title": "Colab Pilot",
     "version": "0.9.0",
-    "description": "Target contract. Example values are synthetic. See websocket.md for /api/v1/ws."
+    "description": "Target contract. Example values are synthetic. See websocket.md and websocket.json for /api/v1/ws."
   },
   "security": [
     {
@@ -7358,6 +7358,7 @@
                 }
               ]
             },
+            "default": {},
             "description": "Non-secret scalar inputs only. No commands, credentials or environment variables.",
             "title": "Parameters",
             "type": "object"
@@ -7855,6 +7856,7 @@
                 }
               ]
             },
+            "default": {},
             "description": "Non-secret scalar inputs only. No commands, credentials or environment variables.",
             "title": "Parameters",
             "type": "object"
@@ -8193,8 +8195,7 @@
               {
                 "type": "null"
               }
-            ],
-            "default": null
+            ]
           },
           "template_id": {
             "anyOf": [
@@ -8207,7 +8208,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Template Id"
           }
         },
@@ -8418,7 +8418,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Session Id"
           }
         },
@@ -8445,7 +8444,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Timezone"
           }
         },

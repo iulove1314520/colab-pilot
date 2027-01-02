@@ -1,0 +1,145 @@
+{
+  "version": "0.9.0",
+  "path": "/api/v1/ws",
+  "timing": {
+    "auth_timeout_seconds": 5,
+    "heartbeat_interval_seconds": 25.0,
+    "heartbeat_timeout_ms": 60000,
+    "reconnect_min_ms": 1000,
+    "reconnect_max_ms": 30000
+  },
+  "close_codes": {
+    "malformed_input": {
+      "code": 4400,
+      "retryable": true,
+      "description": "Malformed client frame or invalid cursor"
+    },
+    "authentication_failed": {
+      "code": 4401,
+      "retryable": false,
+      "close_reason": "auth_expired",
+      "description": "Authentication failed or session cookie revoked"
+    },
+    "origin_denied": {
+      "code": 4403,
+      "retryable": false,
+      "close_reason": "origin_rejected",
+      "description": "Origin header did not match allowlist"
+    }
+  },
+  "frames": {
+    "client": {
+      "authenticate": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "type": {
+                "const": "authenticate",
+                "title": "Type",
+                "type": "string"
+              },
+              "token": {
+                "minLength": 1,
+                "title": "Token",
+                "type": "string"
+              },
+              "after": {
+                "anyOf": [
+                  {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "After"
+              }
+            },
+            "required": [
+              "type",
+              "token"
+            ],
+            "title": "WsAuthenticateTokenFrame",
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "type": {
+                "const": "authenticate",
+                "title": "Type",
+                "type": "string"
+              },
+              "use_cookie": {
+                "const": true,
+                "title": "Use Cookie",
+                "type": "boolean"
+              },
+              "after": {
+                "anyOf": [
+                  {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "After"
+              }
+            },
+            "required": [
+              "type",
+              "use_cookie"
+            ],
+            "title": "WsAuthenticateCookieFrame",
+            "type": "object"
+          }
+        ]
+      }
+    },
+    "server": {
+      "ready": {
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "const": "ready",
+            "title": "Type",
+            "type": "string"
+          },
+          "latest": {
+            "minimum": 0,
+            "title": "Latest",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "type",
+          "latest"
+        ],
+        "title": "WsReadyFrame",
+        "type": "object"
+      },
+      "heartbeat": {
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "const": "heartbeat",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "title": "WsHeartbeatFrame",
+        "type": "object"
+      },
+      "event": {
+        "$ref": "openapi.json#/components/schemas/Event"
+      }
+    }
+  }
+}
