@@ -345,7 +345,7 @@ export const ERROR_CODE_LABELS: Record<ErrorCode, string> = {
   hardware_mismatch: '分配到的显卡不满足显存要求',
   ownership_unknown: '非本平台托管的实例，禁止释放或修改',
   allocation_uncertain: '申请结果待核对，请稍后刷新确认',
-  plugin_untrusted: '该插件未受信任，当前仅支持保存草稿',
+  plugin_untrusted: '该插件未受信任，服务端策略已禁止此操作',
   deployment_failed: '部署执行失败，请查看部署日志排查原因',
   unsupported: '当前运行模式或配置暂不支持此操作',
   timeout: '操作等待超时，请稍后重试',

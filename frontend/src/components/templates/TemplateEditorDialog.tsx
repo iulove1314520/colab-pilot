@@ -7,6 +7,7 @@ import {
   validateSchemaParams,
 } from '@/components/deploy/schemaUtils'
 import { Button } from '@/components/ui/Button'
+import { Callout } from '@/components/ui/Callout'
 import { Dialog, DialogContent } from '@/components/ui/Dialog'
 import { Input, Label, SelectField, Textarea } from '@/components/ui/Input'
 import { KIND_LABELS } from '@/lib/domainLabels'
@@ -14,25 +15,19 @@ import { sanitizeNonSensitiveParams } from '@/stores/draftStore'
 import type {
   Kind,
   PluginSchema,
-  PluginSpec,
   ScalarParamValue,
   TemplateInput,
 } from '@/types/api'
+import { getSupportedKinds, type TemplateEditorState } from './templateUtils'
 
-export interface TemplateEditorState {
-  id?: string
-  name: string
-  kind: Kind
-  params: Record<string, ScalarParamValue>
-  rawJson: string
-  plugin: PluginSpec | null
-}
+export type { TemplateEditorState }
 
 interface TemplateEditorDialogProps {
   open: boolean
   editor: TemplateEditorState
   formErrors: Record<string, string>
   schemaByKind: Map<Kind, PluginSchema>
+  schemasLoading?: boolean
   isSaving: boolean
   onOpenChange: (open: boolean) => void
   onEditorChange: (next: TemplateEditorState) => void
@@ -40,11 +35,54 @@ interface TemplateEditorDialogProps {
   onSave: (payload: { id?: string; input: TemplateInput }) => void
 }
 
+function buildSavePayload(
+  editor: TemplateEditorState,
+  activeEditorSchema: PluginSchema | undefined,
+  onFormErrorsChange: (errors: Record<string, string>) => void,
+): { id?: string; input: TemplateInput } | null {
+  if (activeEditorSchema) {
+    const errs = validateSchemaParams(activeEditorSchema.parameters_schema, editor.params)
+    if (Object.keys(errs).length > 0) {
+      onFormErrorsChange(errs)
+      return null
+    }
+    const cleanParams = pickAllowedSchemaParams(
+      activeEditorSchema.parameters_schema,
+      editor.params,
+    )
+    return {
+      id: editor.id,
+      input: {
+        name: editor.name.trim(),
+        kind: editor.kind,
+        parameters: cleanParams,
+        plugin: editor.plugin,
+      },
+    }
+  }
+  try {
+    const parsed = JSON.parse(editor.rawJson || '{}') as Record<string, ScalarParamValue>
+    return {
+      id: editor.id,
+      input: {
+        name: editor.name.trim(),
+        kind: editor.kind,
+        parameters: sanitizeNonSensitiveParams(parsed),
+        plugin: editor.plugin,
+      },
+    }
+  } catch {
+    toast.error('参数 JSON 格式无效')
+    return null
+  }
+}
+
 export function TemplateEditorDialog({
   open,
   editor,
   formErrors,
   schemaByKind,
+  schemasLoading = false,
   isSaving,
   onOpenChange,
   onEditorChange,
@@ -53,6 +91,8 @@ export function TemplateEditorDialog({
 }: TemplateEditorDialogProps) {
   const formId = React.useId()
   const activeEditorSchema = schemaByKind.get(editor.kind)
+  const supportedKinds = getSupportedKinds(schemaByKind)
+  const isUnsupportedKind = !supportedKinds.includes(editor.kind)
 
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
@@ -60,41 +100,12 @@ export function TemplateEditorDialog({
       toast.warning('请输入模板名称')
       return
     }
-    if (activeEditorSchema) {
-      const errs = validateSchemaParams(activeEditorSchema.parameters_schema, editor.params)
-      if (Object.keys(errs).length > 0) {
-        onFormErrorsChange(errs)
-        return
-      }
-      const cleanParams = pickAllowedSchemaParams(
-        activeEditorSchema.parameters_schema,
-        editor.params,
-      )
-      onSave({
-        id: editor.id,
-        input: {
-          name: editor.name.trim(),
-          kind: editor.kind,
-          parameters: cleanParams,
-          plugin: editor.plugin,
-        },
-      })
+    if (isUnsupportedKind) {
+      toast.warning('当前模板类型为未受信任插件，请先切换为受支持的应用类型后再保存')
       return
     }
-    try {
-      const parsed = JSON.parse(editor.rawJson || '{}') as Record<string, ScalarParamValue>
-      onSave({
-        id: editor.id,
-        input: {
-          name: editor.name.trim(),
-          kind: editor.kind,
-          parameters: sanitizeNonSensitiveParams(parsed),
-          plugin: editor.plugin,
-        },
-      })
-    } catch {
-      toast.error('参数 JSON 格式无效')
-    }
+    const payload = buildSavePayload(editor, activeEditorSchema, onFormErrorsChange)
+    if (payload) onSave(payload)
   }
 
   return (
@@ -107,7 +118,13 @@ export function TemplateEditorDialog({
             <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
               取消
             </Button>
-            <Button type="submit" form={formId} variant="primary" loading={isSaving}>
+            <Button
+              type="submit"
+              form={formId}
+              variant="primary"
+              loading={isSaving}
+              disabled={isUnsupportedKind || schemasLoading}
+            >
               保存
             </Button>
           </div>
@@ -128,6 +145,7 @@ export function TemplateEditorDialog({
             <SelectField
               id="tpl-kind"
               value={editor.kind}
+              disabled={schemasLoading}
               onChange={(e) => {
                 const nextKind = e.target.value as Kind
                 const s = schemaByKind.get(nextKind)
@@ -135,17 +153,31 @@ export function TemplateEditorDialog({
                   ...editor,
                   kind: nextKind,
                   params: s ? getSchemaDefaults(s.parameters_schema) : {},
+                  rawJson: '{}',
+                  plugin: null,
                 })
                 onFormErrorsChange({})
               }}
             >
-              {(Object.keys(KIND_LABELS) as Kind[]).map((k) => (
+              {isUnsupportedKind ? (
+                <option value={editor.kind} disabled>
+                  {KIND_LABELS[editor.kind]}（服务端未受信任）
+                </option>
+              ) : null}
+              {supportedKinds.map((k) => (
                 <option key={k} value={k}>
                   {KIND_LABELS[k]}
                 </option>
               ))}
             </SelectField>
           </div>
+
+          {isUnsupportedKind ? (
+            <Callout tone="warn" size="sm">
+              当前模板类型为「{KIND_LABELS[editor.kind]}
+              」，服务端策略已禁止保存未受信任插件。请先切换为受支持的应用类型后再保存。
+            </Callout>
+          ) : null}
 
           {activeEditorSchema ? (
             <SchemaForm

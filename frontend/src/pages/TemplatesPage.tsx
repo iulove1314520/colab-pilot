@@ -9,6 +9,12 @@ import {
   TemplateEditorDialog,
   type TemplateEditorState,
 } from '@/components/templates/TemplateEditorDialog'
+import {
+  createInitialEditorState,
+  EMPTY_TEMPLATE_EDITOR,
+  getFilterKinds,
+  matchesTemplateSearch,
+} from '@/components/templates/templateUtils'
 import { Button } from '@/components/ui/Button'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { FileInput, Input } from '@/components/ui/Input'
@@ -28,42 +34,12 @@ import { cn, downloadFile } from '@/lib/utils'
 import { sanitizeNonSensitiveParams, useDraftStore } from '@/stores/draftStore'
 import type {
   Kind,
-  PluginSchema,
   ScalarParamValue,
   Template,
   TemplateInput,
 } from '@/types/api'
 
 type KindFilter = 'all' | Kind
-
-const ALL_KINDS = Object.keys(KIND_LABELS) as Kind[]
-
-const EMPTY_TEMPLATE_EDITOR: TemplateEditorState = {
-  name: '',
-  kind: 'clean',
-  params: {},
-  rawJson: '{}',
-  plugin: null,
-}
-
-function matchesTemplateSearch(
-  tpl: Template,
-  query: string,
-  schema: PluginSchema | undefined,
-): boolean {
-  if (!query) return true
-  if (tpl.name.toLowerCase().includes(query)) return true
-  if (KIND_LABELS[tpl.kind].toLowerCase().includes(query)) return true
-  const props = schema?.parameters_schema.properties
-  return Object.entries(tpl.parameters).some(([key, value]) => {
-    const title = props?.[key]?.title ?? ''
-    return (
-      key.toLowerCase().includes(query) ||
-      title.toLowerCase().includes(query) ||
-      String(value).toLowerCase().includes(query)
-    )
-  })
-}
 
 export function TemplatesPage() {
   const navigate = useNavigate()
@@ -81,11 +57,16 @@ export function TemplatesPage() {
   const fileInputRef = React.useRef<HTMLInputElement>(null)
 
   const { data: page, isLoading, isError, refetch } = useTemplates()
-  const { data: schemasPage } = usePluginSchemas()
+  const { data: schemasPage, isLoading: schemasLoading } = usePluginSchemas()
+  const schemasLoaded = Boolean(schemasPage)
 
   const schemaByKind = React.useMemo(
     () => new Map((schemasPage?.items ?? []).map((s) => [s.kind, s])),
     [schemasPage],
+  )
+  const filterKinds = React.useMemo(
+    () => getFilterKinds(schemaByKind, page?.items),
+    [schemaByKind, page?.items],
   )
 
   const saveMutation = useSaveTemplate({
@@ -123,7 +104,7 @@ export function TemplatesPage() {
   const importMutation = useImportTemplate()
 
   const handleOpenCreate = () => {
-    setEditor(EMPTY_TEMPLATE_EDITOR)
+    setEditor(createInitialEditorState(schemasPage?.items[0]))
     setFormErrors({})
     setEditorOpen(true)
   }
@@ -190,8 +171,12 @@ export function TemplatesPage() {
 
   const handleUseTemplate = (tpl: Template) => {
     const schema = schemaByKind.get(tpl.kind)
-    if (schema && !schema.deployable) {
-      toast.warning(`模板「${tpl.name}」为草稿状态，暂不支持直接部署`)
+    if (!schema || !schema.deployable) {
+      toast.warning(
+        schemasLoading
+          ? '应用规范加载中，请稍后再试'
+          : `模板「${tpl.name}」为草稿状态，暂不支持直接部署`,
+      )
       return
     }
     updateSchedulerDraft({ templateId: tpl.id })
@@ -282,7 +267,7 @@ export function TemplatesPage() {
             >
               全部
             </button>
-            {ALL_KINDS.map((kind) => (
+            {filterKinds.map((kind) => (
               <button
                 key={kind}
                 type="button"
@@ -338,6 +323,7 @@ export function TemplatesPage() {
               key={tpl.id}
               template={tpl}
               schema={schemaByKind.get(tpl.kind)}
+              schemasLoaded={schemasLoaded}
               isSettingDefault={
                 defaultMutation.isPending && defaultMutation.variables === tpl.id
               }
@@ -359,6 +345,7 @@ export function TemplatesPage() {
         editor={editor}
         formErrors={formErrors}
         schemaByKind={schemaByKind}
+        schemasLoading={schemasLoading}
         isSaving={saveMutation.isPending}
         onOpenChange={setEditorOpen}
         onEditorChange={setEditor}
