@@ -8,7 +8,8 @@ import { SecuritySettingsTab } from '@/components/settings/SecuritySettingsTab'
 import { SystemSettingsTab } from '@/components/settings/SystemSettingsTab'
 import { TelegramSettingsTab } from '@/components/settings/TelegramSettingsTab'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/Tabs'
-import { useSettings } from '@/hooks'
+import { UnsavedChangesDialog } from '@/components/ui/UnsavedChangesDialog'
+import { useSettings, useUnsavedChangesGuard } from '@/hooks'
 import type { Settings } from '@/types/api'
 
 type SettingsTab = 'policy' | 'security' | 'account' | 'telegram' | 'system'
@@ -52,6 +53,8 @@ export function SettingsPage() {
     if (!settingsData || Object.keys(policyDraftOverride).length === 0) return false
     return isSettingsDraftDirty(settingsData, { ...settingsData, ...policyDraftOverride })
   }, [settingsData, policyDraftOverride])
+
+  const unsavedGuard = useUnsavedChangesGuard(isPolicyDirty)
 
   React.useEffect(() => {
     if (!isPolicyHash || !searchParams.has('tab')) return
@@ -148,6 +151,12 @@ export function SettingsPage() {
           <SystemSettingsTab />
         </TabsContent>
       </Tabs>
+
+      <UnsavedChangesDialog
+        guard={unsavedGuard}
+        title="放弃未保存的设置更改？"
+        description="调度与成本策略有尚未保存的更改，离开当前页面将丢失这些修改。"
+      />
     </div>
   )
 }

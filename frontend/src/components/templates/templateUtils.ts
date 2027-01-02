@@ -57,6 +57,26 @@ export function createInitialEditorState(firstSchema: PluginSchema | undefined):
   }
 }
 
+export function isTemplateEditorDirty(
+  initial: TemplateEditorState,
+  current: TemplateEditorState,
+): boolean {
+  if (
+    initial.name !== current.name ||
+    initial.kind !== current.kind ||
+    initial.rawJson !== current.rawJson
+  ) {
+    return true
+  }
+  const initialKeys = Object.keys(initial.params)
+  const currentKeys = Object.keys(current.params)
+  if (initialKeys.length !== currentKeys.length) return true
+  for (const key of initialKeys) {
+    if (initial.params[key] !== current.params[key]) return true
+  }
+  return JSON.stringify(initial.plugin ?? null) !== JSON.stringify(current.plugin ?? null)
+}
+
 export function matchesTemplateSearch(
   tpl: Template,
   query: string,

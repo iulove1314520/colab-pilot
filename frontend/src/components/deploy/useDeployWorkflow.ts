@@ -2,6 +2,14 @@ import * as React from 'react'
 import { useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 import {
+  CLAIM_ERROR_OVERRIDES,
+  executeDeployFlow,
+  isDeploymentStatusActive,
+  resolveCurrentDeployment,
+  resolveSelectedSession,
+  type DirtyDeployMode,
+} from '@/components/deploy/deployFlow'
+import {
   getDirtySchemaKeys,
   getSchemaDefaults,
   pickAllowedSchemaParams,
@@ -20,148 +28,14 @@ import {
   useSessions,
   useTemplatePlan,
   useTemplates,
+  useUnsavedChangesGuard,
 } from '@/hooks'
 import { formatApiError, KIND_LABELS } from '@/lib/domainLabels'
 import { useDraftStore } from '@/stores/draftStore'
-import type {
-  Deployment,
-  ErrorCode,
-  Kind,
-  PluginSchema,
-  ScalarParamValue,
-  Session,
-  Template,
-  TemplateInput,
-} from '@/types/api'
+import type { Kind, ScalarParamValue } from '@/types/api'
 
-const CLAIM_ERROR_OVERRIDES: Partial<Record<ErrorCode, string>> = {
-  conflict: '实例接管窗口已过期或状态已变更，请重新申请实例',
-}
-
-function isDeploymentStatusActive(deployment: Deployment | null | undefined): boolean {
-  return deployment != null && (deployment.status === 'pending' || deployment.status === 'running')
-}
-
-function resolveSelectedSession(
-  activePilotSessions: Session[],
-  querySessionId: string,
-  savedSessionId: string,
-): {
-  session: Session | null
-  queryMatched: boolean
-} {
-  if (querySessionId) {
-    const matchedQuery = activePilotSessions.find((s) => s.id === querySessionId)
-    if (matchedQuery) {
-      return { session: matchedQuery, queryMatched: true }
-    }
-    return { session: activePilotSessions[0] ?? null, queryMatched: false }
-  }
-  if (savedSessionId) {
-    const matched = activePilotSessions.find((s) => s.id === savedSessionId)
-    if (matched) return { session: matched, queryMatched: false }
-  }
-  return { session: activePilotSessions[0] ?? null, queryMatched: false }
-}
-
-function resolveCurrentDeployment(
-  hasDeployments: boolean,
-  lastDeployment: Deployment | null | undefined,
-  firstDeployment: Deployment | undefined,
-): Deployment | null {
-  if (!hasDeployments) return null
-  return lastDeployment ?? firstDeployment ?? null
-}
-
-interface DeployFlowParams {
-  activeSchema: PluginSchema | null
-  selectedSessionId: string
-  isSelectedSessionUnclaimed: boolean
-  selectedTemplate: Template | null
-  isDirty: boolean
-  draftName: string
-  formValues: Record<string, ScalarParamValue>
-  setFormErrors: (errors: Record<string, string>) => void
-  onTemplateCreated: (created: Template) => void
-  onTemplateUpdated: () => void
-  claimSession: (sessionId: string) => Promise<unknown>
-  saveTemplate: (vars: { id?: string; input: TemplateInput }) => Promise<Template>
-  createDeployment: (body: { session_id: string; template_id: string }) => void
-}
-
-async function executeDeployFlow(params: DeployFlowParams): Promise<void> {
-  const {
-    activeSchema,
-    selectedSessionId,
-    isSelectedSessionUnclaimed,
-    selectedTemplate,
-    isDirty,
-    draftName,
-    formValues,
-    setFormErrors,
-  } = params
-
-  if (!activeSchema) throw new Error('请选择应用')
-  if (!activeSchema.deployable) {
-    throw new Error('该应用类型当前仅支持保存草稿，尚不可部署')
-  }
-  if (!selectedSessionId) throw new Error('请先选择运行中的托管实例')
-
-  const errs = validateSchemaParams(activeSchema.parameters_schema, formValues)
-  if (Object.keys(errs).length > 0) {
-    setFormErrors(errs)
-    throw new Error('请先修正表单参数校验错误')
-  }
-  setFormErrors({})
-  const cleanParams = pickAllowedSchemaParams(activeSchema.parameters_schema, formValues)
-
-  const needsSave = !selectedTemplate || isDirty
-  if (needsSave && !activeSchema.can_save) {
-    throw new Error(
-      selectedTemplate ? '该应用类型当前不支持保存修改后的配置' : '该应用类型当前不支持保存自定义配置',
-    )
-  }
-
-  if (isSelectedSessionUnclaimed) {
-    try {
-      await params.claimSession(selectedSessionId)
-    } catch (claimErr) {
-      throw new Error(formatApiError(claimErr, '接管实例失败', CLAIM_ERROR_OVERRIDES), {
-        cause: claimErr,
-      })
-    }
-  }
-
-  let tplId = selectedTemplate?.id ?? ''
-  if (!selectedTemplate) {
-    const created = await params.saveTemplate({
-      input: {
-        name: draftName.trim() || `${KIND_LABELS[activeSchema.kind]} 自定义部署`,
-        kind: activeSchema.kind,
-        parameters: cleanParams,
-        plugin: null,
-      },
-    })
-    tplId = created.id
-    params.onTemplateCreated(created)
-  } else if (isDirty) {
-    const updated = await params.saveTemplate({
-      id: selectedTemplate.id,
-      input: {
-        name: selectedTemplate.name,
-        kind: activeSchema.kind,
-        parameters: cleanParams,
-        plugin: selectedTemplate.plugin,
-      },
-    })
-    tplId = updated.id
-    params.onTemplateUpdated()
-  }
-
-  params.createDeployment({
-    session_id: selectedSessionId,
-    template_id: tplId,
-  })
+function isAnyPending(...flags: boolean[]): boolean {
+  return flags.some(Boolean)
 }
 
 export function useDeployWorkflow() {
@@ -178,6 +52,7 @@ export function useDeployWorkflow() {
     Record<string, ScalarParamValue> | null
   >(null)
   const [formErrors, setFormErrors] = React.useState<Record<string, string>>({})
+  const [pendingDeployMode, setPendingDeployMode] = React.useState<DirtyDeployMode | null>(null)
 
   const { data: health } = useHealth()
 
@@ -290,7 +165,15 @@ export function useDeployWorkflow() {
     return getDirtySchemaKeys(activeSchema.parameters_schema, baselineValues, formValues)
   }, [activeSchema, selectedTemplate, baselineValues, formValues])
 
+  const hasUnsavedChanges = React.useMemo(() => {
+    if (dirtyKeys.size > 0) return true
+    if (!isCustomMode || !activeSchema) return false
+    if (draftName.trim().length > 0) return true
+    return getDirtySchemaKeys(activeSchema.parameters_schema, baselineValues, formValues).size > 0
+  }, [dirtyKeys, isCustomMode, activeSchema, draftName, baselineValues, formValues])
+
   const isDirty = dirtyKeys.size > 0
+  const unsavedGuard = useUnsavedChangesGuard(hasUnsavedChanges)
 
   const currentDeployment = resolveCurrentDeployment(
     hasDeployments,
@@ -412,17 +295,21 @@ export function useDeployWorkflow() {
   })
 
   const deployMutation = {
-    isPending:
-      claimForDeployBase.isPending ||
-      autoSaveTemplateForDeploy.isPending ||
+    isPending: isAnyPending(
+      claimForDeployBase.isPending,
+      autoSaveTemplateForDeploy.isPending,
       createDeploymentBase.isPending,
-    mutate: () => {
+    ),
+    pendingMode: pendingDeployMode,
+    mutate: (dirtyMode?: DirtyDeployMode) => {
+      setPendingDeployMode(dirtyMode ?? null)
       void executeDeployFlow({
         activeSchema,
         selectedSessionId,
         isSelectedSessionUnclaimed,
         selectedTemplate,
         isDirty,
+        dirtyMode,
         draftName,
         formValues,
         setFormErrors,
@@ -433,14 +320,19 @@ export function useDeployWorkflow() {
           setDeploySelection({ templateId: created.id, kind: created.kind })
         },
         onTemplateUpdated: () => {
+          setDraftName('')
           setEditedValues(null)
         },
         claimSession: (sessionId) => claimForDeployBase.mutateAsync(sessionId),
         saveTemplate: (vars) => autoSaveTemplateForDeploy.mutateAsync(vars),
         createDeployment: (body) => createDeploymentBase.mutate(body),
-      }).catch((err: unknown) => {
-        toast.error(formatApiError(err, '发起部署失败'))
       })
+        .catch((err: unknown) => {
+          toast.error(formatApiError(err, '发起部署失败'))
+        })
+        .finally(() => {
+          setPendingDeployMode(null)
+        })
     },
   }
 
@@ -460,40 +352,58 @@ export function useDeployWorkflow() {
 
   const handleSelectKind = React.useCallback(
     (kind: Kind) => {
-      const nextMatching = templates.filter((t) => t.kind === kind)
-      const nextTpl =
-        nextMatching.find((t) => t.is_default) ?? nextMatching[0] ?? null
-      setCustomConfigMode(false)
-      setEditedValues(null)
-      setFormErrors({})
-      setDeploySelection({
-        kind,
-        templateId: nextTpl?.id ?? '',
+      if (kind === activeSchema?.kind) return
+      unsavedGuard.guardAction(() => {
+        const nextMatching = templates.filter((t) => t.kind === kind)
+        const nextTpl =
+          nextMatching.find((t) => t.is_default) ?? nextMatching[0] ?? null
+        setCustomConfigMode(false)
+        setDraftName('')
+        setEditedValues(null)
+        setFormErrors({})
+        setDeploySelection({
+          kind,
+          templateId: nextTpl?.id ?? '',
+        })
       })
     },
-    [templates, setDeploySelection],
+    [activeSchema?.kind, templates, setDeploySelection, unsavedGuard],
   )
 
   const handleSelectTemplate = React.useCallback(
     (templateId: string) => {
-      setEditedValues(null)
-      setFormErrors({})
-      if (!templateId) {
-        setCustomConfigMode(true)
-        setDeploySelection({
-          templateId: '',
-          kind: activeSchema?.kind ?? effectiveKind,
-        })
+      if (templateId === selectedTemplateId && (!templateId ? isCustomMode : !isCustomMode)) {
         return
       }
-      setCustomConfigMode(false)
-      const found = templates.find((t) => t.id === templateId)
-      setDeploySelection({
-        templateId,
-        kind: found?.kind ?? activeSchema?.kind ?? effectiveKind,
+      unsavedGuard.guardAction(() => {
+        setDraftName('')
+        setEditedValues(null)
+        setFormErrors({})
+        if (!templateId) {
+          setCustomConfigMode(true)
+          setDeploySelection({
+            templateId: '',
+            kind: activeSchema?.kind ?? effectiveKind,
+          })
+          return
+        }
+        setCustomConfigMode(false)
+        const found = templates.find((t) => t.id === templateId)
+        setDeploySelection({
+          templateId,
+          kind: found?.kind ?? activeSchema?.kind ?? effectiveKind,
+        })
       })
     },
-    [templates, activeSchema, effectiveKind, setDeploySelection],
+    [
+      selectedTemplateId,
+      isCustomMode,
+      templates,
+      activeSchema,
+      effectiveKind,
+      setDeploySelection,
+      unsavedGuard,
+    ],
   )
 
   const handleSelectSession = React.useCallback(
@@ -543,6 +453,7 @@ export function useDeployWorkflow() {
     isCustomMode,
     isDirty,
     dirtyKeys,
+    unsavedGuard,
     templatePlan,
     draftName,
     setDraftName,

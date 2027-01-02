@@ -19,17 +19,26 @@ function FieldLabel({
   label,
   required,
   unit,
+  dirty,
 }: {
   htmlFor: string
   label: string
   required: boolean
   unit?: string
+  dirty?: boolean
 }) {
   return (
     <Label htmlFor={htmlFor}>
       {label}
       {unit ? <span className="ml-1 font-normal text-text-tertiary">（{unit}）</span> : null}
       {required ? <span className="ml-0.5 text-status-danger">*</span> : null}
+      {dirty ? (
+        <span
+          className="ml-1.5 inline-block h-1.5 w-1.5 rounded-full bg-status-warn align-middle"
+          title="已修改"
+          aria-hidden="true"
+        />
+      ) : null}
     </Label>
   )
 }
@@ -81,6 +90,7 @@ function SchemaField({
   onUpdate,
 }: SchemaFieldProps) {
   const label = prop.title ?? fieldKey
+  const isDirty = Boolean(dirtyInputClass)
 
   if (prop.type === 'boolean') {
     return (
@@ -91,7 +101,16 @@ function SchemaField({
         )}
       >
         <div>
-          <div className="text-xs font-medium text-text-primary">{label}</div>
+          <div className="flex items-center gap-1.5 text-xs font-medium text-text-primary">
+            <span>{label}</span>
+            {isDirty ? (
+              <span
+                className="h-1.5 w-1.5 rounded-full bg-status-warn"
+                title="已修改"
+                aria-hidden="true"
+              />
+            ) : null}
+          </div>
           {prop.description ? (
             <div className="text-caption text-text-tertiary">{prop.description}</div>
           ) : null}
@@ -109,7 +128,7 @@ function SchemaField({
   if (prop.enum && prop.enum.length > 0) {
     return (
       <div>
-        <FieldLabel htmlFor={inputId} label={label} required={isReq} unit={prop['x-unit']} />
+        <FieldLabel htmlFor={inputId} label={label} required={isReq} unit={prop['x-unit']} dirty={isDirty} />
         <SelectField
           id={inputId}
           className={dirtyInputClass}
@@ -131,7 +150,7 @@ function SchemaField({
     const { numericValue, numericFallback } = resolveNumericFieldValues(prop, val)
     return (
       <div>
-        <FieldLabel htmlFor={inputId} label={label} required={isReq} unit={prop['x-unit']} />
+        <FieldLabel htmlFor={inputId} label={label} required={isReq} unit={prop['x-unit']} dirty={isDirty} />
         <NumberInput
           id={inputId}
           className={cn('mono-num', dirtyInputClass)}
@@ -152,7 +171,7 @@ function SchemaField({
 
   return (
     <div className="sm:col-span-2">
-      <FieldLabel htmlFor={inputId} label={label} required={isReq} unit={prop['x-unit']} />
+      <FieldLabel htmlFor={inputId} label={label} required={isReq} unit={prop['x-unit']} dirty={isDirty} />
       <Input
         id={inputId}
         type="text"

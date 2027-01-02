@@ -4,7 +4,7 @@
   "complexity": {
     "src/api/client.ts": 23,
     "src/components/deploy/schemaUtils.ts": 19,
-    "src/components/deploy/useDeployWorkflow.ts": 17,
+    "src/components/deploy/useDeployWorkflow.ts": 16,
     "src/components/layout/TopHeader.tsx": 16,
     "src/components/scheduler/ActiveTaskPanel.tsx": 21,
     "src/pages/DashboardPage.tsx": 45,
@@ -14,8 +14,8 @@
   "max_lines": {
     "src/api/endpoints.ts": 410,
     "src/components/auth/LoginGate.tsx": 412,
-    "src/components/deploy/DeployConfigPanel.tsx": 475,
-    "src/components/deploy/useDeployWorkflow.ts": 567,
+    "src/components/deploy/DeployConfigPanel.tsx": 404,
+    "src/components/deploy/useDeployWorkflow.ts": 478,
     "src/lib/domainLabels.ts": 462,
     "src/pages/SessionsPage.tsx": 445
   }

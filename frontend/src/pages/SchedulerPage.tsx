@@ -13,6 +13,8 @@ import { SchedulerPolicyPanel } from '@/components/scheduler/SchedulerPolicyPane
 import { useSchedulerWorkflow } from '@/components/scheduler/useSchedulerWorkflow'
 import { ErrorState, PageLoadingSkeleton } from '@/components/ui/StateViews'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/Tabs'
+import { UnsavedChangesDialog } from '@/components/ui/UnsavedChangesDialog'
+import { useUnsavedChangesGuard } from '@/hooks'
 
 type SchedulerModeTab = 'immediate' | 'daily'
 
@@ -195,25 +197,38 @@ export function SchedulerPage() {
   const locationPrefill =
     (location.state as SchedulerLocationState | null)?.dailySchedulePrefill ?? null
 
+  const [isDailyDirty, setIsDailyDirty] = React.useState(false)
   const tabParam = searchParams.get('tab')
   const activeTab: SchedulerModeTab =
     tabParam === 'daily' || (tabParam !== 'immediate' && locationPrefill !== null)
       ? 'daily'
       : 'immediate'
 
+  const tabSwitchGuard = useUnsavedChangesGuard(activeTab === 'daily' && isDailyDirty, {
+    enableBeforeUnload: false,
+  })
+
   const handleTabChange = React.useCallback(
     (next: SchedulerModeTab) => {
-      const nextParams = new URLSearchParams(searchParams)
-      if (next === 'daily') {
-        nextParams.set('tab', 'daily')
-      } else if (locationPrefill !== null) {
-        nextParams.set('tab', 'immediate')
-      } else {
-        nextParams.delete('tab')
+      if (next === activeTab) return
+      const applySwitch = () => {
+        const nextParams = new URLSearchParams(searchParams)
+        if (next === 'daily') {
+          nextParams.set('tab', 'daily')
+        } else if (locationPrefill !== null) {
+          nextParams.set('tab', 'immediate')
+        } else {
+          nextParams.delete('tab')
+        }
+        setSearchParams(nextParams, { replace: true })
       }
-      setSearchParams(nextParams, { replace: true })
+      if (activeTab === 'daily' && isDailyDirty) {
+        tabSwitchGuard.guardAction(applySwitch)
+        return
+      }
+      applySwitch()
     },
-    [locationPrefill, searchParams, setSearchParams],
+    [activeTab, isDailyDirty, locationPrefill, searchParams, setSearchParams, tabSwitchGuard],
   )
 
   const workflow = useSchedulerWorkflow(activeTab)
@@ -238,9 +253,17 @@ export function SchedulerPage() {
           <DailyAutoScheduleView
             draftPolicy={workflow.draft.policy}
             initialPrefill={locationPrefill}
+            onDirtyChange={setIsDailyDirty}
           />
         </TabsContent>
       </Tabs>
+
+      <UnsavedChangesDialog
+        guard={tabSwitchGuard}
+        blockRouteLeave={false}
+        title="放弃未保存的每日定时配置？"
+        description="切换到「立即申请任务」将丢失当前未保存的每日自动定时修改。"
+      />
     </div>
   )
 }

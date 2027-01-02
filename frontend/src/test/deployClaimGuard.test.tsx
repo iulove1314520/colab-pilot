@@ -98,9 +98,10 @@ describe('Pre-deploy claim guard and one-click claim flow', () => {
     // Primary button reads 接管并开始模拟部署 in mock mode
     expect(screen.getByRole('button', { name: /接管并开始模拟部署/ })).toBeEnabled()
 
-    // Modifying a field switches the primary button to 接管、保存并开始模拟部署
+    // Modifying a field switches to explicit dirty-deploy actions with claim prefix
     fireEvent.change(screen.getByLabelText('port'), { target: { value: '8288' } })
-    expect(await screen.findByRole('button', { name: /接管、保存并开始模拟部署/ })).toBeEnabled()
+    expect(await screen.findByRole('button', { name: '接管、更新当前模板并部署' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: '接管、另存为新模板并部署' })).toBeEnabled()
   })
 
   it('uses live Colab labels (接管并开始部署 / 接管、保存并开始部署) when provider is colab', async () => {
@@ -116,7 +117,8 @@ describe('Pre-deploy claim guard and one-click claim flow', () => {
     expect(await screen.findByRole('button', { name: /接管并开始部署/ })).toBeEnabled()
 
     fireEvent.change(screen.getByLabelText('port'), { target: { value: '8288' } })
-    expect(await screen.findByRole('button', { name: /接管、保存并开始部署/ })).toBeEnabled()
+    expect(await screen.findByRole('button', { name: '接管、更新当前模板并部署' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: '接管、另存为新模板并部署' })).toBeEnabled()
   })
 
   it('claims inline via 立即接管, transitions session to 运行中, and dismisses the banner without leaving /deploy', async () => {
@@ -181,7 +183,7 @@ describe('Pre-deploy claim guard and one-click claim flow', () => {
     expect(await screen.findByText('参数配置 · ComfyUI')).toBeInTheDocument()
     fireEvent.change(screen.getByLabelText('port'), { target: { value: '8333' } })
 
-    const deployBtn = await screen.findByRole('button', { name: /接管、保存并开始模拟部署/ })
+    const deployBtn = await screen.findByRole('button', { name: '接管、更新当前模板并部署' })
     await user.click(deployBtn)
 
     await waitFor(() => {

@@ -1,5 +1,7 @@
+import * as React from 'react'
 import { InlineErrorBanner, PageLoadingSkeleton } from '@/components/ui/StateViews'
-import { useSettings } from '@/hooks'
+import { UnsavedChangesDialog } from '@/components/ui/UnsavedChangesDialog'
+import { useSettings, useUnsavedChangesGuard } from '@/hooks'
 import { getErrorMessage } from '@/lib/utils'
 import type { Policy } from '@/types/api'
 import { DailySchedulePolicyPanel } from './DailySchedulePolicyPanel'
@@ -11,11 +13,13 @@ import { useDailyScheduleForm } from './useDailyScheduleForm'
 interface DailyAutoScheduleViewProps {
   draftPolicy: Policy
   initialPrefill: DailySchedulePrefill | null
+  onDirtyChange?: (dirty: boolean) => void
 }
 
 export function DailyAutoScheduleView({
   draftPolicy,
   initialPrefill,
+  onDirtyChange,
 }: DailyAutoScheduleViewProps) {
   const settingsQuery = useSettings()
   const {
@@ -43,6 +47,15 @@ export function DailyAutoScheduleView({
     dismissPrefill,
     handleSave,
   } = useDailyScheduleForm(draftPolicy, initialPrefill)
+
+  const unsavedGuard = useUnsavedChangesGuard(isDirty)
+
+  React.useEffect(() => {
+    onDirtyChange?.(isDirty)
+    return () => {
+      onDirtyChange?.(false)
+    }
+  }, [isDirty, onDirtyChange])
 
   if (isLoading) {
     return <PageLoadingSkeleton cards={3} />
@@ -109,6 +122,12 @@ export function DailyAutoScheduleView({
           onSave={handleSave}
         />
       </div>
+
+      <UnsavedChangesDialog
+        guard={unsavedGuard}
+        title="放弃未保存的每日定时配置？"
+        description="每日自动定时调度有尚未保存的更改，离开当前页面将丢失这些修改。"
+      />
     </div>
   )
 }

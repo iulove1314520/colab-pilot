@@ -6,6 +6,7 @@ import { PluginSchemaCatalog } from '@/components/deploy/PluginSchemaCatalog'
 import { useDeployWorkflow } from '@/components/deploy/useDeployWorkflow'
 import { Callout } from '@/components/ui/Callout'
 import { ErrorState, PageLoadingSkeleton } from '@/components/ui/StateViews'
+import { UnsavedChangesDialog } from '@/components/ui/UnsavedChangesDialog'
 
 export function DeployPage() {
   const {
@@ -25,6 +26,7 @@ export function DeployPage() {
     isCustomMode,
     isDirty,
     dirtyKeys,
+    unsavedGuard,
     templatePlan,
     draftName,
     setDraftName,
@@ -101,6 +103,7 @@ export function DeployPage() {
             isUpdatingTemplate={updateTemplateMutation.isPending}
             isClaimingSession={claimSessionMutation.isPending}
             isDeploying={deployMutation.isPending}
+            pendingDeployMode={deployMutation.pendingMode}
             onSelectSession={handleSelectSession}
             onSelectTemplate={handleSelectTemplate}
             onResetToSaved={handleResetToSaved}
@@ -109,7 +112,7 @@ export function DeployPage() {
             onSaveAsNewTemplate={() => saveTemplateMutation.mutate()}
             onUpdateTemplate={() => updateTemplateMutation.mutate()}
             onClaimSession={() => claimSessionMutation.mutate()}
-            onDeploy={() => deployMutation.mutate()}
+            onDeploy={(mode) => deployMutation.mutate(mode)}
           />
         </div>
 
@@ -129,6 +132,12 @@ export function DeployPage() {
           />
         </div>
       </div>
+
+      <UnsavedChangesDialog
+        guard={unsavedGuard}
+        title="放弃未保存的部署参数？"
+        description="当前部署参数有尚未保存的更改，切换页面、应用或模板将丢失这些修改。"
+      />
     </div>
   )
 }

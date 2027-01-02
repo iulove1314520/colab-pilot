@@ -98,9 +98,10 @@ export function TemplateEditorDialog({
   const activeEditorSchema = schemaByKind.get(editor.kind)
   const supportedKinds = getSupportedKinds(schemaByKind)
   const isUnsupportedKind = !supportedKinds.includes(editor.kind)
+  const displayedNameError = open ? nameError : null
 
   const handleOpenChange = (nextOpen: boolean) => {
-    if (!nextOpen) setNameError(null)
+    if (nextOpen) setNameError(null)
     onOpenChange(nextOpen)
   }
 
@@ -148,10 +149,10 @@ export function TemplateEditorDialog({
             <Input
               ref={nameInputRef}
               id="tpl-name"
-              aria-invalid={nameError ? true : undefined}
-              aria-describedby={nameError ? nameErrorId : undefined}
+              aria-invalid={displayedNameError ? true : undefined}
+              aria-describedby={displayedNameError ? nameErrorId : undefined}
               className={cn(
-                nameError &&
+                displayedNameError &&
                   'border-status-danger ring-2 ring-status-danger/20 focus:border-status-danger',
               )}
               value={editor.name}
@@ -160,14 +161,14 @@ export function TemplateEditorDialog({
                 onEditorChange({ ...editor, name: e.target.value })
               }}
             />
-            {nameError ? (
+            {displayedNameError ? (
               <p
                 id={nameErrorId}
                 role="alert"
                 className="mt-1.5 flex items-center gap-1 text-caption text-status-danger"
               >
                 <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span>{nameError}</span>
+                <span>{displayedNameError}</span>
               </p>
             ) : null}
           </div>

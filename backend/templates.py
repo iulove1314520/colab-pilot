@@ -2,6 +2,7 @@ from uuid import uuid4
 
 from fastapi import Request
 
+import auto_schedule
 import deployments
 from api_common import Pagination
 from http_security import command_context
@@ -60,6 +61,13 @@ def _remove_template(store, id: str):
     task = store.active(Task)
     if task and task.template_id == id:
         raise Problem()
+    schedule = auto_schedule.load(store)
+    if schedule.template_id == id:
+        if schedule.enabled:
+            raise Problem("conflict", 409)
+        schedule.template_id = None
+        store.save(schedule)
+        store.emit("auto_schedule.updated")
     store.delete(Template, id)
     store.emit("template.updated", id)
     return Ack(id=id, ok=True)
