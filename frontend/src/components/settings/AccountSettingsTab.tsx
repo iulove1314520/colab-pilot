@@ -23,10 +23,6 @@ import { formatCuRate, formatNumber, formatRelativeTime } from '@/lib/utils'
 import type { Account, Health, OAuthStartResponse } from '@/types/api'
 import { AccountOAuthDialog } from './AccountOAuthDialog'
 
-function getErrorMessage(err: unknown, fallback: string): string {
-  return formatApiError(err, fallback)
-}
-
 function getNonColabNotice(health: Health | undefined): string | null {
   if (!health || health.provider === 'colab') return null
   if (health.provider === 'mock') {
@@ -192,7 +188,7 @@ export function AccountSettingsTab() {
       const popup = window.open(flow.authorization_url, '_blank', 'noopener,noreferrer')
       setPopupBlocked(popup === null)
     },
-    onError: (err) => toast.error(getErrorMessage(err, '启动 Google OAuth 失败')),
+    onError: (err) => toast.error(formatApiError(err, '启动 Google OAuth 失败')),
   })
 
   const completeOAuthMutation = useCompleteGoogleOAuth({
@@ -202,7 +198,7 @@ export function AccountSettingsTab() {
       setPopupBlocked(false)
       toast.success('Google 账号授权成功')
     },
-    onError: (err) => toast.error(getErrorMessage(err, '提交授权码失败')),
+    onError: (err) => toast.error(formatApiError(err, '提交授权码失败')),
   })
 
   const logoutMutation = useLogoutAccount({
@@ -212,7 +208,7 @@ export function AccountSettingsTab() {
     },
     onError: (err) => {
       setLogoutTarget(null)
-      toast.error(getErrorMessage(err, '退出登录失败'))
+      toast.error(formatApiError(err, '退出登录失败'))
     },
   })
 
@@ -226,7 +222,7 @@ export function AccountSettingsTab() {
 
   const accounts = page?.items ?? []
   const oauthStartDisabled = !canManageGoogleAuth || startOAuthMutation.isPending
-  const accountsErrorMessage = getErrorMessage(
+  const accountsErrorMessage = formatApiError(
     error,
     '无法获取 Google 账号状态，请重试或直接发起 OAuth 授权。',
   )

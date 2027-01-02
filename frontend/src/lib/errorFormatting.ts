@@ -27,6 +27,50 @@ export function isRawBrowserSyntaxMessage(message: string): boolean {
   return Boolean(trimmed && BROWSER_SYNTAX_MESSAGE_RE.test(trimmed))
 }
 
+export function getApiErrorCode(error: unknown): string | null {
+  if (!error || typeof error !== 'object') return null
+  if ('code' in error && typeof (error as { code?: unknown }).code === 'string') {
+    const trimmed = (error as { code: string }).code.trim()
+    return trimmed || null
+  }
+  return null
+}
+
+export function getApiErrorStatus(error: unknown): number | null {
+  if (!error || typeof error !== 'object') return null
+  if ('status' in error && typeof (error as { status?: unknown }).status === 'number') {
+    return (error as { status: number }).status
+  }
+  return null
+}
+
+export function isHttpStatus(error: unknown, status: number): boolean {
+  return getApiErrorStatus(error) === status
+}
+
+export function getApiErrorMeta(error: unknown): { code: string | null; retryAfterSeconds: number | null } {
+  const code = getApiErrorCode(error)
+  if (code) {
+    const rawRetry =
+      error && typeof error === 'object' && 'retryAfterSeconds' in error
+        ? (error as { retryAfterSeconds?: unknown }).retryAfterSeconds
+        : null
+    return { code, retryAfterSeconds: typeof rawRetry === 'number' ? rawRetry : null }
+  }
+  return { code: null, retryAfterSeconds: null }
+}
+
+export function getLocalizedErrorMessage(error: unknown): string | null {
+  if (error instanceof Error && /[\u4e00-\u9fff]/.test(error.message)) {
+    return error.message.trim()
+  }
+  return null
+}
+
+export function isConflictError(error: unknown): boolean {
+  return isHttpStatus(error, 409) || getApiErrorCode(error) === 'conflict'
+}
+
 export function classifyBrowserError(error: unknown): ErrorCode | null {
   if (!error || typeof error !== 'object') return null
   const name = 'name' in error && typeof error.name === 'string' ? error.name : ''

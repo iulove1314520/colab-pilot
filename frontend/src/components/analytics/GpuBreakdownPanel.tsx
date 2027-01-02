@@ -11,7 +11,8 @@ import {
 import { ProgressBar } from '@/components/ui/Progress'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { EmptyState, InlineErrorBanner } from '@/components/ui/StateViews'
-import { cn, getErrorMessage } from '@/lib/utils'
+import { formatApiError } from '@/lib/domainLabels'
+import { cn } from '@/lib/utils'
 import type { Bucket } from '@/types/api'
 import { type GpuBreakdownRowViewModel, mapGpuBreakdownRow } from './gpuBreakdownViewModel'
 
@@ -199,7 +200,7 @@ export function GpuBreakdownPanel({
         <PanelBody>
           <InlineErrorBanner
             title="GPU 型号统计加载失败"
-            message={getErrorMessage(error)}
+            message={formatApiError(error)}
             onRetry={onRetry}
             isRetrying={isFetching}
           />

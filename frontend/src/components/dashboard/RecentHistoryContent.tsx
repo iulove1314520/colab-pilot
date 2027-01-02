@@ -9,12 +9,11 @@ import {
   DataTableRow,
 } from '@/components/ui/DataTable'
 import { EmptyState, InlineErrorBanner } from '@/components/ui/StateViews'
-import { getHistoryStatusBadge } from '@/lib/domainLabels'
+import { formatApiError, getHistoryStatusBadge } from '@/lib/domainLabels'
 import {
   formatCu,
   formatDateTime,
   formatDurationSeconds,
-  getErrorMessage,
 } from '@/lib/utils'
 import type { HistoryItem } from '@/types/api'
 
@@ -107,7 +106,7 @@ export function RecentHistoryContent({
       <PanelBody>
         <InlineErrorBanner
           title="最近运行记录加载失败"
-          message={getErrorMessage(error)}
+          message={formatApiError(error)}
           onRetry={onRetry}
           isRetrying={isFetching}
         />

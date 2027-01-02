@@ -1,5 +1,4 @@
 import * as React from 'react'
-import { useQueryClient } from '@tanstack/react-query'
 import {
   CircleAlert,
   Fingerprint,
@@ -16,12 +15,13 @@ import { Callout } from '@/components/ui/Callout'
 import { Dialog, DialogContent } from '@/components/ui/Dialog'
 import { Input, Label } from '@/components/ui/Input'
 import {
+  useAuthSessionActions,
   useAuthSessionCheck,
   useLoginWithToken,
   usePasskeyLoginOptions,
   useVerifyPasskeyLogin,
 } from '@/hooks'
-import { formatApiError } from '@/lib/domainLabels'
+import { formatApiError, getApiErrorStatus } from '@/lib/domainLabels'
 import {
   isWebAuthnSupported,
   parseRequestOptionsFromJSON,
@@ -42,20 +42,20 @@ function BrandMarkLarge() {
 }
 
 function isBackendOutageError(err: unknown): boolean {
-  if (err && typeof err === 'object' && 'status' in err) {
-    const status = (err as { status?: unknown }).status
-    if (typeof status === 'number') {
-      return status >= 500 || status === 0
-    }
+  const status = getApiErrorStatus(err)
+  if (status !== null) {
+    return status >= 500 || status === 0
   }
   return true
 }
 
 function getOutageErrorSummary(err: unknown): string {
-  if (err instanceof Error && /[\u4e00-\u9fff]/.test(err.message)) {
-    return err.message.trim()
-  }
-  return formatApiError(err, '无法连接到后端服务，请检查服务是否正在重启或网络连接是否正常。')
+  return formatApiError(
+    err,
+    '无法连接到后端服务，请检查服务是否正在重启或网络连接是否正常。',
+    undefined,
+    { preferLocalizedMessage: true },
+  )
 }
 
 function AuthCredentialsForm({
@@ -276,19 +276,15 @@ function BackendUnreachableScreen({
 }
 
 function ReauthModal() {
-  const queryClient = useQueryClient()
-  const applySessionStatus = useAuthStore((s) => s.applySessionStatus)
-  const markLoggedOut = useAuthStore((s) => s.markLoggedOut)
+  const { completeReauth, clearLocalSession } = useAuthSessionActions()
 
   const handleAuthenticated = (status: AuthSessionStatus, method: 'passkey' | 'token') => {
-    applySessionStatus(status)
-    void queryClient.invalidateQueries()
+    completeReauth(status)
     toast.success(method === 'passkey' ? 'Passkey 重新认证成功' : '重新认证成功，已恢复会话')
   }
 
   const handleSignOutAndClear = () => {
-    queryClient.clear()
-    markLoggedOut()
+    clearLocalSession()
     toast.info('已退出登录并清除本地缓存数据')
   }
 

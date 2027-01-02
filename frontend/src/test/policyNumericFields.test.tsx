@@ -11,7 +11,7 @@ import {
   PolicyRetryInitialField,
   PolicyRetryMultiplierField,
   PolicyTimingBudgetFields,
-} from '@/components/scheduler/PolicyNumericFields'
+} from '@/components/shared/PolicyNumericFields'
 import { DEFAULT_POLICY } from '@/stores/draftStore'
 import type { Policy } from '@/types/api'
 

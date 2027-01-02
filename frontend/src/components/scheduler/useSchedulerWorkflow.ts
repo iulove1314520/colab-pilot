@@ -15,6 +15,7 @@ import {
   useTasks,
 } from '@/hooks'
 import { formatApiError, formatErrorCode } from '@/lib/domainLabels'
+import { updateCandidateMinVram } from '@/lib/policyUtils'
 import { validatePolicy } from '@/lib/policyValidation'
 import { formatDateTime } from '@/lib/utils'
 import { useDraftStore, type SchedulerFormDraft } from '@/stores/draftStore'
@@ -29,7 +30,6 @@ import type {
   Task,
   TaskState,
 } from '@/types/api'
-import { updateCandidateMinVram } from './policyUtils'
 import {
   buildSingleModePolicy,
   movePriorityCandidate,

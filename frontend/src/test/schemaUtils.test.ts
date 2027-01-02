@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { validateSchemaParams } from '@/components/deploy/schemaUtils'
+import { validateSchemaParams } from '@/lib/schemaUtils'
 import type { JsonSchemaObject } from '@/types/api'
 
 describe('validateSchemaParams edge cases', () => {

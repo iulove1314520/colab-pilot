@@ -1,5 +1,5 @@
 import { CircleCheck, Power, RefreshCw } from 'lucide-react'
-import { SessionExtendControl } from '@/components/sessions/SessionExtendControl'
+import { SessionExtendControl } from '@/components/shared/SessionExtendControl'
 import { Button } from '@/components/ui/Button'
 import type { Session } from '@/types/api'
 

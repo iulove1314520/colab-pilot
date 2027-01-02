@@ -11,7 +11,7 @@ import {
   mibToGb,
   minutesToSeconds,
   secondsToMinutes,
-} from '@/components/scheduler/schedulerUnits'
+} from '@/lib/policyUnits'
 import { SchedulerPage } from '@/pages/SchedulerPage'
 import { DEFAULT_SCHEDULER_DRAFT, useDraftStore } from '@/stores/draftStore'
 import type { Account, AttemptRecord, Page, Task } from '@/types/api'

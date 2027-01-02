@@ -1,14 +1,14 @@
 import * as React from 'react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
-import { PageHeader } from '@/components/layout/PageHeader'
 import { HistoryFilterBar } from '@/components/history/HistoryFilterBar'
 import { buildHistoryQueryParams, exportHistoryCsv } from '@/components/history/historyHelpers'
 import { HistoryLogDialog } from '@/components/history/HistoryLogDialog'
 import { HistoryResultsPanel } from '@/components/history/HistoryResultsPanel'
+import { PageHeader } from '@/components/shared/PageHeader'
 import { ErrorState, PageLoadingSkeleton, StaleDataBanner } from '@/components/ui/StateViews'
 import { useHistory } from '@/hooks'
-import { getErrorMessage } from '@/lib/utils'
+import { formatApiError } from '@/lib/domainLabels'
 import { useDraftStore } from '@/stores/draftStore'
 import type { Gpu, HistoryItem, TaskState } from '@/types/api'
 
@@ -148,7 +148,7 @@ export function HistoryPage() {
       ) : isError && !data ? (
         <ErrorState
           title="运行历史加载失败"
-          message={getErrorMessage(error)}
+          message={formatApiError(error)}
           onRetry={() => void refetch()}
         />
       ) : (

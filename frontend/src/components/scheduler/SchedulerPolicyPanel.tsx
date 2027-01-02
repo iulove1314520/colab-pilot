@@ -3,12 +3,12 @@ import { Play, RotateCcw, ShieldCheck, TriangleAlert } from 'lucide-react'
 import { Link } from 'react-router'
 import { AutoDeployTemplateField } from '@/components/scheduler/AutoDeployTemplateField'
 import { formatGpuChain } from '@/components/scheduler/dailyScheduleUtils'
+import { PreflightResultCard } from '@/components/scheduler/PreflightResultCard'
+import type { BoundTemplateIssue } from '@/components/scheduler/templateSelectionUtils'
 import {
   PolicyAdvancedFieldsSection,
   PolicyTimingBudgetFields,
-} from '@/components/scheduler/PolicyNumericFields'
-import { PreflightResultCard } from '@/components/scheduler/PreflightResultCard'
-import type { BoundTemplateIssue } from '@/components/scheduler/templateSelectionUtils'
+} from '@/components/shared/PolicyNumericFields'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Callout } from '@/components/ui/Callout'

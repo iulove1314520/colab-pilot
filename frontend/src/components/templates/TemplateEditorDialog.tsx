@@ -1,12 +1,12 @@
 import * as React from 'react'
 import { AlertCircle } from 'lucide-react'
 import { toast } from 'sonner'
-import { SchemaForm } from '@/components/deploy/SchemaForm'
+import { SchemaForm } from '@/components/shared/SchemaForm'
 import {
   getSchemaDefaults,
   pickAllowedSchemaParams,
   validateSchemaParams,
-} from '@/components/deploy/schemaUtils'
+} from '@/lib/schemaUtils'
 import { Button } from '@/components/ui/Button'
 import { Callout } from '@/components/ui/Callout'
 import { Dialog, DialogContent } from '@/components/ui/Dialog'

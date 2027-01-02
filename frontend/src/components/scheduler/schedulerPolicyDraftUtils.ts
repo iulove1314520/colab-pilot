@@ -1,6 +1,6 @@
+import { createDefaultCandidate, moveCandidate } from '@/lib/policyUtils'
 import { modeFromPolicy, type SchedulerFormDraft } from '@/stores/draftStore'
 import type { Candidate, Gpu, Policy } from '@/types/api'
-import { createDefaultCandidate, moveCandidate } from './policyUtils'
 
 export function resolveEffectiveDraft(
   draft: SchedulerFormDraft,

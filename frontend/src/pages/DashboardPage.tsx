@@ -23,6 +23,7 @@ import {
 } from '@/components/ui/StateViews'
 import { useAnalytics, useDashboard, useHistory, useSessions } from '@/hooks'
 import {
+  formatApiError,
   HEALTH_PROVIDER_BADGE,
   RATE_SOURCE_LABEL,
 } from '@/lib/domainLabels'
@@ -30,7 +31,6 @@ import { getVramUsageGb } from '@/lib/telemetry'
 import {
   formatCuRate,
   formatNumber,
-  getErrorMessage,
 } from '@/lib/utils'
 
 const DASHBOARD_CHART_MARGIN = { top: 14, right: 12, left: 4, bottom: 0 }
@@ -94,7 +94,7 @@ export function DashboardPage() {
   if (isError || !dashboard) {
     return (
       <ErrorState
-        message={getErrorMessage(error)}
+        message={formatApiError(error)}
         onRetry={() => void refetch()}
       />
     )
@@ -210,7 +210,7 @@ export function DashboardPage() {
             sessionsError ? (
               <InlineErrorBanner
                 title="实例列表加载失败"
-                message={getErrorMessage(sessionsErr)}
+                message={formatApiError(sessionsErr)}
                 onRetry={() => void refetchSessions()}
                 isRetrying={sessionsFetching}
                 className="mt-1 px-2.5 py-1.5"

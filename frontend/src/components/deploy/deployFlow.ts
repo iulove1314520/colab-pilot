@@ -1,7 +1,7 @@
 import {
   pickAllowedSchemaParams,
   validateSchemaParams,
-} from '@/components/deploy/schemaUtils'
+} from '@/lib/schemaUtils'
 import { formatApiError, KIND_LABELS } from '@/lib/domainLabels'
 import type {
   Deployment,

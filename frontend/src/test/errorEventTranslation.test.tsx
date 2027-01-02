@@ -14,9 +14,11 @@ import { handleRealtimeEvent } from '@/hooks/useRealtimeConnection'
 import {
   DEFAULT_ERROR_LABEL,
   ERROR_CODE_LABELS,
+  formatApiError,
+  getApiErrorCode,
+  isHttpStatus,
   WS_EVENT_LABELS,
 } from '@/lib/domainLabels'
-import { getErrorMessage } from '@/lib/utils'
 import { useAuthStore } from '@/stores/authStore'
 import { useUiStore } from '@/stores/uiStore'
 import type {
@@ -51,7 +53,7 @@ function renderWithProviders(ui: React.ReactElement) {
   )
 }
 
-describe('API error translation and getErrorMessage parity', () => {
+describe('API error translation and formatApiError / helper parity', () => {
   afterEach(() => {
     vi.restoreAllMocks()
     useAuthStore.setState({ operatorToken: '', authenticated: false })
@@ -97,17 +99,27 @@ describe('API error translation and getErrorMessage parity', () => {
     }
   })
 
-  it('translates ApiError and raw ErrorCode strings in getErrorMessage', () => {
-    expect(getErrorMessage(new ApiError('low_balance', 402, 'low_balance'))).toBe(
-      ERROR_CODE_LABELS.low_balance,
-    )
-    expect(getErrorMessage(new ApiError('rate_limited', 429, 'rate_limited', null, 15))).toBe(
+  it('translates ApiError, raw ErrorCode strings, and status/code inspection helpers', () => {
+    const lowBalanceErr = new ApiError('low_balance', 402, 'low_balance')
+    const rateLimitedErr = new ApiError('rate_limited', 429, 'rate_limited', null, 15)
+
+    expect(formatApiError(lowBalanceErr)).toBe(ERROR_CODE_LABELS.low_balance)
+    expect(formatApiError(rateLimitedErr)).toBe(
       `${ERROR_CODE_LABELS.rate_limited}（约 15 秒后可重试）`,
     )
-    expect(getErrorMessage(new Error('auth_expired'))).toBe(ERROR_CODE_LABELS.auth_expired)
-    expect(getErrorMessage(new Error('future_backend_code'))).toBe(DEFAULT_ERROR_LABEL)
-    expect(getErrorMessage(new Error('自定义中文错误提示'))).toBe('自定义中文错误提示')
-    expect(getErrorMessage(null)).toBeUndefined()
+    expect(formatApiError(new Error('auth_expired'))).toBe(ERROR_CODE_LABELS.auth_expired)
+    expect(formatApiError(new Error('future_backend_code'))).toBe(DEFAULT_ERROR_LABEL)
+    expect(formatApiError(new Error('自定义中文错误提示'))).toBe('自定义中文错误提示')
+    expect(formatApiError(null)).toBe(DEFAULT_ERROR_LABEL)
+    expect(formatApiError(null, '自定义兜底提示')).toBe('自定义兜底提示')
+
+    expect(getApiErrorCode(lowBalanceErr)).toBe('low_balance')
+    expect(getApiErrorCode({ code: 'unsupported' })).toBe('unsupported')
+    expect(getApiErrorCode(new Error('plain'))).toBeNull()
+    expect(isHttpStatus(lowBalanceErr, 402)).toBe(true)
+    expect(isHttpStatus(lowBalanceErr, 409)).toBe(false)
+    expect(isHttpStatus({ status: 501 }, 501)).toBe(true)
+    expect(isHttpStatus(null, 500)).toBe(false)
   })
 })
 

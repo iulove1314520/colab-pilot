@@ -7,7 +7,7 @@ import {
   minutesToSeconds,
   secondsToMinutes,
   WAIT_PRESETS,
-} from '@/components/scheduler/schedulerUnits'
+} from '@/lib/policyUnits'
 import { Badge } from '@/components/ui/Badge'
 import { Label } from '@/components/ui/Input'
 import { NumberInput } from '@/components/ui/NumberInput'

@@ -1,4 +1,5 @@
-import { ChevronDown, ChevronUp, TriangleAlert } from 'lucide-react'
+import { TriangleAlert } from 'lucide-react'
+import { GpuPriorityList } from '@/components/shared/GpuPriorityQueuePanel'
 import {
   PolicyMaxRateField,
   PolicyMaxWaitField,
@@ -6,18 +7,14 @@ import {
   PolicyRetryCapField,
   PolicyRetryInitialField,
   PolicyRetryMultiplierField,
-} from '@/components/scheduler/PolicyNumericFields'
+} from '@/components/shared/PolicyNumericFields'
+import { Badge } from '@/components/ui/Badge'
+import { Callout } from '@/components/ui/Callout'
 import {
   createDefaultCandidate,
   moveCandidate,
   updateCandidateMinVram,
-} from '@/components/scheduler/policyUtils'
-import { gbToMib, mibToGb } from '@/components/scheduler/schedulerUnits'
-import { Badge } from '@/components/ui/Badge'
-import { Button } from '@/components/ui/Button'
-import { Callout } from '@/components/ui/Callout'
-import { NumberInput } from '@/components/ui/NumberInput'
-import { Tooltip } from '@/components/ui/Tooltip'
+} from '@/lib/policyUtils'
 import { POLICY_BOUNDS } from '@/lib/policyValidation'
 import { cn } from '@/lib/utils'
 import type { Gpu, Policy } from '@/types/api'
@@ -43,8 +40,6 @@ export function DefaultPolicyEditor({
   const selectedGpus = new Set(policy.priority.map((c) => c.gpu))
   const isEmptyPriority = policy.priority.length === 0
   const isOverLimit = policy.priority.length > MAX_POLICY_CANDIDATES
-  const reportValidity = (field: string) => (isValid: boolean, error: string | null) =>
-    onFieldValidityChange?.(field, isValid, error)
 
   const updatePolicy = (patch: Partial<Policy>) => {
     onChange({ ...policy, ...patch })
@@ -64,16 +59,17 @@ export function DefaultPolicyEditor({
     })
   }
 
-  const handleMoveCandidate = (index: number, direction: -1 | 1) => {
+  const handleMoveCandidate = (gpu: Gpu, direction: -1 | 1) => {
     if (disabled) return
+    const index = policy.priority.findIndex((c) => c.gpu === gpu)
     const next = moveCandidate(policy.priority, index, direction)
     if (next) updatePolicy({ priority: next })
   }
 
-  const handleUpdateCandidateVram = (gpu: Gpu, gb: number) => {
+  const handleUpdateCandidateVram = (gpu: Gpu, minVramMib: number) => {
     if (disabled) return
     updatePolicy({
-      priority: updateCandidateMinVram(policy.priority, gpu, gbToMib(gb)),
+      priority: updateCandidateMinVram(policy.priority, gpu, minVramMib),
     })
   }
 
@@ -137,76 +133,16 @@ export function DefaultPolicyEditor({
 
       {/* Ordered Priority Rows */}
       {policy.priority.length > 0 ? (
-        <div className="space-y-2" aria-label="默认 GPU 优先级顺位">
-          {policy.priority.map((candidate, index) => {
-            const vramGb = mibToGb(candidate.min_vram_mib)
-            return (
-              <div
-                key={candidate.gpu}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border-subtle bg-bg-inset/60 px-3.5 py-2 text-xs"
-              >
-                <span className="mono-num font-medium text-text-primary">
-                  P{index + 1} · NVIDIA {candidate.gpu}
-                </span>
-
-                <div className="flex items-center gap-2">
-                  <div className="flex items-center rounded border border-border-default bg-bg-surface focus-within:border-accent focus-within:outline-2 focus-within:outline-offset-1 focus-within:outline-accent">
-                    <NumberInput
-                      min={POLICY_BOUNDS.minVramGb.min}
-                      step={1}
-                      fallback={0}
-                      integer
-                      zeroAsEmpty
-                      unit="GB"
-                      hideErrorMessage
-                      resetToken={resetToken}
-                      disabled={disabled}
-                      placeholder="不限"
-                      aria-label={`${candidate.gpu} 最低显存 (GB)`}
-                      value={vramGb}
-                      onValueChange={(gb) => handleUpdateCandidateVram(candidate.gpu, gb)}
-                      onValidityChange={reportValidity(`candidate_vram_${candidate.gpu}`)}
-                      className="mono-num h-auto min-h-0 w-16 rounded-none border-0 bg-transparent px-2 py-1 text-right text-xs focus:border-transparent"
-                    />
-                    <span className="pr-2 text-caption text-text-tertiary">GB</span>
-                  </div>
-
-                  <div className="flex items-center gap-1">
-                    <Tooltip content="上移" disabled={disabled || index === 0}>
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="icon"
-                        aria-label={`上移 ${candidate.gpu}`}
-                        disabled={disabled || index === 0}
-                        onClick={() => handleMoveCandidate(index, -1)}
-                        className="h-7 w-7"
-                      >
-                        <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
-                      </Button>
-                    </Tooltip>
-                    <Tooltip
-                      content="下移"
-                      disabled={disabled || index === policy.priority.length - 1}
-                    >
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="icon"
-                        aria-label={`下移 ${candidate.gpu}`}
-                        disabled={disabled || index === policy.priority.length - 1}
-                        onClick={() => handleMoveCandidate(index, 1)}
-                        className="h-7 w-7"
-                      >
-                        <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
-                      </Button>
-                    </Tooltip>
-                  </div>
-                </div>
-              </div>
-            )
-          })}
-        </div>
+        <GpuPriorityList
+          priority={policy.priority}
+          variant="settings"
+          disabled={disabled}
+          resetToken={resetToken}
+          ariaLabel="默认 GPU 优先级顺位"
+          onMovePriority={handleMoveCandidate}
+          onUpdateMinVram={handleUpdateCandidateVram}
+          onFieldValidityChange={onFieldValidityChange}
+        />
       ) : null}
 
       {/* Backoff, Wait, Rate, and Global VRAM Inputs */}

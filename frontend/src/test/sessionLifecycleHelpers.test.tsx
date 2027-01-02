@@ -5,12 +5,12 @@ import { toast } from 'sonner'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '@/api/client'
 import { api } from '@/api/endpoints'
-import { StopSessionConfirmDialog } from '@/components/sessions/StopSessionConfirmDialog'
+import { StopSessionConfirmDialog } from '@/components/shared/StopSessionConfirmDialog'
 import {
   canMutateSession,
   getSessionDeadlineCountdown,
   useSessionLifecycleActions,
-} from '@/components/sessions/useSessionLifecycleActions'
+} from '@/hooks'
 import type { Session } from '@/types/api'
 import { installApiFetchMock, type ApiFetchMockHandle } from './fixtures/apiFetchMock'
 

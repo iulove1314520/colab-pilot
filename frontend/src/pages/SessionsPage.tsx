@@ -1,17 +1,13 @@
 import * as React from 'react'
 import { Lock, Shield, Terminal } from 'lucide-react'
 import { Link } from 'react-router'
-import { PageHeader } from '@/components/layout/PageHeader'
 import { SessionActionToolbar } from '@/components/sessions/SessionActionToolbar'
 import {
   MetricsStaleBanner,
   SessionDeadlineCountdown,
 } from '@/components/sessions/SessionTelemetryBanners'
-import { StopSessionConfirmDialog } from '@/components/sessions/StopSessionConfirmDialog'
-import {
-  canMutateSession,
-  useSessionLifecycleActions,
-} from '@/components/sessions/useSessionLifecycleActions'
+import { PageHeader } from '@/components/shared/PageHeader'
+import { StopSessionConfirmDialog } from '@/components/shared/StopSessionConfirmDialog'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
@@ -33,7 +29,9 @@ import {
   StaleDataBanner,
 } from '@/components/ui/StateViews'
 import {
+  canMutateSession,
   useHealth,
+  useSessionLifecycleActions,
   useSessionLogs,
   useSessionMetrics,
   useSessions,

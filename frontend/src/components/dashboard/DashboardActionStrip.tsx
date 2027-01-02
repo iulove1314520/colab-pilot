@@ -2,13 +2,13 @@ import * as React from 'react'
 import { ArrowRight, Cpu, LinkHorizontal, Pause, Play, Rocket, Square } from 'lucide-react'
 import { Link } from 'react-router'
 import { toast } from 'sonner'
-import { PageHeader } from '@/components/layout/PageHeader'
+import { PageHeader } from '@/components/shared/PageHeader'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { useCancelTask, usePauseTask, useResumeTask } from '@/hooks'
-import { TASK_STATE_BADGE } from '@/lib/domainLabels'
-import { formatNumber, getErrorMessage } from '@/lib/utils'
+import { formatApiError, TASK_STATE_BADGE } from '@/lib/domainLabels'
+import { formatNumber } from '@/lib/utils'
 import type { Account, Session, Task, TaskState } from '@/types/api'
 
 const ACTIONABLE_TASK_STATES = new Set<TaskState>([
@@ -62,12 +62,12 @@ function InlineTaskControls({ task }: { task: Task }) {
 
   const pauseMutation = usePauseTask({
     onSuccess: () => toast.info('已暂停调度任务'),
-    onError: (err) => toast.error(getErrorMessage(err) ?? '暂停调度任务失败'),
+    onError: (err) => toast.error(formatApiError(err, '暂停调度任务失败')),
   })
 
   const resumeMutation = useResumeTask({
     onSuccess: () => toast.success('已恢复调度任务'),
-    onError: (err) => toast.error(getErrorMessage(err) ?? '恢复调度任务失败'),
+    onError: (err) => toast.error(formatApiError(err, '恢复调度任务失败')),
   })
 
   const cancelMutation = useCancelTask({
@@ -75,7 +75,7 @@ function InlineTaskControls({ task }: { task: Task }) {
       setCancelConfirmOpen(false)
       toast.info('已取消调度任务')
     },
-    onError: (err) => toast.error(getErrorMessage(err) ?? '取消调度任务失败'),
+    onError: (err) => toast.error(formatApiError(err, '取消调度任务失败')),
   })
 
   const isBusy =

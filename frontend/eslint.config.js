@@ -1,3 +1,4 @@
+import fs from 'node:fs'
 import js from '@eslint/js'
 import { defineConfig, globalIgnores } from 'eslint/config'
 import globals from 'globals'
@@ -5,6 +6,13 @@ import reactHooks from 'eslint-plugin-react-hooks'
 import reactRefresh from 'eslint-plugin-react-refresh'
 import tseslint from 'typescript-eslint'
 import architectureBaseline from './architecture_baseline.json' with { type: 'json' }
+
+const SHARED_COMPONENT_DIRS = new Set(['ui', 'shared'])
+const COMPONENT_FEATURE_DIRS = fs
+  .readdirSync(new URL('./src/components', import.meta.url), { withFileTypes: true })
+  .filter((entry) => entry.isDirectory() && !SHARED_COMPONENT_DIRS.has(entry.name))
+  .map((entry) => entry.name)
+  .sort()
 
 const FORBIDDEN_MOCK_AND_FIXTURE_PATTERNS = [
   {
@@ -33,6 +41,10 @@ function makeLayerForbiddenPattern(layer, message) {
   }
 }
 
+const FORBIDDEN_LIB_PATTERN = makeLayerForbiddenPattern(
+  'lib',
+  'This layer must not import lib/.',
+)
 const FORBIDDEN_API_PATTERN = makeLayerForbiddenPattern(
   'api',
   'This layer must not import api/ directly; use @/hooks or pass callbacks instead.',
@@ -57,8 +69,9 @@ const FORBIDDEN_PAGES_PATTERN = makeLayerForbiddenPattern(
 const CANONICAL_HOOKS_PATHS = [
   {
     name: '@tanstack/react-query',
-    importNames: ['useQuery', 'useMutation'],
-    message: 'Use canonical query/mutation hooks from @/hooks instead of calling useQuery/useMutation directly.',
+    importNames: ['useQuery', 'useMutation', 'useQueryClient'],
+    message:
+      'Use canonical query/mutation/cache hooks from @/hooks instead of calling useQuery/useMutation/useQueryClient directly.',
   },
   {
     name: '@/api/endpoints',
@@ -66,6 +79,20 @@ const CANONICAL_HOOKS_PATHS = [
     message: 'Use canonical hooks from @/hooks instead of importing api from @/api/endpoints.',
   },
 ]
+
+function makeCrossFeatureComponentPatterns(currentDir) {
+  return COMPONENT_FEATURE_DIRS.filter((otherDir) => otherDir !== currentDir).map((otherDir) => ({
+    group: [
+      `@/components/${otherDir}`,
+      `@/components/${otherDir}/*`,
+      `../${otherDir}`,
+      `../${otherDir}/*`,
+      `../../${otherDir}`,
+      `../../${otherDir}/*`,
+    ],
+    message: `Components under components/${currentDir}/ must not import sibling feature components/${otherDir}/; promote shared primitives to @/components/shared or @/components/ui (or pure helpers to @/lib).`,
+  }))
+}
 
 export default defineConfig([
   globalIgnores(['dist', 'node_modules']),
@@ -107,6 +134,26 @@ export default defineConfig([
     ignores: ['src/test/**'],
     rules: {
       'no-restricted-imports': ['error', { patterns: FORBIDDEN_MOCK_AND_FIXTURE_PATTERNS }],
+    },
+  },
+  // types/ layer boundary: forbid all higher layers.
+  {
+    files: ['src/types/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            ...FORBIDDEN_MOCK_AND_FIXTURE_PATTERNS,
+            FORBIDDEN_LIB_PATTERN,
+            FORBIDDEN_STORES_PATTERN,
+            FORBIDDEN_API_PATTERN,
+            FORBIDDEN_HOOKS_PATTERN,
+            FORBIDDEN_COMPONENTS_PATTERN,
+            FORBIDDEN_PAGES_PATTERN,
+          ],
+        },
+      ],
     },
   },
   // lib/ layer boundary: forbid stores/, api/, hooks/, components/, and pages/.
@@ -197,6 +244,24 @@ export default defineConfig([
       ],
     },
   },
+  // components/ cross-feature boundary: forbid importing sibling feature directories outside ui/ and shared/.
+  ...['ui', 'shared', ...COMPONENT_FEATURE_DIRS].map((dir) => ({
+    files: [`src/components/${dir}/**/*.{ts,tsx}`],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: CANONICAL_HOOKS_PATHS,
+          patterns: [
+            ...FORBIDDEN_MOCK_AND_FIXTURE_PATTERNS,
+            FORBIDDEN_API_PATTERN,
+            FORBIDDEN_PAGES_PATTERN,
+            ...makeCrossFeatureComponentPatterns(dir),
+          ],
+        },
+      ],
+    },
+  })),
   // pages/ layer boundary: forbid api/, and enforce canonical @/hooks.
   {
     files: ['src/pages/**/*.{ts,tsx}'],

@@ -1,18 +1,18 @@
 import * as React from 'react'
 import { CalendarClock } from 'lucide-react'
 import { useNavigate } from 'react-router'
-import {
-  computeDefaultEndTime,
-  type DailySchedulePrefill,
-  ISO_WEEKDAYS,
-} from '@/components/scheduler/dailyScheduleUtils'
 import { Button } from '@/components/ui/Button'
 import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
 import { SelectField } from '@/components/ui/Input'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { InlineErrorBanner } from '@/components/ui/StateViews'
 import { useAnalytics } from '@/hooks'
-import { getErrorMessage } from '@/lib/utils'
+import { formatApiError } from '@/lib/domainLabels'
+import {
+  computeDefaultEndTime,
+  type DailySchedulePrefill,
+  ISO_WEEKDAYS,
+} from '@/lib/scheduleUtils'
 import type { Bucket, Gpu } from '@/types/api'
 import {
   buildHeatmapCellDisplay,
@@ -370,7 +370,7 @@ export function WeekdayHourHeatmap({ heatmapTimezone }: { heatmapTimezone: strin
         {weekdayHourQuery.isError ? (
           <InlineErrorBanner
             title="申请成功率热力图加载失败"
-            message={getErrorMessage(weekdayHourQuery.error)}
+            message={formatApiError(weekdayHourQuery.error)}
             onRetry={() => void weekdayHourQuery.refetch()}
             isRetrying={weekdayHourQuery.isFetching}
           />

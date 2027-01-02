@@ -1,8 +1,11 @@
 import {
   classifyBrowserError,
   classifyBrowserErrorMessage,
+  getApiErrorMeta,
+  getLocalizedErrorMessage,
   isRawBrowserSyntaxMessage,
 } from '@/lib/errorFormatting'
+export { getApiErrorCode, getApiErrorStatus, isConflictError, isHttpStatus } from '@/lib/errorFormatting'
 import type {
   AccountStatus,
   AutoScheduleOutcome,
@@ -413,26 +416,16 @@ export function formatErrorCode(
   return appendRetryAfter(label, options?.retryAfterSeconds)
 }
 
-function getApiErrorMeta(error: unknown): { code: string | null; retryAfterSeconds: number | null } {
-  if (error instanceof Error && 'code' in error && typeof (error as { code?: unknown }).code === 'string') {
-    const rawRetry = 'retryAfterSeconds' in error ? (error as { retryAfterSeconds?: unknown }).retryAfterSeconds : null
-    return { code: (error as { code: string }).code, retryAfterSeconds: typeof rawRetry === 'number' ? rawRetry : null }
-  }
-  return { code: null, retryAfterSeconds: null }
-}
-
-export function isConflictError(error: unknown): boolean {
-  if (!(error instanceof Error)) return false
-  const status = 'status' in error ? (error as { status?: unknown }).status : null
-  const code = 'code' in error ? (error as { code?: unknown }).code : null
-  return status === 409 || code === 'conflict'
-}
-
 export function formatApiError(
   error: unknown,
-  fallback: string,
+  fallback: string = DEFAULT_ERROR_LABEL,
   overrides?: Partial<Record<ErrorCode, string>>,
+  options?: { preferLocalizedMessage?: boolean },
 ): string {
+  if (options?.preferLocalizedMessage) {
+    const localized = getLocalizedErrorMessage(error)
+    if (localized) return localized
+  }
   const { code, retryAfterSeconds } = getApiErrorMeta(error)
   if (code) {
     if (isKnownErrorCode(code) && overrides?.[code]) {

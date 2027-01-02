@@ -2,8 +2,7 @@ import * as React from 'react'
 import { Plus, Search, Upload, X } from 'lucide-react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
-import { getSchemaDefaults } from '@/components/deploy/schemaUtils'
-import { PageHeader } from '@/components/layout/PageHeader'
+import { PageHeader } from '@/components/shared/PageHeader'
 import { TemplateCard } from '@/components/templates/TemplateCard'
 import { TemplateDeleteDialog } from '@/components/templates/TemplateDeleteDialog'
 import {
@@ -34,6 +33,7 @@ import {
   useUnsavedChangesGuard,
 } from '@/hooks'
 import { formatApiError, KIND_LABELS } from '@/lib/domainLabels'
+import { getSchemaDefaults } from '@/lib/schemaUtils'
 import { cn, downloadFile } from '@/lib/utils'
 import { sanitizeNonSensitiveParams, useDraftStore } from '@/stores/draftStore'
 import type { ErrorCode, Kind, ScalarParamValue, Template, TemplateInput } from '@/types/api'
