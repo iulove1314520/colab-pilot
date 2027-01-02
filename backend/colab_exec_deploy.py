@@ -81,14 +81,17 @@ def _health_check_code(port: int) -> str:
     return f"""
 import socket, time
 deadline = time.time() + 45
+ready = False
 while time.time() < deadline:
     try:
         with socket.create_connection(("127.0.0.1", {port}), timeout=2):
             print("HEALTH_OK")
-            raise SystemExit(0)
+            ready = True
+            break
     except OSError:
         time.sleep(1.5)
-raise RuntimeError("Loopback service port {port} did not become ready in time")
+if not ready:
+    raise RuntimeError("Loopback service port {port} did not become ready in time")
 """
 
 
@@ -143,36 +146,41 @@ def run_deployment_stages(executor: RuntimeExecutor, config, on_stage):
     plan = launch_plan.preview(config)
     if not plan.deployable:
         raise RuntimeError("Template is not deployable: " + ",".join(plan.blockers))
-    if not _run_stage(
-        executor,
-        on_stage,
-        StageName.ACQUIRE_RUNTIME,
-        "print('RUNTIME_OK')",
-        timeout=30.0,
-        marker="RUNTIME_OK",
-    ):
-        return False
-    if not _run_stage(
-        executor, on_stage, StageName.CHECK_HARDWARE, _hardware_code(), timeout=20.0
-    ):
-        return False
-    if not _run_stage(
-        executor,
-        on_stage,
-        StageName.INSTALL_DEPENDENCIES,
-        _install_code(config.kind),
-        timeout=600.0,
-    ):
-        return False
-    if not _run_stage(
-        executor,
-        on_stage,
-        StageName.DOWNLOAD_MODEL,
-        _model_check_code(config.kind, plan.required_files),
-        timeout=60.0,
-    ):
-        return False
-    if not _run_service_stages(executor, config, on_stage):
-        return False
+    with executor:
+        if not _run_stage(
+            executor,
+            on_stage,
+            StageName.ACQUIRE_RUNTIME,
+            "print('RUNTIME_OK')",
+            timeout=30.0,
+            marker="RUNTIME_OK",
+        ):
+            return False
+        if not _run_stage(
+            executor,
+            on_stage,
+            StageName.CHECK_HARDWARE,
+            _hardware_code(),
+            timeout=20.0,
+        ):
+            return False
+        if not _run_stage(
+            executor,
+            on_stage,
+            StageName.INSTALL_DEPENDENCIES,
+            _install_code(config.kind),
+            timeout=600.0,
+        ):
+            return False
+        if not _run_stage(
+            executor,
+            on_stage,
+            StageName.DOWNLOAD_MODEL,
+            _model_check_code(config.kind, plan.required_files),
+            timeout=60.0,
+        ):
+            return False
+        if not _run_service_stages(executor, config, on_stage):
+            return False
     on_stage(StageName.COMPLETE, "succeeded")
     return True

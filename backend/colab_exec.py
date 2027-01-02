@@ -2,6 +2,7 @@
 
 import logging
 import re
+import threading
 from contextlib import suppress
 from urllib.parse import urlsplit
 
@@ -50,15 +51,42 @@ class RuntimeExecutor:
     def __init__(self, proxy_url: str, proxy_token: str):
         self.proxy_url = proxy_url
         self.proxy_token = proxy_token
+        self._lock = threading.Lock()
+        self._runtime: CliRuntime | None = None
+        self._scope_depth = 0
 
-    def run_python(self, code: str, *, timeout: float = 120.0) -> tuple[bool, str]:
-        rt = CliRuntime(url=self.proxy_url, token=self.proxy_token)
-        try:
-            outputs = rt.execute_code(code, allow_stdin=False, timeout=timeout)
-        finally:
-            # Transport may already be closed.
-            with suppress(Exception):
-                rt.stop(shutdown_kernel=True)
+    def __enter__(self) -> "RuntimeExecutor":
+        with self._lock:
+            self._scope_depth += 1
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        rt = None
+        with self._lock:
+            if self._scope_depth > 0:
+                self._scope_depth -= 1
+            if self._scope_depth == 0:
+                rt = self._runtime
+                self._runtime = None
+        if rt is not None:
+            self._stop_runtime(rt)
+
+    def close(self) -> None:
+        with self._lock:
+            self._scope_depth = 0
+            rt = self._runtime
+            self._runtime = None
+        if rt is not None:
+            self._stop_runtime(rt)
+
+    @staticmethod
+    def _stop_runtime(rt: CliRuntime) -> None:
+        # Transport may already be closed.
+        with suppress(Exception):
+            rt.stop(shutdown_kernel=True)
+
+    @staticmethod
+    def _format_outputs(outputs) -> tuple[bool, str]:
         lines = []
         ok = True
         for item in outputs or []:
@@ -75,3 +103,29 @@ class RuntimeExecutor:
                 if text:
                     lines.append(text)
         return ok, "".join(lines).strip()
+
+    def _run_one_shot(self, code: str, timeout: float):
+        rt = CliRuntime(url=self.proxy_url, token=self.proxy_token)
+        try:
+            return rt.execute_code(code, allow_stdin=False, timeout=timeout)
+        finally:
+            self._stop_runtime(rt)
+
+    def run_python(self, code: str, *, timeout: float = 120.0) -> tuple[bool, str]:
+        with self._lock:
+            scoped = self._scope_depth > 0
+            if scoped:
+                if self._runtime is None:
+                    self._runtime = CliRuntime(
+                        url=self.proxy_url, token=self.proxy_token
+                    )
+                rt = self._runtime
+                try:
+                    outputs = rt.execute_code(code, allow_stdin=False, timeout=timeout)
+                except BaseException:
+                    self._runtime = None
+                    self._stop_runtime(rt)
+                    raise
+        if not scoped:
+            outputs = self._run_one_shot(code, timeout)
+        return self._format_outputs(outputs)

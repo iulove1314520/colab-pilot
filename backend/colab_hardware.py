@@ -209,6 +209,7 @@ class ColabHardwareVerifier:
                 if proxy
                 else await asyncio.to_thread(self._transport.executor, sid)
             )
+            executor.__enter__()
             if not pending.protected:
                 run_end = add_seconds(pending.allocated_at, settings.run_minutes * 60)
                 pending.protected, _ = await asyncio.to_thread(
@@ -342,43 +343,41 @@ class ColabHardwareVerifier:
             lambda store: self._load_verify_state(store, task, pending)
         )
         max_secs = min(settings.run_minutes * 60, settings.claim_minutes * 60)
-        cutoff = min(
-            task.deadline, add_seconds(pending.allocated_at, min(90, max_secs))
-        )
+        alloc = pending.allocated_at
+        cutoff = min(task.deadline, add_seconds(alloc, min(90, max_secs)))
         # Allow a completed probe to renew the lease without racing the local watchdog.
-        lease_deadline = min(
-            task.deadline, add_seconds(pending.allocated_at, min(120, max_secs))
-        )
+        lease_end = min(task.deadline, add_seconds(alloc, min(120, max_secs)))
         if not pending.release_reason and pending.gpu != target.gpu:
             pending.release_reason = "hardware_mismatch"
         executor = None
-        if (
-            floor
-            and not pending.release_reason
-            and pending.vram_mib is None
-            and (not cooldown or proxy)
-            and primitives.now() < cutoff
-        ):
-            executor = await self._probe_hardware(
-                pending, sid, proxy, settings, lease_deadline, cutoff
-            )
+        deferred = False
+        try:
+            if (
+                floor
+                and not pending.release_reason
+                and pending.vram_mib is None
+                and (not cooldown or proxy)
+                and primitives.now() < cutoff
+            ):
+                executor = await self._probe_hardware(
+                    pending, sid, proxy, settings, lease_end, cutoff
+                )
+            if not pending.release_reason:
+                deferred = await self._evaluate_hardware(
+                    task, pending, sid, floor, settings, cutoff, lease_end, executor
+                )
+        finally:
+            if executor is not None:
+                await asyncio.to_thread(executor.close)
+        if deferred:
+            return
         allocation = Allocation(pending.endpoint, pending.gpu, pending.vram_mib)
         if not pending.release_reason:
-            deferred = await self._evaluate_hardware(
-                task, pending, sid, floor, settings, cutoff, lease_deadline, executor
+            result = Result("succeeded", allocation=allocation)
+            await asyncio.to_thread(
+                self._completer.complete_attempt, task, result, pending.balance, pending
             )
-            if deferred:
-                return
-            if not pending.release_reason:
-                result = Result("succeeded", allocation=allocation)
-                await asyncio.to_thread(
-                    self._completer.complete_attempt,
-                    task,
-                    result,
-                    pending.balance,
-                    pending,
-                )
-                return
+            return
         await self._release_hardware(task, pending, sid, allocation)
 
     def _defer_hardware(self, pending, seconds):
