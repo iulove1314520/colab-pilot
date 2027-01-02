@@ -13,6 +13,7 @@ import type { PluginSchema, ScalarParamValue, Template } from '@/types/api'
 interface TemplateCardProps {
   template: Template
   schema: PluginSchema | undefined
+  schemasLoaded?: boolean
   isSettingDefault: boolean
   isCopying: boolean
   isExporting: boolean
@@ -79,6 +80,7 @@ function TemplateParametersPreview({
 export function TemplateCard({
   template,
   schema,
+  schemasLoaded = false,
   isSettingDefault,
   isCopying,
   isExporting,
@@ -90,7 +92,9 @@ export function TemplateCard({
   onDelete,
 }: TemplateCardProps) {
   const [menuOpen, setMenuOpen] = React.useState(false)
-  const isDraftTemplate = Boolean(schema && !schema.deployable)
+  const isDraftTemplate = schemasLoaded
+    ? !schema || !schema.deployable
+    : Boolean(schema && !schema.deployable)
 
   return (
     <Panel className={template.is_default ? 'border-accent-border' : undefined}>
