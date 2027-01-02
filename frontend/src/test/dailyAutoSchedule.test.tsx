@@ -289,18 +289,26 @@ describe('Daily Auto-Schedule UI & Analytics heatmap handoff', () => {
     await user.clear(endInput)
     await user.type(endInput, '05:00')
 
-    await user.click(screen.getByRole('button', { name: /保存每日定时调度/ }))
+    const saveBtn = screen.getByRole('button', { name: /保存每日定时调度/ })
+    expect(saveBtn).toBeDisabled()
     expect(screen.getByText('开始时间与结束时间不能相同')).toBeInTheDocument()
+    expect(screen.getByTestId('daily-schedule-validation-summary')).toHaveTextContent(
+      '开始时间与结束时间不能相同',
+    )
 
     // Fix end time, then uncheck all 7 weekdays
     await user.clear(endInput)
     await user.type(endInput, '07:00')
+    expect(saveBtn).toBeEnabled()
     for (const label of ['周一', '周二', '周三', '周四', '周五', '周六', '周日']) {
       await user.click(screen.getByRole('button', { name: label }))
     }
 
-    await user.click(screen.getByRole('button', { name: /保存每日定时调度/ }))
+    expect(saveBtn).toBeDisabled()
     expect(screen.getByText('请至少选择一个生效星期')).toBeInTheDocument()
+    expect(screen.getByTestId('daily-schedule-validation-summary')).toHaveTextContent(
+      '请至少选择一个生效星期',
+    )
 
     const putReqs = fetchHandle.requests.filter(
       (r) => r.method === 'PUT' && r.path === '/scheduler/schedule',

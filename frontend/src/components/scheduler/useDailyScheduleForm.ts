@@ -1,6 +1,7 @@
 import * as React from 'react'
 import { toast } from 'sonner'
 import { useAutoSchedule, useUpdateAutoSchedule } from '@/hooks'
+import { validatePolicy } from '@/lib/policyValidation'
 import { getErrorMessage } from '@/lib/utils'
 import type { AutoScheduleInput, Policy } from '@/types/api'
 import {
@@ -161,6 +162,9 @@ export function useDailyScheduleForm(
     setHasSubmittedAttempt(true)
     setSubmitError(null)
     if (!validation.valid) {
+      return
+    }
+    if (form.useCustomPolicy && !validatePolicy(form.customPolicy).valid) {
       return
     }
     if (isTemplateBlockingSave) {

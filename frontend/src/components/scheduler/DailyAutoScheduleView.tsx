@@ -97,6 +97,7 @@ export function DailyAutoScheduleView({
           draftTemplateCount={draftTemplateCount}
           templateIssue={templateIssue}
           isTemplateBlockingSave={isTemplateBlockingSave}
+          validation={validation}
           isDirty={isDirty}
           isSaving={isSaving}
           submitError={submitError}

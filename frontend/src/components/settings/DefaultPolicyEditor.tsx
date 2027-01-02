@@ -11,28 +11,40 @@ import { Callout } from '@/components/ui/Callout'
 import { Label } from '@/components/ui/Input'
 import { NumberInput } from '@/components/ui/NumberInput'
 import { Tooltip } from '@/components/ui/Tooltip'
+import {
+  POLICY_BOUNDS,
+  RETRY_MULTIPLIER_HINT,
+  validatePolicy,
+} from '@/lib/policyValidation'
 import { cn } from '@/lib/utils'
 import type { Candidate, Gpu, Policy } from '@/types/api'
 
 const SUPPORTED_GPUS: readonly Gpu[] = ['G4', 'H100', 'A100', 'L4', 'T4']
-const MAX_POLICY_CANDIDATES = 5
+const MAX_POLICY_CANDIDATES = POLICY_BOUNDS.maxCandidates
 
 export interface DefaultPolicyEditorProps {
   policy: Policy
   disabled?: boolean
+  resetToken?: number
   onChange: (next: Policy) => void
+  onFieldValidityChange?: (field: string, isValid: boolean, error: string | null) => void
 }
 
 export function DefaultPolicyEditor({
   policy,
   disabled = false,
+  resetToken,
   onChange,
+  onFieldValidityChange,
 }: DefaultPolicyEditorProps) {
   const selectedGpus = new Set(policy.priority.map((c) => c.gpu))
   const waitMinutes = secondsToMinutes(policy.max_wait_seconds)
   const globalVramGb = mibToGb(policy.min_vram_mib)
   const isEmptyPriority = policy.priority.length === 0
   const isOverLimit = policy.priority.length > MAX_POLICY_CANDIDATES
+  const policyValidation = validatePolicy(policy)
+  const reportValidity = (field: string) => (isValid: boolean, error: string | null) =>
+    onFieldValidityChange?.(field, isValid, error)
 
   const updatePolicy = (patch: Partial<Policy>) => {
     onChange({ ...policy, ...patch })
@@ -150,16 +162,20 @@ export function DefaultPolicyEditor({
                 <div className="flex items-center gap-2">
                   <div className="flex items-center rounded border border-border-default bg-bg-surface focus-within:border-accent focus-within:outline-2 focus-within:outline-offset-1 focus-within:outline-accent">
                     <NumberInput
-                      min={0}
+                      min={POLICY_BOUNDS.minVramGb.min}
                       step={1}
                       fallback={0}
                       integer
                       zeroAsEmpty
+                      unit="GB"
+                      hideErrorMessage
+                      resetToken={resetToken}
                       disabled={disabled}
                       placeholder="不限"
                       aria-label={`${candidate.gpu} 最低显存 (GB)`}
                       value={vramGb}
                       onValueChange={(gb) => handleUpdateCandidateVram(candidate.gpu, gb)}
+                      onValidityChange={reportValidity(`candidate_vram_${candidate.gpu}`)}
                       className="mono-num h-auto min-h-0 w-16 rounded-none border-0 bg-transparent px-2 py-1 text-right text-xs focus:border-transparent"
                     />
                     <span className="pr-2 text-caption text-text-tertiary">GB</span>
@@ -210,15 +226,18 @@ export function DefaultPolicyEditor({
           <NumberInput
             id="set-policy-max-wait"
             className="mono-num"
-            min={1}
+            min={POLICY_BOUNDS.maxWaitMinutes.min}
             step={10}
             fallback={120}
             integer
+            unit="分钟"
+            resetToken={resetToken}
             disabled={disabled}
             value={waitMinutes}
             onValueChange={(minutes) =>
               updatePolicy({ max_wait_seconds: minutesToSeconds(minutes) })
             }
+            onValidityChange={reportValidity('max_wait_seconds')}
           />
         </div>
 
@@ -227,9 +246,11 @@ export function DefaultPolicyEditor({
           <NumberInput
             id="set-policy-retry-init"
             className="mono-num"
-            min={10}
+            min={POLICY_BOUNDS.retryInitialSeconds.min}
             fallback={60}
             integer
+            unit="秒"
+            resetToken={resetToken}
             disabled={disabled}
             value={policy.retry.initial_seconds}
             onValueChange={(next) =>
@@ -237,6 +258,7 @@ export function DefaultPolicyEditor({
                 retry: { ...policy.retry, initial_seconds: next },
               })
             }
+            onValidityChange={reportValidity('retry_initial_seconds')}
           />
         </div>
 
@@ -245,9 +267,12 @@ export function DefaultPolicyEditor({
           <NumberInput
             id="set-policy-retry-cap"
             className="mono-num"
-            min={30}
+            min={POLICY_BOUNDS.retryCapSeconds.min}
             fallback={180}
             integer
+            unit="秒"
+            resetToken={resetToken}
+            error={policyValidation.errors.retry_cap_seconds}
             disabled={disabled}
             value={policy.retry.cap_seconds}
             onValueChange={(next) =>
@@ -255,6 +280,7 @@ export function DefaultPolicyEditor({
                 retry: { ...policy.retry, cap_seconds: next },
               })
             }
+            onValidityChange={reportValidity('retry_cap_seconds')}
           />
         </div>
 
@@ -263,10 +289,12 @@ export function DefaultPolicyEditor({
           <NumberInput
             id="set-policy-retry-mult"
             className="mono-num"
-            min={1}
-            max={5}
+            min={POLICY_BOUNDS.retryMultiplier.min}
+            max={POLICY_BOUNDS.retryMultiplier.max}
             step={0.1}
             fallback={2}
+            resetToken={resetToken}
+            hint={RETRY_MULTIPLIER_HINT}
             disabled={disabled}
             value={policy.retry.multiplier}
             onValueChange={(next) =>
@@ -274,6 +302,7 @@ export function DefaultPolicyEditor({
                 retry: { ...policy.retry, multiplier: next },
               })
             }
+            onValidityChange={reportValidity('retry_multiplier')}
           />
         </div>
 
@@ -282,10 +311,12 @@ export function DefaultPolicyEditor({
           <NumberInput
             id="set-policy-max-rate"
             className="mono-num"
-            min={0}
+            min={POLICY_BOUNDS.maxCuPerHour.min}
             step={0.5}
             fallback={0}
             zeroAsEmpty
+            unit="CU/h"
+            resetToken={resetToken}
             placeholder="不限制（留空）"
             disabled={disabled}
             value={policy.max_cu_per_hour ?? 0}
@@ -294,6 +325,7 @@ export function DefaultPolicyEditor({
                 max_cu_per_hour: rate > 0 ? rate : null,
               })
             }
+            onValidityChange={reportValidity('max_cu_per_hour')}
           />
         </div>
 
@@ -302,15 +334,18 @@ export function DefaultPolicyEditor({
           <NumberInput
             id="set-policy-min-vram"
             className="mono-num"
-            min={0}
+            min={POLICY_BOUNDS.minVramGb.min}
             step={1}
             fallback={0}
             integer
             zeroAsEmpty
+            unit="GB"
+            resetToken={resetToken}
             placeholder="不限制"
             disabled={disabled}
             value={globalVramGb}
             onValueChange={(gb) => updatePolicy({ min_vram_mib: gbToMib(gb) })}
+            onValidityChange={reportValidity('min_vram_mib')}
           />
         </div>
       </div>

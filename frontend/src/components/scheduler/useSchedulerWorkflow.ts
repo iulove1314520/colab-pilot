@@ -15,6 +15,7 @@ import {
   useTasks,
 } from '@/hooks'
 import { formatApiError, formatErrorCode } from '@/lib/domainLabels'
+import { validatePolicy } from '@/lib/policyValidation'
 import { formatDateTime } from '@/lib/utils'
 import { useDraftStore, type SchedulerFormDraft } from '@/stores/draftStore'
 import type {
@@ -97,11 +98,12 @@ function createGuardedScheduleMutation({
         toast.warning('当前绑定的自动部署模板已失效或为草稿，请先重置或重新选择可用模板')
         return
       }
-      mutation.mutate({
-        account_id: activeAccountId,
-        policy,
-        template_id: templateId,
-      })
+      const policyError = Object.values(validatePolicy(policy).errors)[0]
+      if (policyError) {
+        toast.warning(`请先修正策略参数：${policyError}`)
+        return
+      }
+      mutation.mutate({ account_id: activeAccountId, policy, template_id: templateId })
     },
   }
 }

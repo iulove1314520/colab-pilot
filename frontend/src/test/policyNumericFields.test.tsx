@@ -110,8 +110,9 @@ describe('PolicyNumericFields', () => {
     expect(retryInitInput).toHaveAttribute('min', '10')
     expect(retryCapInput).toHaveAttribute('min', '30')
     expect(retryMultInput).toHaveAttribute('min', '1')
-    expect(retryMultInput).toHaveAttribute('max', '5')
+    expect(retryMultInput).toHaveAttribute('max', '10')
     expect(retryMultInput).toHaveAttribute('step', '0.1')
+    expect(screen.getByText('支持范围 1 - 10')).toBeInTheDocument()
 
     await user.type(vramInput, '24')
     await user.clear(retryInitInput)
@@ -126,5 +127,13 @@ describe('PolicyNumericFields', () => {
     expect(updated.retry.initial_seconds).toBe(45)
     expect(updated.retry.cap_seconds).toBe(240)
     expect(updated.retry.multiplier).toBe(1.5)
+
+    // Cross-field validation: cap_seconds < initial_seconds displays inline error
+    await user.clear(retryInitInput)
+    await user.type(retryInitInput, '200')
+    await user.clear(retryCapInput)
+    await user.type(retryCapInput, '180')
+    expect(retryCapInput).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByText('须不小于初始重试间隔（200 秒）')).toBeInTheDocument()
   })
 })

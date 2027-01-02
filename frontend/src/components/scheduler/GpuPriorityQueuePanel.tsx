@@ -77,6 +77,8 @@ export function GpuPriorityQueuePanel({
                       fallback={0}
                       integer
                       zeroAsEmpty
+                      unit="GB"
+                      hideErrorMessage
                       placeholder="不限"
                       aria-label={`${candidate.gpu} 最低显存 (GB)`}
                       value={vramGb}

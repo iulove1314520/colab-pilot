@@ -1,4 +1,5 @@
 import * as React from 'react'
+import { AlertCircle } from 'lucide-react'
 import { toast } from 'sonner'
 import { SchemaForm } from '@/components/deploy/SchemaForm'
 import {
@@ -11,6 +12,7 @@ import { Callout } from '@/components/ui/Callout'
 import { Dialog, DialogContent } from '@/components/ui/Dialog'
 import { Input, Label, SelectField, Textarea } from '@/components/ui/Input'
 import { KIND_LABELS } from '@/lib/domainLabels'
+import { cn } from '@/lib/utils'
 import { sanitizeNonSensitiveParams } from '@/stores/draftStore'
 import type {
   Kind,
@@ -90,16 +92,26 @@ export function TemplateEditorDialog({
   onSave,
 }: TemplateEditorDialogProps) {
   const formId = React.useId()
+  const nameErrorId = React.useId()
+  const nameInputRef = React.useRef<HTMLInputElement>(null)
+  const [nameError, setNameError] = React.useState<string | null>(null)
   const activeEditorSchema = schemaByKind.get(editor.kind)
   const supportedKinds = getSupportedKinds(schemaByKind)
   const isUnsupportedKind = !supportedKinds.includes(editor.kind)
 
+  const handleOpenChange = (nextOpen: boolean) => {
+    if (!nextOpen) setNameError(null)
+    onOpenChange(nextOpen)
+  }
+
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
     if (!editor.name.trim()) {
-      toast.warning('请输入模板名称')
+      setNameError('请输入模板名称')
+      nameInputRef.current?.focus()
       return
     }
+    setNameError(null)
     if (isUnsupportedKind) {
       toast.warning('当前模板类型为未受信任插件，请先切换为受支持的应用类型后再保存')
       return
@@ -109,13 +121,13 @@ export function TemplateEditorDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent
         title={editor.id ? '编辑部署模板' : '新建部署模板'}
         description="内置应用按后端参数规范校验并渲染；仅提交非敏感标量参数"
         footer={
           <div className="flex justify-end gap-2">
-            <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
+            <Button type="button" variant="secondary" onClick={() => handleOpenChange(false)}>
               取消
             </Button>
             <Button
@@ -130,15 +142,34 @@ export function TemplateEditorDialog({
           </div>
         }
       >
-        <form id={formId} className="space-y-3.5" onSubmit={handleSubmit}>
+        <form id={formId} noValidate className="space-y-3.5" onSubmit={handleSubmit}>
           <div>
             <Label htmlFor="tpl-name">模板名称</Label>
             <Input
+              ref={nameInputRef}
               id="tpl-name"
-              required
+              aria-invalid={nameError ? true : undefined}
+              aria-describedby={nameError ? nameErrorId : undefined}
+              className={cn(
+                nameError &&
+                  'border-status-danger ring-2 ring-status-danger/20 focus:border-status-danger',
+              )}
               value={editor.name}
-              onChange={(e) => onEditorChange({ ...editor, name: e.target.value })}
+              onChange={(e) => {
+                if (nameError) setNameError(null)
+                onEditorChange({ ...editor, name: e.target.value })
+              }}
             />
+            {nameError ? (
+              <p
+                id={nameErrorId}
+                role="alert"
+                className="mt-1.5 flex items-center gap-1 text-caption text-status-danger"
+              >
+                <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>{nameError}</span>
+              </p>
+            ) : null}
           </div>
           <div>
             <Label htmlFor="tpl-kind">应用类型</Label>

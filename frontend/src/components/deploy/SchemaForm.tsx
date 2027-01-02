@@ -137,9 +137,10 @@ function SchemaField({
           step={prop.type === 'integer' ? 1 : 'any'}
           fallback={numericFallback}
           value={numericValue}
+          error={err}
           onValueChange={(next) => onUpdate(fieldKey, next)}
         />
-        <FieldFooter description={prop.description} error={err} />
+        <FieldFooter description={prop.description} />
       </div>
     )
   }
