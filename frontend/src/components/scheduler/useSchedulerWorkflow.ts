@@ -185,7 +185,7 @@ export function useSchedulerWorkflow(activeTab: 'immediate' | 'daily' = 'immedia
   )
 
   const hardwareList = React.useMemo(() => gpusPage?.items ?? [], [gpusPage])
-  const { templates, deployableTemplates, draftTemplateCount, templateIssue } =
+  const { deployableTemplates, draftTemplateCount, templateIssue } =
     useBoundTemplateCatalog(draft.templateId)
 
   const statsByGpu = React.useMemo(
@@ -366,7 +366,6 @@ export function useSchedulerWorkflow(activeTab: 'immediate' | 'daily' = 'immedia
     hardwareList,
     statsByGpu,
     hwByGpu,
-    templates,
     deployableTemplates,
     draftTemplateCount,
     templateIssue,

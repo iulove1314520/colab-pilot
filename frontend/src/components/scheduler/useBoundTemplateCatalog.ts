@@ -33,11 +33,8 @@ export function useBoundTemplateCatalog(templateId: string | null) {
   )
 
   return {
-    templates,
-    schemaByKind,
     deployableTemplates,
     draftTemplateCount,
-    templateCatalogReady,
     templateIssue,
   }
 }
