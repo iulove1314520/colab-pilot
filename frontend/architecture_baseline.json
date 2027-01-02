@@ -8,7 +8,7 @@
     "src/components/layout/TopHeader.tsx": 19,
     "src/components/scheduler/ActiveTaskPanel.tsx": 21,
     "src/pages/DashboardPage.tsx": 45,
-    "src/pages/SessionsPage.tsx": 33,
+    "src/pages/SessionsPage.tsx": 31,
     "src/test/fixtures/apiFetchMock.ts": 89
   },
   "max_lines": {
@@ -17,7 +17,7 @@
     "src/components/deploy/DeployConfigPanel.tsx": 478,
     "src/components/deploy/useDeployWorkflow.ts": 567,
     "src/lib/domainLabels.ts": 463,
-    "src/pages/SessionsPage.tsx": 480,
+    "src/pages/SessionsPage.tsx": 445,
     "src/pages/TemplatesPage.tsx": 491
   }
 }
