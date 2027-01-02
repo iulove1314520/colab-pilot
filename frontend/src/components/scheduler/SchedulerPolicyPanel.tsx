@@ -1,4 +1,4 @@
-import { Play, RotateCcw, ShieldCheck } from 'lucide-react'
+import { Play, RotateCcw, ShieldCheck, TriangleAlert } from 'lucide-react'
 import { Link } from 'react-router'
 import { AutoDeployTemplateField } from '@/components/scheduler/AutoDeployTemplateField'
 import { formatGpuChain } from '@/components/scheduler/dailyScheduleUtils'
@@ -10,6 +10,7 @@ import { PreflightResultCard } from '@/components/scheduler/PreflightResultCard'
 import type { BoundTemplateIssue } from '@/components/scheduler/templateSelectionUtils'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
+import { Callout } from '@/components/ui/Callout'
 import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
 import { Label, SelectField } from '@/components/ui/Input'
 import { ACCOUNT_STATUS_BADGE } from '@/lib/domainLabels'
@@ -104,6 +105,70 @@ interface SchedulerPolicyPanelProps {
   onStart: () => void
 }
 
+function AccountSelectorField({
+  accounts,
+  activeAccountId,
+  onSelectAccount,
+}: {
+  accounts: Account[]
+  activeAccountId: string
+  onSelectAccount: (accountId: string) => void
+}) {
+  const selectedAccount = accounts.find((a) => a.id === activeAccountId) ?? null
+  const needsReauth =
+    selectedAccount !== null &&
+    (selectedAccount.status === 'expired' || selectedAccount.status === 'unavailable')
+
+  return (
+    <div className="space-y-2">
+      <Label htmlFor="sched-account">使用账号</Label>
+      {accounts.length === 0 ? (
+        <Callout
+          tone="warn"
+          icon={<TriangleAlert className="h-3.5 w-3.5" />}
+          action={
+            <Button asChild variant="outline" size="sm">
+              <Link to="/account">前往连接 Google 账号</Link>
+            </Button>
+          }
+        >
+          暂无已连接 Google 账号，需先完成授权后才能发起调度
+        </Callout>
+      ) : (
+        <>
+          <SelectField
+            id="sched-account"
+            value={activeAccountId}
+            onChange={(e) => onSelectAccount(e.target.value)}
+          >
+            {accounts.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.email ?? a.id}（{ACCOUNT_STATUS_BADGE[a.status].label}）
+              </option>
+            ))}
+          </SelectField>
+          {needsReauth ? (
+            <Callout
+              tone="warn"
+              size="sm"
+              icon={<TriangleAlert className="h-3.5 w-3.5" />}
+              action={
+                <Button asChild variant="outline" size="sm">
+                  <Link to="/account">前往重新授权</Link>
+                </Button>
+              }
+            >
+              {selectedAccount.status === 'expired'
+                ? '当前账号授权已失效，请重新授权后再发起调度'
+                : '当前账号状态暂不可用，请检查账号状态或重新授权'}
+            </Callout>
+          ) : null}
+        </>
+      )}
+    </div>
+  )
+}
+
 export function SchedulerPolicyPanel({
   draft,
   isPolicyCustomized,
@@ -168,24 +233,11 @@ export function SchedulerPolicyPanel({
           settingsError={settingsError}
         />
 
-        <div>
-          <Label htmlFor="sched-account">使用账号</Label>
-          <SelectField
-            id="sched-account"
-            value={activeAccountId}
-            onChange={(e) => onUpdateDraft({ accountId: e.target.value })}
-          >
-            {accounts.length === 0 ? (
-              <option value="">暂无已连接账号</option>
-            ) : (
-              accounts.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.email ?? a.id}（{ACCOUNT_STATUS_BADGE[a.status].label}）
-                </option>
-              ))
-            )}
-          </SelectField>
-        </div>
+        <AccountSelectorField
+          accounts={accounts}
+          activeAccountId={activeAccountId}
+          onSelectAccount={(accountId) => onUpdateDraft({ accountId })}
+        />
 
         <PolicyTimingBudgetFields
           policy={draft.policy}
@@ -218,34 +270,41 @@ export function SchedulerPolicyPanel({
         {/* Preflight Result Card (POST /api/v1/scheduler/preflight) */}
         {preflightResult ? <PreflightResultCard result={preflightResult} /> : null}
 
-        <div className="grid grid-cols-1 gap-2 border-t border-border-subtle pt-3 sm:grid-cols-2">
-          <Button
-            variant="secondary"
-            size="lg"
-            disabled={
-              draft.policy.priority.length === 0 || !activeAccountId || Boolean(templateIssue)
-            }
-            loading={isPreflighting}
-            onClick={onPreflight}
-          >
-            <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-            预检调度
-          </Button>
-          <Button
-            variant="primary"
-            size="lg"
-            disabled={
-              isTaskInFlight ||
-              draft.policy.priority.length === 0 ||
-              !activeAccountId ||
-              Boolean(templateIssue)
-            }
-            loading={isStarting}
-            onClick={onStart}
-          >
-            <Play className="h-4 w-4" aria-hidden="true" />
-            {isTaskInFlight ? '调度进行中' : '开始自动调度申请 GPU'}
-          </Button>
+        <div className="space-y-2 border-t border-border-subtle pt-3">
+          {!activeAccountId ? (
+            <p className="text-caption text-status-warn">
+              请先连接并选择可用的 Google 账号后，再执行预检或开始调度。
+            </p>
+          ) : null}
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <Button
+              variant="secondary"
+              size="lg"
+              disabled={
+                draft.policy.priority.length === 0 || !activeAccountId || Boolean(templateIssue)
+              }
+              loading={isPreflighting}
+              onClick={onPreflight}
+            >
+              <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+              预检调度
+            </Button>
+            <Button
+              variant="primary"
+              size="lg"
+              disabled={
+                isTaskInFlight ||
+                draft.policy.priority.length === 0 ||
+                !activeAccountId ||
+                Boolean(templateIssue)
+              }
+              loading={isStarting}
+              onClick={onStart}
+            >
+              <Play className="h-4 w-4" aria-hidden="true" />
+              {isTaskInFlight ? '调度进行中' : '开始自动调度申请 GPU'}
+            </Button>
+          </div>
         </div>
       </PanelBody>
     </Panel>
