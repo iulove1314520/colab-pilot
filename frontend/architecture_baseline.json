@@ -13,7 +13,7 @@
   "max_lines": {
     "src/components/auth/LoginGate.tsx": 404,
     "src/components/deploy/DeployConfigPanel.tsx": 404,
-    "src/components/deploy/useDeployWorkflow.ts": 452,
+    "src/components/deploy/useDeployWorkflow.ts": 450,
     "src/lib/domainLabels.ts": 453
   }
 }
