@@ -1,36 +1,18 @@
 """Local simulation only. No credentials, subprocesses or remote connections."""
 
-import asyncio
-
-import auto_schedule
-import auto_schedule_outcomes
 import billing
 import deployments
-from models import (
-    Account,
-    Gpu,
-    Hardware,
-    Metrics,
-    Rate,
-    Schedule,
-    Session,
-    Task,
-    Template,
-)
+import runtime_worker
+from models import Account, Gpu, Hardware, Rate, Session, Task, Template
 from primitives import Problem, now
 from runtime_common import (
     add_seconds,
     adjust_task_wait,
-    attempt_id,
     control_task,
     create_task,
     finish_task,
-    record_result,
-    reserve_attempt,
     validate_policy,
-    warn_if_stopping,
 )
-from scheduler import attempt
 
 VRAM = {"T4": 15000, "L4": 23000, "G4": 95000, "H100": 81000, "A100": 81000}
 HOURLY = 10
@@ -168,199 +150,33 @@ def manage(store, id, action, body=None):
     return store.transition(session, "session.updated", True)
 
 
-def _maintain_session(store, session, at):
-    if session.ownership != "pilot" or session.account_id != "mock":
-        auto_schedule.mark_busy_if_pending(store, at)
-        return
-    if session.stop_at <= at or (session.claim_by and session.claim_by <= at):
-        release(store, session)
-        return
-    auto_schedule.mark_busy_if_pending(store, at)
-    if current := deployments.running(store, session.id):
-        result = deployments.advance(store, session, current)
-        if result.status == "failed" and store.settings().release_on_deploy_failure:
-            release(store, session)
-            return
-    warn_if_stopping(store, session, at)
-
-
-def _trigger_auto_schedule(store, at):
-    sched = auto_schedule.load(store)
-    window = auto_schedule.pending_window(sched, at)
-    if not window:
-        return
-    try:
-        with store.savepoint():
-            policy = sched.policy.model_copy(deep=True) if sched.policy else None
-            created = schedule(
-                store,
-                Schedule(
-                    account_id="mock", policy=policy, template_id=sched.template_id
-                ),
-                deadline=window.end,
-            )
-    except Problem as exc:
-        if exc.code == "low_balance":
-            store.emit("account.low_balance", "mock")
-        retry_until = store.retry_at("mock") if exc.code == "rate_limited" else None
-        auto_schedule_outcomes.record_failure(
-            store,
-            window,
-            exc.code,
-            at=at,
-            retry_until=retry_until,
-        )
-        return
-    auto_schedule.record_outcome(
-        store, window, "triggered", at=at, task_id=created.id, consume_window=True
-    )
-
-
-def _dispatch_task(store, task, at):
-    if task.status == "reconciling":
-        auto_schedule.mark_busy_if_pending(store, at)
-        return None
-    if task.status == "requesting":
-        auto_schedule.mark_busy_if_pending(store, at)
-        task.status = "reconciling"
-        task.error = "allocation_uncertain"
-        record_result(store, task)
-        store.transition(task, "task.updated", True)
-        return None
-    if task.deadline <= at:
-        finish_task(store, task, "timed_out", "timeout")
-        return None
-    auto_schedule.mark_busy_if_pending(store, at)
-    if task.status == "paused" or (task.next_attempt_at and task.next_attempt_at > at):
-        return None
-    if until := store.retry_at("mock"):
-        task.next_attempt_at = min(task.deadline, until)
-        store.save(task, True)
-        return None
-    report = billing.evaluate(
-        "mock",
-        account(store),
-        0,
-        store.settings(),
-        task.policy,
-        {g: rate(HOURLY) for g in Gpu},
-    )
-    if not report.allowed:
-        if "low_balance" in report.blockers:
-            store.emit("account.low_balance", "mock")
-        finish_task(store, task, "failed", report.blockers[0])
-        return None
-    return reserve_attempt(store, task, at)
+_OPS = runtime_worker.RuntimeOps(
+    vram=VRAM,
+    hourly=HOURLY,
+    rate=rate,
+    snapshot=snapshot,
+    account=account,
+    schedule=schedule,
+    budget_stop=budget_stop,
+    release=release,
+)
 
 
 def reserve(db):
-    with db.transaction(True) as store:
-        at = now()
-        if session := snapshot(store.active(Session), at):
-            _maintain_session(store, session, at)
-            return None
-        task = store.active(Task)
-        if not task:
-            _trigger_auto_schedule(store, at)
-            return None
-        return _dispatch_task(store, task, at)
+    return runtime_worker.reserve(db, _OPS)
 
 
 def complete(db, task, result):
-    with db.transaction(True) as store:
-        current = store.active(Task)
-        if not current or current.id != task.id or current.status != "requesting":
-            return
-        if current.attempts != task.attempts:
-            return
-        apply_result(store, task, result)
-        record_result(store, task, result)
+    return runtime_worker.complete(db, task, result, _OPS)
 
 
 def apply_result(store, task, result):
-    at = now()
-    if result.retry_after is not None:
-        store.defer("mock", result.retry_after)
-    if result.error == "hardware_mismatch":
-        return finish_task(store, task, "failed", result.error)
-    if result.state == "reconciling":
-        task.status = result.state
-        task.error = result.error
-        return store.transition(task, "task.updated", True)
-    if at >= task.deadline and result.allocation:
-        task.status = "reconciling"
-        task.error = "allocation_uncertain"
-        return store.transition(task, "task.updated", True)
-    if at >= task.deadline or result.state == "timed_out":
-        return finish_task(store, task, "timed_out", "timeout")
-    if result.state == "failed":
-        return finish_task(store, task, "failed", result.error)
-    if result.state != "succeeded":
-        task.status = result.state
-        task.error = result.error
-        task.next_attempt_at = (
-            min(task.deadline, add_seconds(at, result.delay)) if result.delay else None
-        )
-        return store.transition(task, "task.updated", True)
-    config = store.settings()
-    task.session_id = result.allocation.endpoint
-    finish_task(store, task, "succeeded")
-    metrics = Metrics(
-        source="mock",
-        sampled_at=at,
-        gpu_name="Mock " + task.current_gpu,
-        vram_total_mib=result.allocation.vram_mib,
-        vram_used_mib=None,
-        gpu_percent=None,
-        cpu_percent=None,
-        memory_percent=None,
-        disk_percent=None,
-    )
-    session = Session(
-        id=task.session_id,
-        task_id=task.id,
-        account_id="mock",
-        ownership="pilot",
-        status="unclaimed",
-        gpu=task.current_gpu,
-        region=None,
-        metrics=metrics,
-        rate=rate(HOURLY),
-        estimated_cu=0,
-        started_at=at,
-        uptime_seconds=0,
-        claim_by=add_seconds(at, config.claim_minutes * 60),
-        stop_at=add_seconds(at, config.run_minutes * 60),
-        ended_at=None,
-        watchdog="unavailable",
-        access="unavailable",
-    )
-    session.stop_at = min(session.stop_at, budget_stop(store, session))
-    store.transition(session, "session.updated", True)
-    if task.template_id:
-        item = deployments.deploy(store, session.id, task.template_id, automatic=True)
-        if item.status == "failed" and config.release_on_deploy_failure:
-            release(store, session)
-    return None
+    return runtime_worker.apply_result(store, task, result, _OPS)
 
 
 async def tick(db, provider):
-    task = await asyncio.to_thread(reserve, db)
-    if task:
-        if provider is None:
-            from colab_attempt import simulation
-
-            provider = simulation(attempt_id(task), VRAM)
-        result = await attempt(
-            provider,
-            task.policy,
-            task.attempts - 1,
-            (task.deadline - now()).total_seconds(),
-        )
-        await asyncio.to_thread(complete, db, task, result)
+    await runtime_worker.tick(db, provider, _OPS)
 
 
 async def worker(db, provider):
-    while True:
-        await tick(db, provider)
-        await asyncio.sleep(1)
+    await runtime_worker.worker(db, provider, _OPS)

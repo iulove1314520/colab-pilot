@@ -1,8 +1,7 @@
-"""Colab remote assignment reconciliation and hardware/VRAM verification."""
+"""Colab post-allocation hardware/VRAM verification and mismatch release."""
 
 import asyncio
 from random import random
-from uuid import UUID
 
 from colab_cli import client
 from google.auth.exceptions import RefreshError, TransportError
@@ -10,29 +9,17 @@ from google.auth.exceptions import RefreshError, TransportError
 import colab_exec
 import colab_exec_probes
 import colab_exec_watchdog as watchdog_exec
+import colab_reconcile
 import primitives
 from colab_errors import handle_colab_error
-from colab_transport import (
-    AttemptCompleter,
-    CancelIntent,
-    PendingHardware,
-    ReconcileHint,
-    TransportClient,
-)
-from models import AttemptRecord, Task
+from colab_transport import AttemptCompleter, CancelIntent, TransportClient
 from primitives import Problem
-from runtime_common import (
-    add_seconds,
-    attempt_id,
-    finish_task,
-    record_result,
-    session_id_for,
-)
+from runtime_common import add_seconds, session_id_for
 from scheduler import Allocation, Result, retry_delay
 
 
 class ColabHardwareVerifier:
-    """Owns remote assignment reconciliation and post-allocation VRAM/hardware verification."""
+    """Owns post-allocation VRAM/hardware verification, watchdog renewal, and release."""
 
     def __init__(
         self,
@@ -48,156 +35,10 @@ class ColabHardwareVerifier:
     def set_completer(self, completer: AttemptCompleter) -> None:
         self._completer = completer
 
-    def _reconcile_error(self, task, code):
-        with self.db.transaction(True) as store:
-            current = store.active(Task)
-            if (
-                current
-                and current.id == task.id
-                and current.status == "reconciling"
-                and current.error != code
-            ):
-                current.error = code
-                store.transition(current, "task.updated", True)
-
-    async def _lookup_reconcile_state(self, task):
-        self.access.invalidate_cache()
-        try:
-            account, inventory = await asyncio.to_thread(self.access.read)
-        except Problem as exc:
-            if exc.code in ("auth_expired", "permission_denied"):
-                await asyncio.to_thread(self._reconcile_error, task, exc.code)
-            return None
-        if not account or account.id != task.account_id:
-            return None
-        try:
-            lookup = await asyncio.to_thread(self._transport.lookup_attempt, task)
-        except (client.ColabRequestError, RefreshError) as exc:
-            outcome = await asyncio.to_thread(
-                handle_colab_error,
-                exc,
-                account_id=task.account_id,
-                alert=self.access.alert,
-                db=self.db,
-            )
-            if outcome == "auth_expired":
-                await asyncio.to_thread(self._reconcile_error, task, "auth_expired")
-            elif (
-                isinstance(exc, client.ColabRequestError)
-                and exc.response is not None
-                and exc.response.status_code == 403
-            ):
-                await asyncio.to_thread(
-                    self._reconcile_error, task, "permission_denied"
-                )
-            return None
-        return account, inventory, lookup
-
-    @staticmethod
-    def _reconcile_unmatched(
-        store,
-        task,
-        current,
-        record,
-        account,
-        inventory,
-        lookup,
-        previous_count,
-        cancelling,
-    ):
-        if (inventory or account.assignment_count) and not (
-            cancelling or primitives.now() >= current.deadline
-        ):
-            if current.error != "ownership_unknown":
-                current.error = "ownership_unknown"
-                store.transition(current, "task.updated", True)
-            return
-        if not (
-            (previous_count == len(inventory) == account.assignment_count)
-            and record.finished_at
-            and primitives.now() >= add_seconds(record.finished_at, 60)
-            and lookup.token
-            and lookup.nbh == client.uuid_to_web_safe_base64(UUID(record.id))
-            and lookup.acc.upper() == task.current_gpu.value
-            and lookup.variant == client.Variant.GPU
-        ):
-            return
-        hint = store.get(ReconcileHint, record.id, False)
-        store.delete(ReconcileHint, record.id)
-        if cancelling:
-            finish_task(store, current, "cancelled", clear_cancel_intent=True)
-        elif primitives.now() >= current.deadline:
-            finish_task(
-                store, current, "timed_out", "timeout", clear_cancel_intent=True
-            )
-        else:
-            delay = retry_delay(task.policy, task.attempts - 1, None, random())
-            current.status = "waiting"
-            current.error = hint.error if hint else "network_error"
-            current.next_attempt_at = min(
-                current.deadline, add_seconds(primitives.now(), delay)
-            )
-            store.transition(current, "task.updated", True)
-        record_result(store, current)
-
-    def _apply_reconcile(self, store, task, account, inventory, lookup):
-        current = store.active(Task)
-        if not current or current.id != task.id or current.status != "reconciling":
-            return None
-        record = store.get(AttemptRecord, attempt_id(task), False)
-        if not record:
-            return None
-        cancelling = store.get(CancelIntent, current.id, False) is not None
-        previous_count = record.observed_count
-        record.observed_count = len(inventory)
-        store.save(record)
-        if not isinstance(lookup, client.Assignment):
-            self._reconcile_unmatched(
-                store,
-                task,
-                current,
-                record,
-                account,
-                inventory,
-                lookup,
-                previous_count,
-                cancelling,
-            )
-            return None
-        sid = session_id_for(task.account_id, lookup.endpoint)
-        remote = next((s for s in inventory if s.id == sid), None)
-        if not remote or not remote.gpu:
-            return None
-        store.delete(ReconcileHint, record.id)
-        pending = PendingHardware(
-            id=record.id,
-            endpoint=lookup.endpoint,
-            gpu=remote.gpu,
-            allocated_at=record.started_at,
-            release_reason="cancelled" if cancelling else None,
-            balance=account.balance_cu,
-        )
-        store.save(pending)
-        current.status = "requesting"
-        current.error = None
-        current.next_attempt_at = None
-        store.transition(current, "task.updated", True)
-        return current, pending
-
     async def reconcile(self, task):
-        # Match the original notebook hash, never infer ownership from a GPU name.
-        state = await self._lookup_reconcile_state(task)
-        if not state:
-            return
-        account, inventory, lookup = state
-        matched = await self.db.run_transaction(
-            lambda store: self._apply_reconcile(
-                store, task, account, inventory, lookup
-            ),
-            write=True,
+        await colab_reconcile.reconcile(
+            self.access, self.db, self._transport, task, self.verify_hardware
         )
-        if matched:
-            await self.verify_hardware(*matched, lookup.runtime_proxy_info)
 
     async def _probe_hardware(
         self, pending, sid, proxy, settings, lease_deadline, cutoff

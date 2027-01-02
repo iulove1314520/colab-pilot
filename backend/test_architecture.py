@@ -53,6 +53,7 @@ MODULE_LAYERS: dict[str, str] = {
     "analytics": "domain_policies",
     "auto_schedule": "domain_policies",
     "auto_schedule_outcomes": "domain_policies",
+    "auto_schedule_window": "domain_policies",
     "billing": "domain_policies",
     "colab_allocation": "domain_policies",
     "colab_allocation_completion": "domain_policies",
@@ -61,14 +62,17 @@ MODULE_LAYERS: dict[str, str] = {
     "colab_hardware": "domain_policies",
     "colab_lease": "domain_policies",
     "colab_lease_accounting": "domain_policies",
+    "colab_reconcile": "domain_policies",
     "colab_watchdog": "domain_policies",
     "deployments": "domain_policies",
     "google_refresh": "domain_policies",
     "web_auth": "domain_policies",
+    "web_auth_passkeys": "domain_policies",
     # Layer 3: runtime_orchestration
     "colab_runtime": "runtime_orchestration",
     "google_access": "runtime_orchestration",
     "runtime": "runtime_orchestration",
+    "runtime_worker": "runtime_orchestration",
     # Layer 4: app_surfaces
     "api_common": "app_surfaces",
     "app_routes": "app_surfaces",
@@ -196,6 +200,7 @@ def test_colab_runtime_layering_boundaries():
         "colab_lease_accounting",
         "colab_auto_schedule",
         "colab_hardware",
+        "colab_reconcile",
         "colab_allocation",
         "colab_allocation_completion",
     }

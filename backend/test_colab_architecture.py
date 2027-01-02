@@ -6,7 +6,7 @@ from pathlib import Path
 
 BACKEND_DIR = Path(__file__).resolve().parent
 
-MAX_COLAB_MODULE_LINES = 400
+MAX_COLAB_MODULE_LINES = 300
 
 COLAB_MODULE_TIERS: dict[str, str] = {
     # Primitive tier: low-level errors, attempt protocol, proxy execution, transport.
@@ -25,6 +25,7 @@ COLAB_MODULE_TIERS: dict[str, str] = {
     "colab_hardware": "domain",
     "colab_lease": "domain",
     "colab_lease_accounting": "domain",
+    "colab_reconcile": "domain",
     "colab_watchdog": "domain",
     # Orchestration tier: top-level facade composing primitives and domain managers.
     "colab_runtime": "orchestration",
@@ -35,6 +36,9 @@ ALLOWED_DOMAIN_IMPORTS: dict[str, set[str]] = {
         "colab_allocation_completion",
         "colab_auto_schedule",
         "colab_hardware",
+    },
+    "colab_hardware": {
+        "colab_reconcile",
     },
     "colab_lease": {
         "colab_deployments",

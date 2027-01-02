@@ -34,6 +34,7 @@ AFFECTED_MODULES = (
     "colab_lease.py",
     "colab_allocation.py",
     "colab_hardware.py",
+    "colab_reconcile.py",
     "colab_auto_schedule.py",
     "telegram_bot.py",
     "telegram_notifications.py",

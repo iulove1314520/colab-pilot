@@ -5,6 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import event
 
+from auth_schemas import PUBLIC_AUTH_PATHS
 from contract import paths
 from main import create_app
 from models import (
@@ -22,7 +23,6 @@ from models import (
 )
 from storage import Store
 from test_contract import check
-from web_auth import PUBLIC_AUTH_PATHS
 
 
 def test_fail_closed():
