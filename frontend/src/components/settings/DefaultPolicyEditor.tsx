@@ -148,7 +148,7 @@ export function DefaultPolicyEditor({
                 </span>
 
                 <div className="flex items-center gap-2">
-                  <div className="flex items-center rounded border border-border-default bg-bg-surface focus-within:border-accent">
+                  <div className="flex items-center rounded border border-border-default bg-bg-surface focus-within:border-accent focus-within:outline-2 focus-within:outline-offset-1 focus-within:outline-accent">
                     <NumberInput
                       min={0}
                       step={1}
@@ -160,7 +160,7 @@ export function DefaultPolicyEditor({
                       aria-label={`${candidate.gpu} 最低显存 (GB)`}
                       value={vramGb}
                       onValueChange={(gb) => handleUpdateCandidateVram(candidate.gpu, gb)}
-                      className="mono-num h-auto min-h-0 w-16 rounded-none border-0 bg-transparent px-2 py-1 text-right text-xs focus:border-transparent focus:outline-none"
+                      className="mono-num h-auto min-h-0 w-16 rounded-none border-0 bg-transparent px-2 py-1 text-right text-xs focus:border-transparent"
                     />
                     <span className="pr-2 text-caption text-text-tertiary">GB</span>
                   </div>

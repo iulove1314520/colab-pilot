@@ -124,7 +124,9 @@ export function StaleDataBanner({
   return (
     <Callout
       tone="warn"
-      icon={<Clock className="h-3.5 w-3.5" />}
+      role="status"
+      aria-live="polite"
+      icon={<Clock className="h-3.5 w-3.5" aria-hidden="true" />}
       action={
         <Button variant="outline" size="sm" onClick={onRefresh} loading={isFetching}>
           立即刷新
@@ -137,18 +139,26 @@ export function StaleDataBanner({
   )
 }
 
-export function PageLoadingSkeleton({ cards = 4 }: { cards?: number }) {
+export function PageLoadingSkeleton({
+  cards = 4,
+  label = '正在加载页面内容',
+}: {
+  cards?: number
+  label?: string
+}) {
   return (
-    <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {Array.from({ length: cards }).map((_, i) => (
-          <div key={i} className="rounded-lg border border-border-subtle bg-bg-surface p-4">
-            <Skeleton className="h-3 w-20" />
-            <Skeleton className="mt-3 h-7 w-28" />
-            <Skeleton className="mt-2 h-3 w-24" />
-          </div>
-        ))}
-      </div>
+    <div className="space-y-4" role="status" aria-label={label}>
+      {cards > 0 ? (
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {Array.from({ length: cards }).map((_, i) => (
+            <div key={i} className="rounded-lg border border-border-subtle bg-bg-surface p-4">
+              <Skeleton className="h-3 w-20" />
+              <Skeleton className="mt-3 h-7 w-28" />
+              <Skeleton className="mt-2 h-3 w-24" />
+            </div>
+          ))}
+        </div>
+      ) : null}
       <div className="rounded-lg border border-border-subtle bg-bg-surface p-4">
         <Skeleton className="h-4 w-36" />
         <Skeleton className="mt-4 h-52 w-full" />

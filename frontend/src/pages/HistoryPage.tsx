@@ -6,7 +6,9 @@ import { HistoryFilterBar } from '@/components/history/HistoryFilterBar'
 import { buildHistoryQueryParams, exportHistoryCsv } from '@/components/history/historyHelpers'
 import { HistoryLogDialog } from '@/components/history/HistoryLogDialog'
 import { HistoryResultsPanel } from '@/components/history/HistoryResultsPanel'
+import { ErrorState, PageLoadingSkeleton, StaleDataBanner } from '@/components/ui/StateViews'
 import { useHistory } from '@/hooks'
+import { getErrorMessage } from '@/lib/utils'
 import { useDraftStore } from '@/stores/draftStore'
 import type { Gpu, HistoryItem } from '@/types/api'
 
@@ -41,10 +43,16 @@ export function HistoryPage() {
     dateTo,
   })
 
-  const { data, isLoading, isError, error, isFetching, isPlaceholderData, refetch } = useHistory(
-    queryParams,
-    { enabled: !isDateRangeInvalid },
-  )
+  const {
+    data,
+    dataUpdatedAt,
+    isLoading,
+    isError,
+    error,
+    isFetching,
+    isPlaceholderData,
+    refetch,
+  } = useHistory(queryParams, { enabled: !isDateRangeInvalid })
 
   const handleResetFilters = () => {
     setGpu('ALL')
@@ -80,12 +88,19 @@ export function HistoryPage() {
   const isRefreshing = isFetching && !isLoading
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
   const canExportCsv = items.length > 0 && !isPlaceholderData && !isDateRangeInvalid
+  const historyUpdatedAt = dataUpdatedAt > 0 ? new Date(dataUpdatedAt).toISOString() : null
 
   return (
     <div className="space-y-4">
       <PageHeader
         title="历史记录"
         description="按 GPU、状态与日期检索历史调度任务与实例运行记录"
+      />
+
+      <StaleDataBanner
+        updatedAt={historyUpdatedAt}
+        onRefresh={() => void refetch()}
+        isFetching={isFetching}
       />
 
       <HistoryFilterBar
@@ -114,27 +129,37 @@ export function HistoryPage() {
         onReset={handleResetFilters}
       />
 
-      <HistoryResultsPanel
-        hasData={Boolean(data)}
-        isLoading={isLoading}
-        isError={isError}
-        error={error}
-        isFetching={isFetching}
-        isRefreshing={isRefreshing}
-        canExportCsv={canExportCsv}
-        items={items}
-        total={total}
-        page={page}
-        totalPages={totalPages}
-        hasActiveFilters={hasActiveFilters}
-        onExportCsv={handleExportCsv}
-        onResetFilters={handleResetFilters}
-        onRetry={() => void refetch()}
-        onInspect={setInspectItem}
-        onReapply={handleReapply}
-        onPrevPage={() => setPage((p) => Math.max(1, p - 1))}
-        onNextPage={() => setPage((p) => Math.min(totalPages, p + 1))}
-      />
+      {isLoading && !data ? (
+        <PageLoadingSkeleton cards={0} label="正在加载运行历史" />
+      ) : isError && !data ? (
+        <ErrorState
+          title="运行历史加载失败"
+          message={getErrorMessage(error)}
+          onRetry={() => void refetch()}
+        />
+      ) : (
+        <HistoryResultsPanel
+          hasData={Boolean(data)}
+          isLoading={isLoading}
+          isError={isError}
+          error={error}
+          isFetching={isFetching}
+          isRefreshing={isRefreshing}
+          canExportCsv={canExportCsv}
+          items={items}
+          total={total}
+          page={page}
+          totalPages={totalPages}
+          hasActiveFilters={hasActiveFilters}
+          onExportCsv={handleExportCsv}
+          onResetFilters={handleResetFilters}
+          onRetry={() => void refetch()}
+          onInspect={setInspectItem}
+          onReapply={handleReapply}
+          onPrevPage={() => setPage((p) => Math.max(1, p - 1))}
+          onNextPage={() => setPage((p) => Math.min(totalPages, p + 1))}
+        />
+      )}
 
       <HistoryLogDialog inspectItem={inspectItem} onClose={() => setInspectItem(null)} />
     </div>

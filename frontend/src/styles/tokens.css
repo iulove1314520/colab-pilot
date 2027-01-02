@@ -20,6 +20,12 @@
   --corner-sm: 6px;
   --corner-md: 8px;
   --corner-lg: 10px;
+
+  /* Semantic Motion Scale */
+  --duration-fast: 120ms;
+  --duration-normal: 200ms;
+  --duration-slow: 320ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
 }
 
 :root,

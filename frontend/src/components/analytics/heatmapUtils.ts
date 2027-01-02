@@ -108,3 +108,31 @@ export function buildHeatmapCellDisplay(
     style: getHeatCellStyle(bucket),
   }
 }
+
+export function getNextHeatmapCoord(
+  key: string,
+  rowIdx: number,
+  colIdx: number,
+  rowCount: number,
+  colCount: number,
+  ctrlKey: boolean,
+): { row: number; col: number } | null {
+  const maxRow = rowCount - 1
+  const maxCol = colCount - 1
+  switch (key) {
+    case 'ArrowLeft':
+      return { row: rowIdx, col: Math.max(0, colIdx - 1) }
+    case 'ArrowRight':
+      return { row: rowIdx, col: Math.min(maxCol, colIdx + 1) }
+    case 'ArrowUp':
+      return { row: Math.max(0, rowIdx - 1), col: colIdx }
+    case 'ArrowDown':
+      return { row: Math.min(maxRow, rowIdx + 1), col: colIdx }
+    case 'Home':
+      return { row: ctrlKey ? 0 : rowIdx, col: 0 }
+    case 'End':
+      return { row: ctrlKey ? maxRow : rowIdx, col: maxCol }
+    default:
+      return null
+  }
+}
