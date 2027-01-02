@@ -1,4 +1,4 @@
-import { getSchemaDefaults } from '@/components/deploy/schemaUtils'
+import { formatSchemaParamValue, getSchemaDefaults } from '@/components/deploy/schemaUtils'
 import { KIND_LABELS } from '@/lib/domainLabels'
 import type {
   Kind,
@@ -67,11 +67,14 @@ export function matchesTemplateSearch(
   if (KIND_LABELS[tpl.kind].toLowerCase().includes(query)) return true
   const props = schema?.parameters_schema.properties
   return Object.entries(tpl.parameters).some(([key, value]) => {
-    const title = props?.[key]?.title ?? ''
+    const prop = props?.[key]
+    const title = prop?.title ?? ''
+    const formatted = formatSchemaParamValue(value, prop)
     return (
       key.toLowerCase().includes(query) ||
       title.toLowerCase().includes(query) ||
-      String(value).toLowerCase().includes(query)
+      String(value).toLowerCase().includes(query) ||
+      formatted.toLowerCase().includes(query)
     )
   })
 }

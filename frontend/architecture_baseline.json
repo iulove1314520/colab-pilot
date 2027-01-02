@@ -3,7 +3,7 @@
   "components_to_api": [],
   "complexity": {
     "src/api/client.ts": 23,
-    "src/components/deploy/schemaUtils.ts": 31,
+    "src/components/deploy/schemaUtils.ts": 19,
     "src/components/deploy/useDeployWorkflow.ts": 17,
     "src/components/layout/TopHeader.tsx": 16,
     "src/components/scheduler/ActiveTaskPanel.tsx": 21,

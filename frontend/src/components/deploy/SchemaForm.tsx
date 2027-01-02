@@ -1,3 +1,4 @@
+import { formatSchemaEnumOption } from '@/components/deploy/schemaUtils'
 import { Input, Label, SelectField } from '@/components/ui/Input'
 import { NumberInput } from '@/components/ui/NumberInput'
 import { Switch } from '@/components/ui/Switch'
@@ -17,14 +18,17 @@ function FieldLabel({
   htmlFor,
   label,
   required,
+  unit,
 }: {
   htmlFor: string
   label: string
   required: boolean
+  unit?: string
 }) {
   return (
     <Label htmlFor={htmlFor}>
       {label}
+      {unit ? <span className="ml-1 font-normal text-text-tertiary">（{unit}）</span> : null}
       {required ? <span className="ml-0.5 text-status-danger">*</span> : null}
     </Label>
   )
@@ -105,7 +109,7 @@ function SchemaField({
   if (prop.enum && prop.enum.length > 0) {
     return (
       <div>
-        <FieldLabel htmlFor={inputId} label={label} required={isReq} />
+        <FieldLabel htmlFor={inputId} label={label} required={isReq} unit={prop['x-unit']} />
         <SelectField
           id={inputId}
           className={dirtyInputClass}
@@ -114,7 +118,7 @@ function SchemaField({
         >
           {prop.enum.map((opt) => (
             <option key={String(opt)} value={String(opt)}>
-              {String(opt)}
+              {formatSchemaEnumOption(prop, opt)}
             </option>
           ))}
         </SelectField>
@@ -127,7 +131,7 @@ function SchemaField({
     const { numericValue, numericFallback } = resolveNumericFieldValues(prop, val)
     return (
       <div>
-        <FieldLabel htmlFor={inputId} label={label} required={isReq} />
+        <FieldLabel htmlFor={inputId} label={label} required={isReq} unit={prop['x-unit']} />
         <NumberInput
           id={inputId}
           className={cn('mono-num', dirtyInputClass)}
@@ -136,6 +140,7 @@ function SchemaField({
           integer={prop.type === 'integer'}
           step={prop.type === 'integer' ? 1 : 'any'}
           fallback={numericFallback}
+          placeholder={prop['x-placeholder']}
           value={numericValue}
           onValueChange={(next) => onUpdate(fieldKey, next)}
         />
@@ -146,11 +151,12 @@ function SchemaField({
 
   return (
     <div className="sm:col-span-2">
-      <FieldLabel htmlFor={inputId} label={label} required={isReq} />
+      <FieldLabel htmlFor={inputId} label={label} required={isReq} unit={prop['x-unit']} />
       <Input
         id={inputId}
         type="text"
         className={cn('font-mono', dirtyInputClass)}
+        placeholder={prop['x-placeholder']}
         value={String(val)}
         onChange={(e) => onUpdate(fieldKey, e.target.value)}
       />

@@ -1,4 +1,33 @@
-import type { JsonSchemaObject, ScalarParamValue } from '@/types/api'
+import type { JsonSchemaObject, JsonSchemaProperty, ScalarParamValue } from '@/types/api'
+
+export const CREDENTIAL_LABELS: Record<string, string> = {
+  hf_token: 'Hugging Face 访问令牌',
+}
+
+export function formatCredentialNeed(key: string): string {
+  return CREDENTIAL_LABELS[key] ?? key
+}
+
+export function formatSchemaEnumOption(
+  prop: JsonSchemaProperty | undefined,
+  value: ScalarParamValue,
+): string {
+  const key = String(value)
+  return prop?.['x-enum-labels']?.[key] ?? key
+}
+
+export function formatSchemaParamValue(
+  value: ScalarParamValue,
+  prop?: JsonSchemaProperty,
+): string {
+  if (typeof value === 'boolean') return value ? '开启' : '关闭'
+  const enumLabel = prop?.['x-enum-labels']?.[String(value)]
+  if (enumLabel) return enumLabel
+  if (typeof value === 'number' && prop?.['x-unit']) {
+    return `${value} ${prop['x-unit']}`
+  }
+  return String(value)
+}
 
 export function getSchemaDefaults(
   schema: JsonSchemaObject,
@@ -24,6 +53,44 @@ export function getSchemaDefaults(
   return result
 }
 
+function validateStringField(
+  prop: JsonSchemaProperty,
+  label: string,
+  str: string,
+): string | undefined {
+  if (prop.minLength !== undefined && str.length < prop.minLength) {
+    return `${label} 长度不能少于 ${prop.minLength} 个字符`
+  }
+  if (prop.maxLength !== undefined && str.length > prop.maxLength) {
+    return `${label} 长度不能超过 ${prop.maxLength} 个字符`
+  }
+  if (prop.pattern) {
+    try {
+      const re = new RegExp(prop.pattern)
+      if (!re.test(str)) {
+        const hint = prop['x-pattern-hint']?.trim()
+        return hint ? `${label}：${hint}` : `${label} 格式不符合要求`
+      }
+    } catch {
+      // ignore invalid regex
+    }
+  }
+  return undefined
+}
+
+function validateNumericField(
+  prop: JsonSchemaProperty,
+  label: string,
+  val: ScalarParamValue,
+): string | undefined {
+  const num = Number(val)
+  if (Number.isNaN(num)) return `${label} 必须是数字`
+  if (prop.type === 'integer' && !Number.isInteger(num)) return `${label} 必须是整数`
+  if (prop.minimum !== undefined && num < prop.minimum) return `${label} 不能小于 ${prop.minimum}`
+  if (prop.maximum !== undefined && num > prop.maximum) return `${label} 不能大于 ${prop.maximum}`
+  return undefined
+}
+
 export function validateSchemaParams(
   schema: JsonSchemaObject,
   values: Record<string, ScalarParamValue>,
@@ -44,34 +111,13 @@ export function validateSchemaParams(
     if (val === undefined || val === '') continue
 
     if (prop.type === 'string') {
-      const str = String(val)
-      if (prop.minLength !== undefined && str.length < prop.minLength) {
-        errors[key] = `${label} 长度不能少于 ${prop.minLength} 个字符`
-      } else if (prop.maxLength !== undefined && str.length > prop.maxLength) {
-        errors[key] = `${label} 长度不能超过 ${prop.maxLength} 个字符`
-      } else if (prop.pattern) {
-        try {
-          const re = new RegExp(prop.pattern)
-          if (!re.test(str)) {
-            errors[key] = `${label} 格式不符合要求 (${prop.pattern})`
-          }
-        } catch {
-          // ignore invalid regex
-        }
-      }
+      const stringErr = validateStringField(prop, label, String(val))
+      if (stringErr) errors[key] = stringErr
     }
 
     if (prop.type === 'integer' || prop.type === 'number') {
-      const num = Number(val)
-      if (Number.isNaN(num)) {
-        errors[key] = `${label} 必须是数字`
-      } else if (prop.type === 'integer' && !Number.isInteger(num)) {
-        errors[key] = `${label} 必须是整数`
-      } else if (prop.minimum !== undefined && num < prop.minimum) {
-        errors[key] = `${label} 不能小于 ${prop.minimum}`
-      } else if (prop.maximum !== undefined && num > prop.maximum) {
-        errors[key] = `${label} 不能大于 ${prop.maximum}`
-      }
+      const numericErr = validateNumericField(prop, label, val)
+      if (numericErr) errors[key] = numericErr
     }
 
     if (prop.enum && prop.enum.length > 0 && !prop.enum.includes(val)) {

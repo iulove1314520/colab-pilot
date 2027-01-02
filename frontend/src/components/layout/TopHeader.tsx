@@ -44,7 +44,7 @@ function getSessionSummary(
     return {
       badgeTone: 'active' as const,
       badgeLabel: '已认证',
-      methodLabel: '7 天 HttpOnly 安全会话 Cookie',
+      methodLabel: '安全登录会话（有效期 7 天）',
       detail: passkeyRegistered
         ? '已绑定 Passkey，刷新页面保持登录状态。'
         : '刷新页面保持登录状态，可在安全设置中绑定 Passkey。',
@@ -54,8 +54,8 @@ function getSessionSummary(
     return {
       badgeTone: 'info' as const,
       badgeLabel: '已认证',
-      methodLabel: '内存 Bearer 令牌会话',
-      detail: '当前通过 Operator Bearer Token 进行接口认证。',
+      methodLabel: '临时访问令牌会话',
+      detail: '当前使用访问令牌进行认证，关闭页面后将自动清除。',
     }
   }
   return {

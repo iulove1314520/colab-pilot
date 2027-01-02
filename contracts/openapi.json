@@ -5238,17 +5238,24 @@
                         "properties": {
                           "precision": {
                             "default": "auto",
+                            "description": "默认自动匹配当前 GPU 支持的最佳精度",
                             "enum": [
                               "auto",
                               "fp16",
                               "bf16"
                             ],
-                            "title": "Precision",
-                            "type": "string"
+                            "title": "计算精度",
+                            "type": "string",
+                            "x-enum-labels": {
+                              "auto": "自动选择 (auto)",
+                              "bf16": "BF16 (bf16)",
+                              "fp16": "半精度 (fp16)"
+                            }
                           },
                           "low_vram": {
                             "default": false,
-                            "title": "Low Vram",
+                            "description": "降低显存占用，适合中低显存实例",
+                            "title": "低显存模式",
                             "type": "boolean"
                           }
                         },
@@ -5269,14 +5276,21 @@
                         "properties": {
                           "preset": {
                             "default": "minimax-h3-studio",
+                            "description": "选择视频生成质量与速度平衡方案",
                             "enum": [
                               "minimax-h3-studio",
                               "minimax-h3-storyboard",
                               "minimax-h3-hero-full",
                               "minimax-h3-turbo"
                             ],
-                            "title": "Preset",
-                            "type": "string"
+                            "title": "生成预设",
+                            "type": "string",
+                            "x-enum-labels": {
+                              "minimax-h3-hero-full": "高质量全尺寸 (Hero Full)",
+                              "minimax-h3-storyboard": "分镜预览 (Storyboard)",
+                              "minimax-h3-studio": "工作室标准 (Studio)",
+                              "minimax-h3-turbo": "快速生成 (Turbo)"
+                            }
                           }
                         },
                         "title": "MiniMax",
@@ -5293,25 +5307,34 @@
                         "additionalProperties": false,
                         "properties": {
                           "model_file": {
+                            "description": "仅填写实例模型目录内的文件名，须以 .gguf 结尾",
                             "maxLength": 160,
                             "minLength": 6,
                             "pattern": "^[A-Za-z0-9_][A-Za-z0-9._-]*\\.gguf$",
-                            "title": "Model File",
-                            "type": "string"
+                            "title": "GGUF 模型文件名",
+                            "type": "string",
+                            "x-pattern-hint": "须以字母、数字或下划线开头，仅含字母、数字、点、短横线或下划线，并以 .gguf 结尾",
+                            "x-placeholder": "例如：Qwen2.5-7B-Instruct-Q4_K_M.gguf"
                           },
                           "context_size": {
                             "default": 4096,
+                            "description": "单次推理支持的最大上下文窗口大小",
                             "maximum": 131072,
                             "minimum": 512,
-                            "title": "Context Size",
-                            "type": "integer"
+                            "title": "上下文长度",
+                            "type": "integer",
+                            "x-placeholder": "例如：4096",
+                            "x-unit": "tokens"
                           },
                           "gpu_layers": {
                             "default": 99,
+                            "description": "卸载到 GPU 的模型层数，99 通常表示尽可能全量卸载",
                             "maximum": 999,
                             "minimum": 0,
-                            "title": "Gpu Layers",
-                            "type": "integer"
+                            "title": "GPU 加速层数",
+                            "type": "integer",
+                            "x-placeholder": "例如：99",
+                            "x-unit": "层"
                           }
                         },
                         "required": [
@@ -5332,19 +5355,27 @@
                         "properties": {
                           "interface": {
                             "default": "lab",
+                            "description": "选择默认启动的 Jupyter 交互界面",
                             "enum": [
                               "lab",
                               "notebook"
                             ],
-                            "title": "Interface",
-                            "type": "string"
+                            "title": "界面模式",
+                            "type": "string",
+                            "x-enum-labels": {
+                              "lab": "JupyterLab（现代工作台）",
+                              "notebook": "Classic Notebook（经典笔记本）"
+                            }
                           },
                           "idle_minutes": {
                             "default": 30,
+                            "description": "内核连续空闲超过该时长后将自动清理或休眠",
                             "maximum": 120,
                             "minimum": 1,
-                            "title": "Idle Minutes",
-                            "type": "integer"
+                            "title": "空闲超时",
+                            "type": "integer",
+                            "x-placeholder": "例如：30",
+                            "x-unit": "分钟"
                           }
                         },
                         "title": "Jupyter",

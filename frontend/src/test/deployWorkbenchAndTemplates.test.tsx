@@ -135,11 +135,11 @@ describe('Compact PluginSchemaCatalog and rebalanced DeployPage split', () => {
     const minimaxBtn = within(strip).getByRole('button', { name: /MiniMax H3 Video Studio/ })
     expect(minimaxBtn).toHaveTextContent('1 项')
     expect(minimaxBtn).toHaveTextContent('仅保存草稿')
-    expect(minimaxBtn).toHaveTextContent('需凭据：hf_token')
+    expect(minimaxBtn).toHaveTextContent('需凭据：Hugging Face 访问令牌')
 
     const llamaBtn = within(strip).getByRole('button', { name: /llama\.cpp/ })
     expect(llamaBtn).toHaveTextContent('3 项')
-    expect(llamaBtn).toHaveTextContent('需凭据：hf_token')
+    expect(llamaBtn).toHaveTextContent('需凭据：Hugging Face 访问令牌')
 
     const jupyterBtn = within(strip).getByRole('button', { name: /Jupyter Notebook/ })
     expect(jupyterBtn).toHaveTextContent('2 项')

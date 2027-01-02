@@ -359,3 +359,52 @@ def test_colab_redeploy_onto_replacement_session(tmp_path, monkeypatch):
             "low_vram": True,
         }
         assert c.get(BASE + "/dep-colab-old").json()["session_id"] == "m-s-old-released"
+
+
+def test_plugin_schema_catalog_emits_localized_metadata_and_preserves_validation():
+    from plugin_schemas import catalog, validate_form
+    from primitives import Problem
+
+    schemas = {item.kind.value: item for item in catalog("mock")}
+
+    comfy_props = schemas["comfyui"].parameters_schema["properties"]
+    assert comfy_props["precision"]["title"] == "计算精度"
+    assert comfy_props["precision"]["x-enum-labels"]["auto"] == "自动选择 (auto)"
+    assert comfy_props["low_vram"]["title"] == "低显存模式"
+
+    minimax_props = schemas["minimax_h3"].parameters_schema["properties"]
+    assert minimax_props["preset"]["title"] == "生成预设"
+    assert "minimax-h3-studio" in minimax_props["preset"]["x-enum-labels"]
+    assert schemas["minimax_h3"].needs == ["hf_token"]
+
+    llama_props = schemas["llama_cpp"].parameters_schema["properties"]
+    assert llama_props["model_file"]["title"] == "GGUF 模型文件名"
+    assert llama_props["model_file"]["x-pattern-hint"]
+    assert llama_props["model_file"]["x-placeholder"]
+    assert llama_props["context_size"]["x-unit"] == "tokens"
+    assert llama_props["gpu_layers"]["x-unit"] == "层"
+
+    jupyter_props = schemas["jupyter"].parameters_schema["properties"]
+    assert jupyter_props["interface"]["title"] == "界面模式"
+    assert "lab" in jupyter_props["interface"]["x-enum-labels"]
+    assert jupyter_props["idle_minutes"]["x-unit"] == "分钟"
+
+    valid = TemplateInput(
+        name="Llama Prod",
+        kind="llama_cpp",
+        parameters={"model_file": "Qwen2.5-7B.gguf", "context_size": 8192},
+    )
+    validate_form(valid)
+    assert valid.parameters == {
+        "model_file": "Qwen2.5-7B.gguf",
+        "context_size": 8192,
+        "gpu_layers": 99,
+    }
+
+    invalid = TemplateInput(
+        name="Bad Llama",
+        kind="llama_cpp",
+        parameters={"model_file": "../bad.bin"},
+    )
+    with pytest.raises(Problem):
+        validate_form(invalid)

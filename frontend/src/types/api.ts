@@ -93,6 +93,10 @@ export interface JsonSchemaProperty {
   maxLength?: number
   minimum?: number
   maximum?: number
+  'x-enum-labels'?: Record<string, string>
+  'x-pattern-hint'?: string
+  'x-placeholder'?: string
+  'x-unit'?: string
 }
 
 export interface JsonSchemaObject {

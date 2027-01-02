@@ -109,6 +109,16 @@ const FORBIDDEN_COPY_RULES: CopyRule[] = [
       /\b(run_minutes|max_session_cu|reserve_cu|claim_minutes|max_sessions|max_concurrent_requests|release_on_deploy_failure)\b/,
     reason: 'Do not expose raw snake_case setting keys in user-facing UI copy',
   },
+  {
+    id: 'auth-transport-jargon',
+    pattern: /HttpOnly|Bearer\s*Token|内存\s*Bearer/,
+    reason: 'Do not expose HttpOnly Cookie or Bearer Token transport jargon in user-facing UI copy',
+  },
+  {
+    id: 'backend-protocol-jargon',
+    pattern: /非敏感标量参数|按事件键增量合并更新|预期文件（仅声明|本地回环服务（仅文本/,
+    reason: 'Do not expose internal backend protocol or defensive schema phrasing in user-facing UI copy',
+  },
 ]
 
 interface CopyViolation {

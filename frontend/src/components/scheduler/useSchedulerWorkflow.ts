@@ -215,7 +215,7 @@ export function useSchedulerWorkflow(activeTab: 'immediate' | 'daily' = 'immedia
     onSuccess: (res) => {
       setPreflightResult(res)
       if (res.allowed) {
-        toast.success('预检通过（非绑定评估，未触发申请）')
+        toast.success('预检通过，当前仅作检查，尚未发起 GPU 申请')
       } else {
         const blockerText = res.blockers.map((code) => formatErrorCode(code)).join('、')
         toast.warning(`预检未通过：${blockerText || '候选 GPU 被阻断'}`)

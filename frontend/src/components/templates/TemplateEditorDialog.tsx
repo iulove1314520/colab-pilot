@@ -112,7 +112,7 @@ export function TemplateEditorDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         title={editor.id ? '编辑部署模板' : '新建部署模板'}
-        description="内置应用按后端参数规范校验并渲染；仅提交非敏感标量参数"
+        description="内置应用将按参数要求自动校验，仅保存普通配置项（不含密钥或凭据）。"
         footer={
           <div className="flex justify-end gap-2">
             <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
@@ -192,7 +192,7 @@ export function TemplateEditorDialog({
             />
           ) : (
             <div>
-              <Label htmlFor="tpl-params">非敏感参数 JSON</Label>
+              <Label htmlFor="tpl-params">自定义参数（JSON 格式）</Label>
               <Textarea
                 id="tpl-params"
                 className="min-h-[110px] font-mono text-xs"
