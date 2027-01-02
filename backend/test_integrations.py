@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from google.oauth2.credentials import Credentials
 
 import google_access as ga
+from google_refresh import SCOPES
 from main import create_app
 from primitives import now
 from test_runtime import TASK, TOKEN, client, send, tick
@@ -272,7 +273,7 @@ def test_real_libraries_with_fake_transport(tmp_path, monkeypatch, caplog):
                 "refresh_token": "private-refresh",
                 "expires_in": 3600,
                 "token_type": "Bearer",
-                "scope": " ".join(ga.SCOPES),
+                "scope": " ".join(SCOPES),
             }
         elif url.path.endswith("/userinfo"):
             data = {"sub": "private-sub"}

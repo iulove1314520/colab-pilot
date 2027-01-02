@@ -4,7 +4,6 @@
     "auto_schedule.py": 365,
     "colab_hardware.py": 386,
     "contract.py": 485,
-    "google_access.py": 383,
     "models.py": 399,
     "runtime.py": 366,
     "telegram_bot.py": 404,
