@@ -1,5 +1,10 @@
 import * as React from 'react'
-import { keepPreviousData, QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import {
+  keepPreviousData,
+  QueryClient,
+  QueryClientProvider,
+  queryOptions,
+} from '@tanstack/react-query'
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api, queryKeys } from '@/api/endpoints'
@@ -43,6 +48,7 @@ import {
 } from '@/hooks'
 import { useInvalidatingMutation } from '@/hooks/useInvalidatingMutation'
 import { handleRealtimeEvent } from '@/hooks/useRealtimeConnection'
+import { useWsAwareQuery } from '@/hooks/useWsAwareQuery'
 import { useUiStore } from '@/stores/uiStore'
 
 function createPopulatedQueryClient() {
@@ -700,5 +706,165 @@ describe('useInvalidatingMutation', () => {
     })
 
     expect(isInvalidated(qc, queryKeys.passkeys)).toBe(true)
+  })
+})
+
+describe('useWsAwareQuery', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+    useUiStore.setState({ wsState: 'disconnected' })
+  })
+
+  function createQueryWrapper() {
+    const qc = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false },
+      },
+    })
+    return function Wrapper({ children }: { children: React.ReactNode }) {
+      return React.createElement(QueryClientProvider, { client: qc }, children)
+    }
+  }
+
+  it('is kept internal and not re-exported from the public hooks barrel', () => {
+    expect('useWsAwareQuery' in hooksBarrel).toBe(false)
+  })
+
+  it('pauses polling while WebSocket is connected and resumes with fallback interval on reconnect', async () => {
+    vi.useFakeTimers()
+    useUiStore.setState({ wsState: 'connected' })
+
+    const queryFn = vi.fn().mockResolvedValue({ count: 1 })
+    const baseOptions = queryOptions({
+      queryKey: ['ws-aware-test', 'pause-resume'] as const,
+      queryFn,
+      refetchInterval: 3_000,
+    })
+
+    renderHook(() => useWsAwareQuery(baseOptions, 3_000), { wrapper: createQueryWrapper() })
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(50)
+    })
+    expect(queryFn).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000)
+    })
+    expect(queryFn).toHaveBeenCalledTimes(1)
+
+    act(() => {
+      useUiStore.setState({ wsState: 'reconnecting' })
+    })
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3_500)
+    })
+    expect(queryFn.mock.calls.length).toBeGreaterThan(1)
+  })
+
+  it('honors explicit refetchInterval and enabled overrides over base options and wsState', async () => {
+    vi.useFakeTimers()
+    useUiStore.setState({ wsState: 'connected' })
+
+    const forcedPollFn = vi.fn().mockResolvedValue({ ok: true })
+    const disabledFn = vi.fn().mockResolvedValue({ ok: true })
+    const pausedPollFn = vi.fn().mockResolvedValue({ ok: true })
+
+    renderHook(
+      () => {
+        useWsAwareQuery(
+          queryOptions({
+            queryKey: ['ws-aware-test', 'forced-poll'] as const,
+            queryFn: forcedPollFn,
+            refetchInterval: 10_000,
+          }),
+          10_000,
+          { refetchInterval: 1_500 },
+        )
+        useWsAwareQuery(
+          queryOptions({
+            queryKey: ['ws-aware-test', 'disabled'] as const,
+            queryFn: disabledFn,
+            enabled: true,
+          }),
+          2_000,
+          { enabled: false },
+        )
+        useWsAwareQuery(
+          queryOptions({
+            queryKey: ['ws-aware-test', 'paused-poll'] as const,
+            queryFn: pausedPollFn,
+          }),
+          2_000,
+          { refetchInterval: false },
+        )
+      },
+      { wrapper: createQueryWrapper() },
+    )
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(50)
+    })
+    expect(forcedPollFn).toHaveBeenCalledTimes(1)
+    expect(disabledFn).toHaveBeenCalledTimes(0)
+    expect(pausedPollFn).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3_500)
+    })
+    expect(forcedPollFn.mock.calls.length).toBeGreaterThanOrEqual(3)
+    expect(disabledFn).toHaveBeenCalledTimes(0)
+
+    act(() => {
+      useUiStore.setState({ wsState: 'disconnected' })
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(6_000)
+    })
+    expect(pausedPollFn).toHaveBeenCalledTimes(1)
+  })
+
+  it('gates fallback polling using conditional refetchWhen predicate', async () => {
+    vi.useFakeTimers()
+    useUiStore.setState({ wsState: 'disconnected' })
+
+    const activeQueryFn = vi.fn().mockResolvedValue({ active: true })
+    const idleQueryFn = vi.fn().mockResolvedValue({ active: false })
+
+    renderHook(
+      () => {
+        useWsAwareQuery(
+          queryOptions({
+            queryKey: ['ws-aware-test', 'conditional-active'] as const,
+            queryFn: activeQueryFn,
+          }),
+          2_000,
+          { refetchWhen: (data) => data?.active === true },
+        )
+        useWsAwareQuery(
+          queryOptions({
+            queryKey: ['ws-aware-test', 'conditional-idle'] as const,
+            queryFn: idleQueryFn,
+          }),
+          2_000,
+          { refetchWhen: (data) => data?.active === true },
+        )
+      },
+      { wrapper: createQueryWrapper() },
+    )
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(50)
+    })
+    expect(activeQueryFn).toHaveBeenCalledTimes(1)
+    expect(idleQueryFn).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_000)
+    })
+    expect(activeQueryFn.mock.calls.length).toBeGreaterThanOrEqual(3)
+    expect(idleQueryFn).toHaveBeenCalledTimes(1)
   })
 })

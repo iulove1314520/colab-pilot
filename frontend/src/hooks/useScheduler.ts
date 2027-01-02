@@ -11,13 +11,10 @@ import type {
   Task,
 } from '@/types/api'
 import { invalidateAutoScheduleState, invalidateTaskState } from './invalidation'
-import {
-  resolveConditionalRefetchInterval,
-  useWsAwareRefetchInterval,
-  type RefetchWhen,
-} from './polling'
+import type { RefetchWhen } from './polling'
 import type { MutationOverrides, QueryOverrides } from './types'
 import { useInvalidatingMutation } from './useInvalidatingMutation'
+import { useWsAwareQuery } from './useWsAwareQuery'
 
 export const SCHEDULER_POLL_INTERVAL_MS = 4_000
 
@@ -77,16 +74,11 @@ export function useTasks(
   params?: { limit?: number; offset?: number },
   options?: QueryOverrides & { refetchWhen?: RefetchWhen<Page<Task>> },
 ) {
-  const { refetchWhen, ...queryOverrides } = options ?? {}
-  const baseInterval = useWsAwareRefetchInterval(
+  return useWsAwareQuery(
+    tasksQueryOptions(params?.limit, params?.offset),
     SCHEDULER_POLL_INTERVAL_MS,
-    queryOverrides.refetchInterval,
+    options,
   )
-  return useQuery({
-    ...tasksQueryOptions(params?.limit, params?.offset),
-    ...queryOverrides,
-    refetchInterval: resolveConditionalRefetchInterval(baseInterval, refetchWhen),
-  })
 }
 
 export function useTaskLogs(
@@ -94,15 +86,11 @@ export function useTaskLogs(
   options?: QueryOverrides & { limit?: number },
 ) {
   const { limit, ...queryOverrides } = options ?? {}
-  const refetchInterval = useWsAwareRefetchInterval(
+  return useWsAwareQuery(
+    taskLogsQueryOptions(id, limit),
     SCHEDULER_POLL_INTERVAL_MS,
-    queryOverrides.refetchInterval,
+    queryOverrides,
   )
-  return useQuery({
-    ...taskLogsQueryOptions(id, limit),
-    ...queryOverrides,
-    refetchInterval,
-  })
 }
 
 export function useTaskAttempts(
@@ -110,15 +98,11 @@ export function useTaskAttempts(
   params?: { limit?: number; offset?: number },
   options?: QueryOverrides,
 ) {
-  const refetchInterval = useWsAwareRefetchInterval(
+  return useWsAwareQuery(
+    taskAttemptsQueryOptions(id, params?.limit, params?.offset),
     SCHEDULER_POLL_INTERVAL_MS,
-    options?.refetchInterval,
+    options,
   )
-  return useQuery({
-    ...taskAttemptsQueryOptions(id, params?.limit, params?.offset),
-    ...options,
-    refetchInterval,
-  })
 }
 
 export function useAutoSchedule(options?: QueryOverrides) {

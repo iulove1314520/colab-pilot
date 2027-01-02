@@ -1,15 +1,11 @@
 import { queryOptions, useMutation, useQuery } from '@tanstack/react-query'
 import { api, queryKeys } from '@/api/endpoints'
-import type { Ack, Kind, Page, Template, TemplateInput } from '@/types/api'
+import type { Ack, Page, PluginSchemasParams, Template, TemplateInput } from '@/types/api'
 import { invalidateTemplateState } from './invalidation'
 import type { MutationOverrides, QueryOverrides } from './types'
 import { useInvalidatingMutation } from './useInvalidatingMutation'
 
-export interface PluginSchemasParams {
-  kind?: Kind
-  limit?: number
-  offset?: number
-}
+export type { PluginSchemasParams }
 
 export function templatesQueryOptions(limit = 50, offset = 0) {
   return queryOptions({

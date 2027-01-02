@@ -1,18 +1,9 @@
 import { keepPreviousData, queryOptions, useQuery } from '@tanstack/react-query'
 import { api, queryKeys } from '@/api/endpoints'
-import type { AnalyticsGroupBy, AnalyticsMetric, Gpu } from '@/types/api'
+import type { AnalyticsQueryParams } from '@/types/api'
 import type { QueryOverrides } from './types'
 
-export interface AnalyticsQueryParams {
-  group_by: AnalyticsGroupBy
-  from?: string
-  to?: string
-  limit?: number
-  offset?: number
-  metric?: AnalyticsMetric
-  timezone?: string
-  gpu?: Gpu
-}
+export type { AnalyticsQueryParams }
 
 export interface AnalyticsQueryOptions extends QueryOverrides {
   keepPreviousData?: boolean
