@@ -1,4 +1,4 @@
-import { queryOptions, useMutation, useQuery } from '@tanstack/react-query'
+import { keepPreviousData, queryOptions, useMutation, useQuery } from '@tanstack/react-query'
 import { generateIdempotencyKey } from '@/api/client'
 import { api, queryKeys } from '@/api/endpoints'
 import type {
@@ -25,6 +25,7 @@ export function gpusQueryOptions(accountId?: string) {
   return queryOptions({
     queryKey: queryKeys.gpus(accountId),
     queryFn: () => api.getGpus(accountId),
+    placeholderData: keepPreviousData,
   })
 }
 
