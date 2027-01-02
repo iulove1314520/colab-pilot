@@ -32,7 +32,7 @@ import type {
   ScheduleRequest,
   Session,
   Settings,
-  Task,
+  Task, TaskState,
   Telegram,
   Template,
   TemplateInput,
@@ -363,7 +363,7 @@ export const api = {
     from?: string
     to?: string
     gpu?: Gpu
-    status?: string
+    status?: TaskState
   }): Promise<Page<HistoryItem>> {
     return apiRequest<Page<HistoryItem>>('/history', { query: params })
   },

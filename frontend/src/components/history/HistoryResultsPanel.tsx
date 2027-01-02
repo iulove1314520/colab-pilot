@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { ChevronLeft, ChevronRight, Download, FileText, RotateCcw } from 'lucide-react'
+import { ChevronLeft, ChevronRight, CircleAlert, Download, FileText, RotateCcw } from 'lucide-react'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
@@ -179,6 +179,7 @@ export interface HistoryResultsPanelProps {
   error: unknown
   isFetching: boolean
   isRefreshing: boolean
+  isDateRangeInvalid: boolean
   canExportCsv: boolean
   items: HistoryItem[]
   total: number
@@ -187,6 +188,7 @@ export interface HistoryResultsPanelProps {
   hasActiveFilters: boolean
   onExportCsv: () => void
   onResetFilters: () => void
+  onGoToScheduler: () => void
   onRetry: () => void
   onInspect: (item: HistoryItem) => void
   onReapply: (item: HistoryItem) => void
@@ -201,6 +203,7 @@ export function HistoryResultsPanel({
   error,
   isFetching,
   isRefreshing,
+  isDateRangeInvalid,
   canExportCsv,
   items,
   total,
@@ -209,6 +212,7 @@ export function HistoryResultsPanel({
   hasActiveFilters,
   onExportCsv,
   onResetFilters,
+  onGoToScheduler,
   onRetry,
   onInspect,
   onReapply,
@@ -220,7 +224,7 @@ export function HistoryResultsPanel({
   return (
     <Panel>
       <PanelHeader
-        title={hasData ? `运行历史 (${total})` : '运行历史'}
+        title={hasData && !isDateRangeInvalid ? `运行历史 (${total})` : '运行历史'}
         description="按最新时间倒序分页展示"
         action={
           <div className="flex items-center gap-2">
@@ -237,16 +241,31 @@ export function HistoryResultsPanel({
               variant="secondary"
               size="sm"
               disabled={!canExportCsv}
+              title="仅导出当前页显示的记录（每页最多 10 条）"
               onClick={onExportCsv}
             >
-              <Download className="h-3.5 w-3.5" />
-              导出 CSV
+              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              导出当前页 CSV
             </Button>
           </div>
         }
       />
 
-      {isLoading ? (
+      {isDateRangeInvalid ? (
+        <PanelBody>
+          <EmptyState
+            icon={<CircleAlert className="h-4 w-4 text-status-danger" aria-hidden="true" />}
+            title="日期范围无效"
+            description="起始日期不能晚于结束日期，请调整日期区间或重置筛选条件。"
+            action={
+              <Button variant="secondary" size="sm" onClick={onResetFilters}>
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                重置筛选
+              </Button>
+            }
+          />
+        </PanelBody>
+      ) : isLoading ? (
         <PanelBody>
           <HistoryTableSkeleton />
         </PanelBody>
@@ -261,18 +280,28 @@ export function HistoryResultsPanel({
         </PanelBody>
       ) : rows.length === 0 ? (
         <PanelBody>
-          <EmptyState
-            title="没有匹配的历史记录"
-            description="尝试调整 GPU、状态或日期区间筛选条件。"
-            action={
-              hasActiveFilters ? (
+          {hasActiveFilters ? (
+            <EmptyState
+              title="没有匹配的历史记录"
+              description="尝试调整 GPU、状态或日期区间筛选条件。"
+              action={
                 <Button variant="secondary" size="sm" onClick={onResetFilters}>
                   <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                   重置筛选
                 </Button>
-              ) : undefined
-            }
-          />
+              }
+            />
+          ) : (
+            <EmptyState
+              title="暂无调度历史"
+              description="完成 GPU 调度申请后，任务与实例运行记录将显示在这里。"
+              action={
+                <Button variant="primary" size="sm" onClick={onGoToScheduler}>
+                  前往 GPU 调度
+                </Button>
+              }
+            />
+          )}
         </PanelBody>
       ) : (
         <>

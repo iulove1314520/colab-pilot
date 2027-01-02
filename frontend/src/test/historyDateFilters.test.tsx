@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router'
+import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from '@/api/endpoints'
 import {
@@ -22,7 +22,10 @@ function renderHistoryPage() {
   return render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter initialEntries={['/history']}>
-        <HistoryPage />
+        <Routes>
+          <Route path="/history" element={<HistoryPage />} />
+          <Route path="/scheduler" element={<div data-testid="scheduler-route">GPU 调度页</div>} />
+        </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
   )
@@ -251,6 +254,21 @@ describe('HistoryPage labeled filters, inverted-range suppression, and one-click
     expect(screen.getByText(formatLocalTimezoneLabel())).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /重置筛选/ })).not.toBeInTheDocument()
 
+    // Status filter only exposes TaskState options and excludes SessionState 'released'
+    const statusSelect = screen.getByLabelText('按状态筛选')
+    const statusOptionValues = within(statusSelect)
+      .getAllByRole('option')
+      .map((opt) => (opt as HTMLOptionElement).value)
+    expect(statusOptionValues).toEqual(['ALL', 'succeeded', 'timed_out', 'failed', 'cancelled'])
+    expect(statusOptionValues).not.toContain('released')
+    expect(within(statusSelect).queryByText('已释放')).not.toBeInTheDocument()
+
+    // CSV export button clarifies single-page scope before click
+    const exportBtn = screen.getByRole('button', { name: /导出当前页 CSV/ })
+    expect(exportBtn).toBeEnabled()
+    expect(exportBtn).toHaveAttribute('title', expect.stringContaining('当前页'))
+    expect(exportBtn).toHaveAttribute('title', expect.stringContaining('10'))
+
     const startInput = screen.getByLabelText('起始日期')
     const endInput = screen.getByLabelText('结束日期')
 
@@ -303,14 +321,23 @@ describe('HistoryPage labeled filters, inverted-range suppression, and one-click
     expect(screen.getByRole('alert')).toHaveTextContent('起始日期不能晚于结束日期')
     expect(startInput).toHaveAttribute('aria-invalid', 'true')
     expect(endInput).toHaveAttribute('aria-invalid', 'true')
-    expect(screen.getByRole('button', { name: /导出 CSV/ })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /导出当前页 CSV/ })).toBeDisabled()
+
+    // Stale cached rows and stale total count are suppressed under invalid date range
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
+    expect(screen.queryByText('task_valid')).not.toBeInTheDocument()
+    expect(screen.queryByText('运行历史 (1)')).not.toBeInTheDocument()
+    expect(screen.getByText('运行历史')).toBeInTheDocument()
+    expect(screen.getByText('日期范围无效')).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: /重置筛选/ })).toHaveLength(2)
 
     // Zero requests should be triggered for the inverted range
     expect(getHistorySpy).toHaveBeenCalledTimes(callsBeforeInvalid)
 
-    // Fixing end date restores querying
+    // Fixing end date restores querying and table rows
     fireEvent.change(endInput, { target: { value: '2026-06-22' } })
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.queryByText('日期范围无效')).not.toBeInTheDocument()
     await waitFor(() => {
       expect(getHistorySpy).toHaveBeenLastCalledWith(
         expect.objectContaining({
@@ -319,6 +346,8 @@ describe('HistoryPage labeled filters, inverted-range suppression, and one-click
         }),
       )
     })
+    expect(within(await screen.findByRole('table')).getByText('task_valid')).toBeInTheDocument()
+    expect(screen.getByText('运行历史 (1)')).toBeInTheDocument()
   })
 
   it('resets GPU, status, dates, and page to defaults in one click from the filter toolbar', async () => {
@@ -403,11 +432,18 @@ describe('HistoryPage labeled filters, inverted-range suppression, and one-click
     expect(screen.queryByRole('button', { name: /重置筛选/ })).not.toBeInTheDocument()
   })
 
-  it('does not render 重置筛选 inside EmptyState when no filters are active', async () => {
+  it('renders first-run empty state with a 前往 GPU 调度 CTA when no filters are active', async () => {
+    const user = userEvent.setup()
     vi.spyOn(api, 'getHistory').mockResolvedValue({ items: [], total: 0 })
 
     renderHistoryPage()
-    expect(await screen.findByText('没有匹配的历史记录')).toBeInTheDocument()
+    expect(await screen.findByText('暂无调度历史')).toBeInTheDocument()
+    expect(screen.queryByText('没有匹配的历史记录')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /重置筛选/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /导出当前页 CSV/ })).toBeDisabled()
+
+    const goToSchedulerBtn = screen.getByRole('button', { name: '前往 GPU 调度' })
+    await user.click(goToSchedulerBtn)
+    expect(await screen.findByTestId('scheduler-route')).toBeInTheDocument()
   })
 })

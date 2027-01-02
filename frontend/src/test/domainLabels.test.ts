@@ -140,7 +140,13 @@ describe('domainLabels completeness against contracts/enums.json', () => {
     expect(getMetricsSourceBadge(undefined, 'mock').label).toBe('旧版模拟快照')
     expect(getMetricsSourceBadge(undefined, 'colab').label).toBe('监控来源不可用')
 
+    const taskStates = new Set(contractEnums.TaskState)
+    expect(HISTORY_FILTER_STATUSES.length).toBeGreaterThan(0)
+    expect(HISTORY_FILTER_STATUSES).not.toContain('released')
     for (const st of HISTORY_FILTER_STATUSES) {
+      expect(taskStates.has(st), `HISTORY_FILTER_STATUSES entry "${st}" must be a TaskState`).toBe(
+        true,
+      )
       const badge = getHistoryStatusBadge(st)
       assertNonEmptyChineseOrDisplayLabel(badge.label, `getHistoryStatusBadge("${st}")`)
       expect(badge.label).not.toBe(st)
