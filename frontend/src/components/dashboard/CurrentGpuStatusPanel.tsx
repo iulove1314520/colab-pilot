@@ -179,15 +179,18 @@ function ActiveSessionBody({
       />
 
       {canMutate ? (
-        <div className="space-y-2 border-t border-border-subtle pt-3">
+        <div className="flex flex-wrap items-center gap-2 border-t border-border-subtle pt-3">
           <SessionExtendControl
+            mode="popover"
+            align="start"
+            buttonClassName="flex-1 min-h-[36px] sm:min-h-0"
             isPending={isExtending}
             onExtend={onExtend}
           />
           <Button
             variant="danger"
             size="sm"
-            className="w-full"
+            className="min-h-[36px] flex-1 sm:min-h-0"
             onClick={onRequestStop}
           >
             <Power className="h-3.5 w-3.5" aria-hidden="true" />

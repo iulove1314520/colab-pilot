@@ -70,7 +70,7 @@ describe('SessionsPage & AnalyticsPage mobile toolbar wrapping', () => {
     vi.restoreAllMocks()
   })
 
-  it('renders all four SessionsPage detail action buttons in a wrapping mobile-safe toolbar', async () => {
+  it('renders SessionsPage detail actions in a dedicated mobile-safe toolbar below an identity-only PanelHeader', async () => {
     const realGetSessions = api.getSessions.bind(api)
     vi.spyOn(api, 'getSessions').mockImplementation(async (params) => {
       const page = await realGetSessions(params)
@@ -84,34 +84,28 @@ describe('SessionsPage & AnalyticsPage mobile toolbar wrapping', () => {
 
     renderWithProviders(<SessionsPage />, '/sessions')
 
-    const refreshBtn = await screen.findByRole('button', { name: /刷新监控/ })
-    const claimBtn = screen.getByRole('button', { name: /确认接管/ })
-    const extendBtn = screen.getByRole('button', { name: /延长 60m/ })
-    const stopBtn = screen.getByRole('button', { name: /停止实例/ })
+    const toolbar = await screen.findByRole('toolbar', { name: '实例操作工具栏' })
+    const refreshBtn = within(toolbar).getByRole('button', { name: /刷新监控/ })
+    const claimBtn = within(toolbar).getByRole('button', { name: /确认接管/ })
+    const extendTrigger = within(toolbar).getByRole('button', { name: /延长时长/ })
+    const stopBtn = within(toolbar).getByRole('button', { name: /停止实例/ })
 
-    const buttons = [refreshBtn, claimBtn, extendBtn, stopBtn]
+    const buttons = [refreshBtn, claimBtn, extendTrigger, stopBtn]
     for (const btn of buttons) {
       expect(btn).toBeInTheDocument()
       const tokens = getClassTokens(btn)
       expect(tokens).toEqual(expect.arrayContaining(['min-h-[36px]', 'sm:min-h-0']))
     }
 
-    const toolbar = refreshBtn.parentElement as HTMLElement
-    expect(claimBtn.parentElement).toBe(toolbar)
-    expect(extendBtn.parentElement).toBe(toolbar)
-    expect(stopBtn.parentElement).toBe(toolbar)
-
     const toolbarTokens = getClassTokens(toolbar)
     expect(toolbarTokens).toEqual(
-      expect.arrayContaining(['flex', 'w-full', 'min-w-0', 'flex-wrap', 'gap-2', 'sm:w-auto']),
+      expect.arrayContaining(['flex', 'flex-wrap', 'items-center', 'justify-between']),
     )
 
-    const panelHeaderActionSlot = toolbar.parentElement as HTMLElement
-    const slotTokens = getClassTokens(panelHeaderActionSlot)
-    expect(slotTokens).toEqual(
-      expect.arrayContaining(['min-w-0', 'max-w-full', 'flex-wrap', 'sm:shrink-0']),
-    )
-    expect(slotTokens).not.toContain('shrink-0')
+    // Detail PanelHeader immediately preceding the toolbar contains zero buttons (identity-only)
+    const detailHeader = toolbar.previousElementSibling as HTMLElement
+    expect(detailHeader).toBeTruthy()
+    expect(within(detailHeader).queryAllByRole('button')).toHaveLength(0)
   })
 
   it('separates AnalyticsPage GPU selector and seven-item heatmap legend cleanly for mobile wrapping', async () => {

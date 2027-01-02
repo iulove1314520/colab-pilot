@@ -1,16 +1,13 @@
 import * as React from 'react'
 import {
-  CircleCheck,
   Lock,
-  Power,
-  RefreshCw,
   Shield,
   Terminal,
   TriangleAlert,
 } from 'lucide-react'
 import { Link } from 'react-router'
 import { PageHeader } from '@/components/layout/PageHeader'
-import { SessionExtendControl } from '@/components/sessions/SessionExtendControl'
+import { SessionActionToolbar } from '@/components/sessions/SessionActionToolbar'
 import { StopSessionConfirmDialog } from '@/components/sessions/StopSessionConfirmDialog'
 import {
   canMutateSession,
@@ -324,9 +321,10 @@ export function SessionsPage() {
 
       {/* Selected Session Detail */}
       {activeSession ? (
-        <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
-          <div className="space-y-4 xl:col-span-7">
-            <Panel>
+        <div className="space-y-4">
+          {/* Top Tier: 8-col Telemetry + Action Toolbar paired with 4-col Secure Access */}
+          <div className="grid grid-cols-1 gap-4 xl:grid-cols-12 xl:items-stretch">
+            <Panel className="flex h-full flex-col xl:col-span-8">
               <PanelHeader
                 title={
                   <div className="flex flex-wrap items-center gap-2">
@@ -344,57 +342,21 @@ export function SessionsPage() {
                   </div>
                 }
                 description={`守护进程：${SESSION_WATCHDOG_LABEL[activeSession.watchdog]} · 费率来源：${RATE_SOURCE_LABEL[activeSession.rate.source]}${liveMetrics?.sampled_at ? ` · 采样时间：${formatDateTime(liveMetrics.sampled_at)} (${formatRelativeTime(liveMetrics.sampled_at)})` : ' · 采样时间：不可用'}`}
-                action={
-                  <div className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:w-auto sm:gap-1.5">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="min-h-[36px] sm:min-h-0"
-                      loading={metricsQuery.isFetching}
-                      onClick={() => void metricsQuery.refetch()}
-                    >
-                      <RefreshCw className="h-3.5 w-3.5" />
-                      刷新监控
-                    </Button>
-                    {isPilotOwned ? (
-                      <>
-                        {activeSession.status === 'unclaimed' ? (
-                          <Button
-                            variant="primary"
-                            size="sm"
-                            className="min-h-[36px] sm:min-h-0"
-                            loading={claimMutation.isPending}
-                            onClick={() => claimMutation.mutate(activeSession.id)}
-                          >
-                            <CircleCheck className="h-3.5 w-3.5" />
-                            确认接管
-                          </Button>
-                        ) : null}
-                        <SessionExtendControl
-                          asFragment
-                          buttonClassName="min-h-[36px] sm:min-h-0"
-                          disabled={!canMutate}
-                          isPending={extendMutation.isPending}
-                          onExtend={(minutes) =>
-                            extendMutation.mutate({ id: activeSession.id, minutes })
-                          }
-                        />
-                        <Button
-                          variant="danger"
-                          size="sm"
-                          className="min-h-[36px] sm:min-h-0"
-                          disabled={!canMutate}
-                          onClick={() => setStopTarget(activeSession)}
-                        >
-                          <Power className="h-3.5 w-3.5" />
-                          停止实例
-                        </Button>
-                      </>
-                    ) : null}
-                  </div>
-                }
               />
-              <PanelBody className="space-y-4">
+              <SessionActionToolbar
+                session={activeSession}
+                canMutate={canMutate}
+                isRefreshing={metricsQuery.isFetching}
+                isClaiming={claimMutation.isPending}
+                isExtending={extendMutation.isPending}
+                onRefresh={() => void metricsQuery.refetch()}
+                onClaim={() => claimMutation.mutate(activeSession.id)}
+                onExtend={(minutes) =>
+                  extendMutation.mutate({ id: activeSession.id, minutes })
+                }
+                onRequestStop={() => setStopTarget(activeSession)}
+              />
+              <PanelBody className="flex-1 space-y-4">
                 <MetricsStaleBanner
                   isError={metricsQuery.isError}
                   sampledAt={liveMetrics?.sampled_at}
@@ -427,45 +389,48 @@ export function SessionsPage() {
               </PanelBody>
             </Panel>
 
-            <LogViewer
-              logs={logsPage?.items ?? EMPTY_LOGS}
-              title={`实例日志 · ${activeSession.id}`}
-              maxHeightClass="max-h-64"
-            />
-          </div>
-
-          <div className="space-y-4 xl:col-span-5">
-            <Panel>
+            <Panel className="flex h-full flex-col xl:col-span-4">
               <PanelHeader title="安全访问入口" />
-              <PanelBody className="space-y-3 text-xs">
-                <div className="flex items-center justify-between rounded-md border border-border-subtle px-3 py-2.5">
-                  <span className="flex items-center gap-2 text-text-secondary">
-                    <Shield className="h-4 w-4 text-accent-text" />
-                    访问模式
-                  </span>
-                  <Badge tone={activeSession.access === 'private_tunnel' ? 'active' : 'neutral'}>
-                    {SESSION_ACCESS_LABEL[activeSession.access]}
-                  </Badge>
+              <PanelBody className="flex flex-1 flex-col justify-between gap-4 text-xs">
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between rounded-md border border-border-subtle px-3 py-2.5">
+                    <span className="flex items-center gap-2 text-text-secondary">
+                      <Shield className="h-4 w-4 text-accent-text" />
+                      访问模式
+                    </span>
+                    <Badge tone={activeSession.access === 'private_tunnel' ? 'active' : 'neutral'}>
+                      {SESSION_ACCESS_LABEL[activeSession.access]}
+                    </Badge>
+                  </div>
+                  <p className="rounded-md border border-border-subtle bg-bg-subtle/40 p-3 leading-relaxed text-text-tertiary">
+                    {activeSession.access === 'private_tunnel'
+                      ? '本实例仅支持由管理员维护的私密隧道端口转发，不暴露公共端口链接。'
+                      : '当前实例未建立私密访问隧道或不属于 Colab Pilot 托管范围。'}
+                  </p>
                 </div>
-                <p className="text-text-tertiary leading-relaxed">
-                  {activeSession.access === 'private_tunnel'
-                    ? '本实例仅支持由管理员维护的私密隧道端口转发，不暴露公共端口链接。'
-                    : '当前实例未建立私密访问隧道或不属于 Colab Pilot 托管范围。'}
-                </p>
                 {isPilotOwned ? (
-                  <Button asChild variant="secondary" size="sm">
-                    <Link
-                      to={`/deploy?session_id=${encodeURIComponent(activeSession.id)}`}
-                      onClick={() => setDeploySelection({ sessionId: activeSession.id })}
-                    >
-                      <Terminal className="h-3.5 w-3.5" />
-                      前往应用部署页
-                    </Link>
-                  </Button>
+                  <div className="border-t border-border-subtle pt-3">
+                    <Button asChild variant="secondary" size="sm" className="min-h-[36px] w-full sm:min-h-0">
+                      <Link
+                        to={`/deploy?session_id=${encodeURIComponent(activeSession.id)}`}
+                        onClick={() => setDeploySelection({ sessionId: activeSession.id })}
+                      >
+                        <Terminal className="h-3.5 w-3.5" />
+                        前往应用部署页
+                      </Link>
+                    </Button>
+                  </div>
                 ) : null}
               </PanelBody>
             </Panel>
           </div>
+
+          {/* Bottom Tier: Full-width Instance Logs */}
+          <LogViewer
+            logs={logsPage?.items ?? EMPTY_LOGS}
+            title={`实例日志 · ${activeSession.id}`}
+            maxHeightClass="max-h-96"
+          />
         </div>
       ) : null}
 

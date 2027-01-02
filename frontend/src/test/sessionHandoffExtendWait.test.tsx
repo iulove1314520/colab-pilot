@@ -210,14 +210,16 @@ describe('Session handoff, custom extend durations, and in-flight wait-deadline 
       </QueryClientProvider>,
     )
 
-    // Preset +30m on Dashboard
+    // Preset +30m on Dashboard (via compact popover)
+    await user.click(await screen.findByRole('button', { name: '延长时长' }))
     await user.click(await screen.findByRole('button', { name: '延长 30m' }))
     await waitFor(() => {
       expect(extendSpy).toHaveBeenCalledWith('sess_extend_01', { minutes: 30 })
     })
 
-    // Invalid custom value rejected inline without calling API
-    const customInput = screen.getByLabelText('自定义延长分钟数')
+    // Invalid custom value rejected inline without calling API (popover stays open)
+    await user.click(screen.getByRole('button', { name: '延长时长' }))
+    const customInput = await screen.findByLabelText('自定义延长分钟数')
     await user.type(customInput, '0')
     await user.click(screen.getByRole('button', { name: '确认自定义延长' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('请输入大于 0 的正整数分钟数')
@@ -232,7 +234,8 @@ describe('Session handoff, custom extend durations, and in-flight wait-deadline 
     })
 
     // Backend rate_exceeded surfaces translated Chinese error
-    await user.click(screen.getByRole('button', { name: '延长 120m' }))
+    await user.click(screen.getByRole('button', { name: '延长时长' }))
+    await user.click(await screen.findByRole('button', { name: '延长 120m' }))
     await waitFor(() => {
       expect(toastErrorSpy).toHaveBeenCalledWith('超出单次消费或费率上限')
     })

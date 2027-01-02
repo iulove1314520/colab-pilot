@@ -332,7 +332,9 @@ describe('Dashboard context-aware hero, inline GPU lifecycle actions, and mobile
       expect(screen.getByText(/自动停止/)).toBeInTheDocument()
     })
 
-    const extendBtn = screen.getByRole('button', { name: /延长 60m/ })
+    const extendTrigger = screen.getByRole('button', { name: /延长时长/ })
+    await user.click(extendTrigger)
+    const extendBtn = await screen.findByRole('button', { name: /延长 60m/ })
     await user.click(extendBtn)
 
     await waitFor(() => {
@@ -372,6 +374,7 @@ describe('Dashboard context-aware hero, inline GPU lifecycle actions, and mobile
 
     expect(await screen.findByText('只读（外部实例）')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /确认接管/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /延长时长/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /延长 60m/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /停止实例/ })).not.toBeInTheDocument()
   })
