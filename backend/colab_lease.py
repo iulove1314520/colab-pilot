@@ -50,13 +50,13 @@ class ColabLeaseManager:
 
     def _prepare_release(self, session_id, only_if_expired):
         with self.db.transaction(True) as store:
-            session, owned = la._require_pilot_session(store, session_id)
+            session, owned = la.require_pilot_session(store, session_id)
             if session.status == "released":
                 return False, session
-            if only_if_expired and not la._is_expired(session, primitives.now()):
+            if only_if_expired and not la.is_expired(session, primitives.now()):
                 return False, session
             if session.status != "releasing":
-                la._begin_release(store, session)
+                la.begin_release(store, session)
             if owned.release_retry_at and owned.release_retry_at > primitives.now():
                 return False, session
             if until := store.retry_at(owned.account_id):
@@ -90,7 +90,7 @@ class ColabLeaseManager:
         self._unassign_remote(endpoint, account_id)
         with self.db.transaction(True) as store:
             session = store.get(Session, session_id)
-            return la._mark_released(store, session, primitives.now())
+            return la.mark_released(store, session, primitives.now())
 
     def _replay_extend(self, ctx, id, body):
         cached = self.db.replay(ctx, body)
@@ -124,13 +124,13 @@ class ColabLeaseManager:
         owned.watchdog_extend = True
 
     def _update_session(self, store, id, action, body, account, inventory):
-        session, owned = la._require_pilot_session(store, id)
+        session, owned = la.require_pilot_session(store, id)
         if action == "stop":
             if session.status not in ("releasing", "released"):
-                la._begin_release(store, session)
+                la.begin_release(store, session)
             return session
         at = primitives.now()
-        if session.status not in ("unclaimed", "active") or la._is_expired(session, at):
+        if session.status not in ("unclaimed", "active") or la.is_expired(session, at):
             raise Problem()
         if action == "claim" and session.status == "unclaimed":
             session.status = "active"
@@ -189,7 +189,7 @@ class ColabLeaseManager:
             if dep := deployments.running(store, current.id):
                 deployments.cancel(store, dep)
             store.emit("session.disconnected", current.id)
-            la._mark_released(store, current, at)
+            la.mark_released(store, current, at)
 
     def _poll_actions(self, store, current, owned, should_release, at):
         return la.compute_poll_actions(
@@ -236,7 +236,7 @@ class ColabLeaseManager:
             if owned != orig_owned:
                 store.save(owned)
             if should_release:
-                la._begin_release(store, current)
+                la.begin_release(store, current)
             else:
                 if current != orig_current:
                     store.save(current, True)
@@ -262,7 +262,7 @@ class ColabLeaseManager:
                 await asyncio.to_thread(self.release_owned, session.id)
             return
         at = primitives.now()
-        if la._is_expired(session, at):
+        if la.is_expired(session, at):
             await asyncio.to_thread(
                 self.release_owned, session.id, only_if_expired=True
             )
@@ -270,7 +270,7 @@ class ColabLeaseManager:
         try:
             account, inventory = await asyncio.to_thread(self.access.read)
         except Problem:
-            if la._needs_watchdog_sync(session, owned, primitives.now()):
+            if la.needs_watchdog_sync(session, owned, primitives.now()):
                 await asyncio.to_thread(self._watchdog.sync_watchdog, session.id)
             return
         if not account or account.id != session.account_id:

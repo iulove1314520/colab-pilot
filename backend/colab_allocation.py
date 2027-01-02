@@ -9,13 +9,13 @@ import colab_transport as ct
 import deployments
 import primitives
 import runtime_common as rc
+from colab_allocation_completion import complete_attempt as _complete_attempt
 from colab_allocation_completion import (
-    _finish,
+    finish,
     reserve_inflight_task,
     reserve_queued_task,
     reserve_session,
 )
-from colab_allocation_completion import complete_attempt as _complete_attempt
 from colab_attempt import SingleAttempt, retry_seconds
 from colab_auto_schedule import ColabAutoScheduler
 from colab_hardware import ColabHardwareVerifier
@@ -157,7 +157,7 @@ class ColabAllocator:
                 )
                 store.transition(current, "task.updated", True)
             elif exc.code in ("auth_expired", "permission_denied"):
-                _finish(store, current, "failed", exc.code)
+                finish(store, current, "failed", exc.code)
 
     def _prepare_dispatch(self, task_id, account, inventory):
         with self.db.transaction(True) as store:
@@ -165,7 +165,7 @@ class ColabAllocator:
             if not current or current.id != task_id:
                 return None
             if not account or account.id != current.account_id:
-                _finish(store, current, "failed", "auth_expired")
+                finish(store, current, "failed", "auth_expired")
                 return None
             report = billing.evaluate(
                 "colab",
@@ -179,19 +179,19 @@ class ColabAllocator:
             if not report.allowed:
                 if "low_balance" in report.blockers:
                     store.emit("account.low_balance", account.id)
-                _finish(store, current, "failed", report.blockers[0])
+                finish(store, current, "failed", report.blockers[0])
                 return None
             at = primitives.now()
             if current.status not in ("queued", "waiting"):
                 return None
             if current.deadline <= at:
-                _finish(store, current, "timed_out", "timeout")
+                finish(store, current, "timed_out", "timeout")
                 return None
             if current.template_id:
                 try:
                     deployments.validate(store.get(Template, current.template_id))
                 except Problem as exc:
-                    _finish(store, current, "failed", exc.code)
+                    finish(store, current, "failed", exc.code)
                     return None
             return rc.reserve_attempt(store, current, at)
 

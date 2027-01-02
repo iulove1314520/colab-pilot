@@ -67,14 +67,14 @@ def remaining_seconds(session, owned, account, config):
     )
 
 
-def _is_expired(session, at):
+def is_expired(session, at):
     return bool(
         (session.stop_at and session.stop_at <= at)
         or (session.claim_by and session.claim_by <= at)
     )
 
 
-def _require_pilot_session(store, session_id):
+def require_pilot_session(store, session_id):
     session = store.get(Session, session_id, False)
     owned = store.get(OwnedEndpoint, session_id, False)
     if not session or not owned or session.ownership != "pilot":
@@ -82,14 +82,14 @@ def _require_pilot_session(store, session_id):
     return session, owned
 
 
-def _begin_release(store, session):
+def begin_release(store, session):
     if dep := deployments.running(store, session.id):
         deployments.cancel(store, dep)
     session.status = "releasing"
     store.transition(session, "session.stopping", True)
 
 
-def _mark_released(store, session, at):
+def mark_released(store, session, at):
     if session.started_at:
         session.uptime_seconds = max(0, int((at - session.started_at).total_seconds()))
     session.status = "released"
@@ -99,7 +99,7 @@ def _mark_released(store, session, at):
     return store.transition(session, "session.released", False)
 
 
-def _needs_watchdog_sync(session, owned, at):
+def needs_watchdog_sync(session, owned, at):
     return session.watchdog != "armed" and (
         not owned.watchdog_retry_at or owned.watchdog_retry_at <= at
     )
@@ -123,7 +123,7 @@ def evaluate_live_reconcile(current, owned, account, remote_item, config, at) ->
 def compute_poll_actions(
     store, current, owned, should_release, at, *, has_deploy_task, has_watchdog_task
 ):
-    need_watchdog = not should_release and _needs_watchdog_sync(current, owned, at)
+    need_watchdog = not should_release and needs_watchdog_sync(current, owned, at)
     running_dep = deployments.running(store, current.id)
     pending_dep_id = (
         running_dep.id if running_dep and not has_deploy_task(running_dep.id) else None

@@ -10,7 +10,7 @@ from models import ErrorCode, Session, Task
 from scheduler import Result
 
 
-def _finish(store, task, status, error=None):
+def finish(store, task, status, error=None):
     rc.finish_task(store, task, status, error, clear_cancel_intent=True)
 
 
@@ -78,7 +78,7 @@ def reserve_queued_task(store, task, at, *, mutate: bool):
     if task.deadline <= at:
         if not mutate:
             return True, None
-        _finish(store, task, "timed_out", "timeout")
+        finish(store, task, "timed_out", "timeout")
         return False, ("none", None)
     if mutate:
         auto_schedule.mark_busy_if_pending(store, at)
@@ -102,7 +102,7 @@ def _complete_succeeded(
     at = pending.allocated_at if pending else at
     sid = rc.session_id_for(current.account_id, result.allocation.endpoint)
     current.session_id = sid
-    _finish(store, current, "succeeded")
+    finish(store, current, "succeeded")
     store.save(
         ct.OwnedEndpoint(
             id=sid,
@@ -156,7 +156,7 @@ def _apply_attempt_result(
     at,
 ):
     if result.state == "cancelled":
-        _finish(store, current, "cancelled")
+        finish(store, current, "cancelled")
     elif result.state == "reconciling":
         if reconcile_error and reconcile_error != ErrorCode.NETWORK_ERROR:
             store.save(
@@ -169,9 +169,9 @@ def _apply_attempt_result(
     elif (
         at >= current.deadline and result.state != "succeeded"
     ) or result.state == "timed_out":
-        _finish(store, current, "timed_out", "timeout")
+        finish(store, current, "timed_out", "timeout")
     elif result.state == "failed":
-        _finish(store, current, "failed", result.error)
+        finish(store, current, "failed", result.error)
     elif result.state != "succeeded":
         current.status = result.state
         current.error = result.error

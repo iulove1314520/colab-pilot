@@ -35,6 +35,10 @@ class Store(StoreQueriesMixin):
         self.request_id = request_id
         self._emitted = False
 
+    @property
+    def emitted(self) -> bool:
+        return self._emitted
+
     def _sql(self, query, **kwargs):
         return self._conn.execute(text(query), kwargs)
 
@@ -212,6 +216,27 @@ class Store(StoreQueriesMixin):
             limit=limit,
         )
         return [Event(sequence=n, **json.loads(raw)) for n, raw in rows]
+
+    def get_receipt(self, key: str):
+        return self._sql(
+            "SELECT digest,response,expires FROM receipts WHERE key=:key",
+            key=key,
+        ).first()
+
+    def purge_expired_receipts(self, timestamp: int) -> None:
+        self._sql("DELETE FROM receipts WHERE expires<=:t", t=timestamp)
+
+    def delete_receipt(self, key: str) -> None:
+        self._sql("DELETE FROM receipts WHERE key=:key", key=key)
+
+    def save_receipt(self, key: str, digest: str, expires: int, response: str) -> None:
+        self._sql(
+            "INSERT INTO receipts VALUES(:key,:digest,:expires,:response)",
+            key=key,
+            digest=digest,
+            expires=expires,
+            response=response,
+        )
 
     def update_receipt_response(self, key: str, response: BaseModel) -> None:
         self._sql(

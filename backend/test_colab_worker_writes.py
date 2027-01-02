@@ -451,7 +451,7 @@ def test_escalation_rereads_committed_state_under_concurrent_mutations(
             intercepted["done"] = True
             with db.transaction(True) as wstore:
                 s = wstore.get(Session, session.id)
-                la._mark_released(wstore, s, at)
+                la.mark_released(wstore, s, at)
         return result
 
     monkeypatch.setattr(la, "evaluate_live_reconcile", stop_before_write)

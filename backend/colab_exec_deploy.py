@@ -2,7 +2,7 @@
 
 import launch_plan
 from colab_exec import RuntimeExecutor
-from colab_exec_probes import _hardware_code
+from colab_exec_probes import hardware_code
 from models import Kind, StageName
 
 
@@ -160,7 +160,7 @@ def run_deployment_stages(executor: RuntimeExecutor, config, on_stage):
             executor,
             on_stage,
             StageName.CHECK_HARDWARE,
-            _hardware_code(),
+            hardware_code(),
             timeout=20.0,
         ):
             return False
