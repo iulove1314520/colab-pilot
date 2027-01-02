@@ -6,9 +6,9 @@ from fastapi import APIRouter, Request
 
 import auto_schedule
 import deployments
-import mock_api
 import runtime
 import telemetry
+from api_common import Pagination
 from contract import VERSION
 from http_security import command_context
 from models import (
@@ -185,7 +185,7 @@ def _mount_read_routes(api: APIRouter, *, mode: str, db, access, bot) -> None:
         return AutoSchedule()
 
     @api.get("/api/v1/plugins/schemas")
-    def schemas(page: mock_api.Pagination, kind: Kind | None = None):
+    def schemas(page: Pagination, kind: Kind | None = None):
         return page(
             catalog(mode, kind, allow_allocate=bool(access and access.allow_allocate))
         )

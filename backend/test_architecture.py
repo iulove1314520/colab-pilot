@@ -273,6 +273,7 @@ def test_api_common_module_boundaries():
             "main",
             "telegram_bot",
         },
+        "app_routes": {"mock_api"},
         "google_access": {"mock_api"},
         "mock_api": {"google_access", "colab_runtime"},
     }
