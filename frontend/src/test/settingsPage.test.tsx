@@ -156,7 +156,7 @@ describe('SettingsPage allocation capability, lock state, and dirty controls', (
     expect(screen.queryByLabelText('最大并发调度数')).not.toBeInTheDocument()
   })
 
-  it('locks all inputs and disables Save with upfront banner when an active task exists', async () => {
+  it('locks all inputs and keeps sticky save bar hidden with upfront banner when an active task exists', async () => {
     fetchHandle = installApiFetchMock({
       dashboardTask: makeActiveTask(),
       dashboardSession: null,
@@ -174,7 +174,8 @@ describe('SettingsPage allocation capability, lock state, and dirty controls', (
     expect(screen.getByLabelText('最低余额保护（CU）')).toBeDisabled()
     expect(screen.getByLabelText('未接管回收时间（分钟）')).toBeDisabled()
     expect(screen.getByRole('switch', { name: '部署失败自动释放实例' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: /保存设置/ })).toBeDisabled()
+    expect(screen.queryByTestId('policy-sticky-save-bar')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /保存设置/ })).not.toBeInTheDocument()
   })
 
   it('locks all inputs when a non-active session exists', async () => {
@@ -191,7 +192,8 @@ describe('SettingsPage allocation capability, lock state, and dirty controls', (
       ),
     ).toBeInTheDocument()
     expect(screen.getByLabelText('单次消费上限（CU）')).toBeDisabled()
-    expect(screen.getByRole('button', { name: /保存设置/ })).toBeDisabled()
+    expect(screen.queryByTestId('policy-sticky-save-bar')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /保存设置/ })).not.toBeInTheDocument()
   })
 
   it('allows only raising max_session_cu during an active session with no active task', async () => {
@@ -212,22 +214,23 @@ describe('SettingsPage allocation capability, lock state, and dirty controls', (
     expect(screen.getByRole('switch', { name: '部署失败自动释放实例' })).toBeDisabled()
 
     const maxCuInput = screen.getByLabelText('单次消费上限（CU）')
-    const saveBtn = screen.getByRole('button', { name: /保存设置/ })
     expect(maxCuInput).toBeEnabled()
-    expect(saveBtn).toBeDisabled()
+    expect(screen.queryByTestId('policy-sticky-save-bar')).not.toBeInTheDocument()
 
-    // Lowering max_session_cu keeps Save disabled and shows hint
+    // Lowering max_session_cu shows sticky bar with Save disabled and hint
     await user.clear(maxCuInput)
     await user.type(maxCuInput, '20')
-    expect(screen.getByText('未保存更改')).toBeInTheDocument()
+    const stickyBar = screen.getByTestId('policy-sticky-save-bar')
+    expect(within(stickyBar).getByText('未保存更改')).toBeInTheDocument()
     expect(
       screen.getByText('会话运行中仅允许调高于当前值（当前 30 CU）'),
     ).toBeInTheDocument()
-    expect(saveBtn).toBeDisabled()
+    expect(within(stickyBar).getByRole('button', { name: /保存设置/ })).toBeDisabled()
 
     // Raising max_session_cu enables Save and submits updated value
     await user.clear(maxCuInput)
     await user.type(maxCuInput, '45')
+    const saveBtn = within(stickyBar).getByRole('button', { name: /保存设置/ })
     expect(saveBtn).toBeEnabled()
 
     await user.click(saveBtn)
@@ -238,35 +241,105 @@ describe('SettingsPage allocation capability, lock state, and dirty controls', (
       expect(putReqs).toHaveLength(1)
       expect(putReqs[0].body).toMatchObject({ max_session_cu: 45 })
     })
+    await waitFor(() => {
+      expect(screen.queryByTestId('policy-sticky-save-bar')).not.toBeInTheDocument()
+    })
   })
 
-  it('tracks dirty state, enables Reset and Save when modified, and restores server values on Reset', async () => {
+  it('shows sticky dirty-state save bar and policy tab dirty dot on edit, and dismisses both on Reset', async () => {
     fetchHandle = installApiFetchMock({ dashboardSession: null })
     const user = userEvent.setup()
 
     renderWithProviders(<SettingsPage />, ['/settings'])
 
     const reserveInput = await screen.findByLabelText('最低余额保护（CU）')
-    const resetBtn = screen.getByRole('button', { name: /重置/ })
-    const saveBtn = screen.getByRole('button', { name: /保存设置/ })
 
+    expect(screen.queryByTestId('policy-sticky-save-bar')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('policy-tab-dirty-dot')).not.toBeInTheDocument()
     expect(screen.queryByText('未保存更改')).not.toBeInTheDocument()
-    expect(resetBtn).toBeDisabled()
-    expect(saveBtn).toBeDisabled()
 
     await user.clear(reserveInput)
     await user.type(reserveInput, '80')
 
-    expect(screen.getByText('未保存更改')).toBeInTheDocument()
+    const stickyBar = screen.getByTestId('policy-sticky-save-bar')
+    expect(stickyBar).toBeInTheDocument()
+    expect(stickyBar.className).toContain('sticky')
+    expect(stickyBar.className).toContain('bottom-mobile-nav-offset')
+    expect(stickyBar.className).toContain('lg:bottom-4')
+    expect(within(stickyBar).getByText('未保存更改')).toBeInTheDocument()
+    expect(screen.getByTestId('policy-tab-dirty-dot')).toBeInTheDocument()
+
+    const resetBtn = within(stickyBar).getByRole('button', { name: /重置/ })
+    const saveBtn = within(stickyBar).getByRole('button', { name: /保存设置/ })
     expect(resetBtn).toBeEnabled()
     expect(saveBtn).toBeEnabled()
 
     await user.click(resetBtn)
 
     expect(reserveInput).toHaveValue(50)
+    expect(screen.queryByTestId('policy-sticky-save-bar')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('policy-tab-dirty-dot')).not.toBeInTheDocument()
     expect(screen.queryByText('未保存更改')).not.toBeInTheDocument()
-    expect(resetBtn).toBeDisabled()
-    expect(saveBtn).toBeDisabled()
+  })
+
+  it('preserves unsaved policy draft across all 5 tabs and keeps the dirty dot visible on the policy tab', async () => {
+    fetchHandle = installApiFetchMock({ dashboardSession: null })
+    const user = userEvent.setup()
+
+    const { container } = renderWithProviders(<SettingsPage />, ['/settings'])
+    expect(container.firstElementChild?.className).toContain('mx-auto')
+    expect(container.firstElementChild?.className).toContain('max-w-5xl')
+
+    const reserveInput = await screen.findByLabelText('最低余额保护（CU）')
+    await user.clear(reserveInput)
+    await user.type(reserveInput, '95')
+
+    expect(screen.getByTestId('policy-tab-dirty-dot')).toBeInTheDocument()
+    expect(screen.getByTestId('policy-sticky-save-bar')).toBeInTheDocument()
+
+    // Switch through security, account, telegram, and system tabs
+    await user.click(screen.getByRole('tab', { name: '安全与 Passkey' }))
+    expect(await screen.findByText('安全与 Passkey 管理')).toBeInTheDocument()
+    expect(screen.getByTestId('policy-tab-dirty-dot')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('tab', { name: 'Google 账号' }))
+    expect(screen.getByTestId('policy-tab-dirty-dot')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('tab', { name: 'Telegram 通知' }))
+    expect(screen.getByTestId('policy-tab-dirty-dot')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('tab', { name: '外观与系统' }))
+    expect(screen.getByTestId('policy-tab-dirty-dot')).toBeInTheDocument()
+
+    // Return to policy tab: unsaved value and sticky save bar are preserved
+    await user.click(screen.getByRole('tab', { name: '调度与策略' }))
+    expect(await screen.findByLabelText('最低余额保护（CU）')).toHaveValue(95)
+    expect(screen.getByTestId('policy-sticky-save-bar')).toBeInTheDocument()
+  })
+
+  it('activates policy tab and scrolls to #default-policy when navigating with hash from another tab query', async () => {
+    fetchHandle = installApiFetchMock({ dashboardSession: null })
+    const scrollIntoViewMock = vi.fn()
+    const origScrollIntoView = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = scrollIntoViewMock
+
+    try {
+      renderWithProviders(<SettingsPage />, ['/settings?tab=security#default-policy'])
+
+      expect(await screen.findByText('默认 GPU 顺位与退避策略')).toBeInTheDocument()
+      expect(screen.getByRole('tab', { name: '调度与策略' })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      )
+      await waitFor(() => {
+        expect(scrollIntoViewMock).toHaveBeenCalledWith({
+          behavior: 'smooth',
+          block: 'start',
+        })
+      })
+    } finally {
+      Element.prototype.scrollIntoView = origScrollIntoView
+    }
   })
 
   it('shows a plain-language toast if a concurrent save race returns HTTP 409 conflict', async () => {
