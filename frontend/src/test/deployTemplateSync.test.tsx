@@ -128,9 +128,9 @@ describe('Deploy template state sync and inline edits', () => {
       await screen.findByText(/已基于「ComfyUI Flux Studio」修改参数（未保存）/),
     ).toBeInTheDocument()
     expect(screen.getByText('预览基于上次已保存版本')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '更新模板' })).toBeEnabled()
-    expect(screen.getByRole('button', { name: /另存为新模板/ })).toBeEnabled()
-    expect(screen.getByRole('button', { name: /保存并开始模拟部署/ })).toBeEnabled()
+    expect(screen.getByRole('button', { name: '仅保存副本' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: '更新当前模板并部署' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: '另存为新模板并部署' })).toBeEnabled()
 
     // Reset to saved template values
     await user.click(screen.getByRole('button', { name: /恢复模板默认值/ }))
@@ -157,9 +157,9 @@ describe('Deploy template state sync and inline edits', () => {
     renderAppAt('/deploy')
     expect(await screen.findByText('参数配置 · ComfyUI')).toBeInTheDocument()
 
-    // Edit and overwrite existing template
+    // Edit and overwrite existing template via explicit update-and-deploy action
     fireEvent.change(screen.getByLabelText('port'), { target: { value: '8299' } })
-    await user.click(screen.getByRole('button', { name: '更新模板' }))
+    await user.click(screen.getByRole('button', { name: '更新当前模板并部署' }))
 
     await waitFor(() => {
       expect(updateSpy).toHaveBeenCalledWith(
@@ -175,11 +175,11 @@ describe('Deploy template state sync and inline edits', () => {
       ).not.toBeInTheDocument()
     })
 
-    // Edit again and save as a new template
+    // Edit again and save as a new template copy without deploying
     fireEvent.change(screen.getByLabelText('port'), { target: { value: '8300' } })
     const nameInput = await screen.findByLabelText(/新模板名称/)
     await user.type(nameInput, 'ComfyUI Port 8300')
-    await user.click(screen.getByRole('button', { name: /另存为新模板/ }))
+    await user.click(screen.getByRole('button', { name: '仅保存副本' }))
 
     await waitFor(() => {
       expect(createSpy).toHaveBeenCalledWith(
@@ -222,7 +222,7 @@ describe('Deploy template state sync and inline edits', () => {
 
     // Valid port updates the template first, then calls createDeployment
     fireEvent.change(portInput, { target: { value: '8444' } })
-    await user.click(screen.getByRole('button', { name: /保存并开始模拟部署/ }))
+    await user.click(screen.getByRole('button', { name: '更新当前模板并部署' }))
 
     await waitFor(() => {
       expect(updateSpy).toHaveBeenCalledWith(

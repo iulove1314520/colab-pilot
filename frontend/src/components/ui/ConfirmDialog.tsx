@@ -12,6 +12,7 @@ interface ConfirmDialogProps {
   cancelLabel?: string
   destructive?: boolean
   loading?: boolean
+  confirmDisabled?: boolean
   onConfirm: () => void
 }
 
@@ -25,6 +26,7 @@ export function ConfirmDialog({
   cancelLabel = '取消',
   destructive = false,
   loading = false,
+  confirmDisabled = false,
   onConfirm,
 }: ConfirmDialogProps) {
   return (
@@ -44,6 +46,7 @@ export function ConfirmDialog({
             variant={destructive ? 'dangerSolid' : 'primary'}
             onClick={onConfirm}
             loading={loading}
+            disabled={confirmDisabled}
           >
             {confirmLabel}
           </Button>

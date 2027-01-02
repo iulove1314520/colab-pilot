@@ -1,6 +1,8 @@
 import * as React from 'react'
-import { FileCodeCorner, Rocket, RotateCcw, Save, TriangleAlert } from 'lucide-react'
+import { FileCodeCorner, RotateCcw, TriangleAlert } from 'lucide-react'
 import { Link } from 'react-router'
+import { DeployActionBar } from '@/components/deploy/DeployActionBar'
+import type { DirtyDeployMode } from '@/components/deploy/deployFlow'
 import { SchemaForm } from '@/components/deploy/SchemaForm'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
@@ -42,6 +44,7 @@ interface DeployConfigPanelProps {
   isUpdatingTemplate: boolean
   isClaimingSession: boolean
   isDeploying: boolean
+  pendingDeployMode?: DirtyDeployMode | null
   onSelectSession: (sessionId: string) => void
   onSelectTemplate: (templateId: string) => void
   onResetToSaved: () => void
@@ -50,7 +53,7 @@ interface DeployConfigPanelProps {
   onSaveAsNewTemplate: () => void
   onUpdateTemplate: () => void
   onClaimSession: () => void
-  onDeploy: () => void
+  onDeploy: (dirtyMode?: DirtyDeployMode) => void
 }
 
 function formatClaimDeadlineSuffix(claimBy: string | null | undefined, nowMs: number): string {
@@ -178,25 +181,6 @@ function DeployPlanPreview({
   )
 }
 
-function getDeployButtonLabel(
-  deployable: boolean,
-  needsSaveBeforeDeploy: boolean,
-  isMockProvider: boolean,
-  isSessionUnclaimed: boolean,
-): string {
-  if (!deployable) return '当前不可部署'
-  if (isSessionUnclaimed) {
-    if (needsSaveBeforeDeploy) {
-      return isMockProvider ? '接管、保存并开始模拟部署' : '接管、保存并开始部署'
-    }
-    return isMockProvider ? '接管并开始模拟部署' : '接管并开始部署'
-  }
-  if (needsSaveBeforeDeploy) {
-    return isMockProvider ? '保存并开始模拟部署' : '保存并开始部署'
-  }
-  return isMockProvider ? '开始模拟部署' : '开始部署'
-}
-
 function DirtyTemplateBanner({
   templateName,
   onReset,
@@ -219,96 +203,44 @@ function DirtyTemplateBanner({
         </button>
       }
     >
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex items-start gap-2">
         <span
-          className="h-1.5 w-1.5 shrink-0 rounded-full bg-status-warn"
+          className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-status-warn"
           aria-hidden="true"
         />
-        <span>已基于「{templateName}」修改参数（未保存）</span>
-        <Badge tone="warn">已修改</Badge>
+        <span>已基于「{templateName}」修改参数（未保存）· 切换页面或模板前将提示确认</span>
       </div>
     </Callout>
   )
 }
 
-function DeployActionBar({
-  activeSchema,
-  selectedSessionId,
-  selectedTemplate,
+function DraftNameField({
   isCustomMode,
-  isDirty,
-  isMockProvider,
-  isSessionUnclaimed,
-  isSavingTemplate,
-  isUpdatingTemplate,
-  isClaimingSession,
-  isDeploying,
-  onSaveAsNewTemplate,
-  onUpdateTemplate,
-  onDeploy,
-}: Pick<
-  DeployConfigPanelProps,
-  | 'activeSchema'
-  | 'selectedSessionId'
-  | 'selectedTemplate'
-  | 'isCustomMode'
-  | 'isDirty'
-  | 'isMockProvider'
-  | 'isSavingTemplate'
-  | 'isUpdatingTemplate'
-  | 'isClaimingSession'
-  | 'isDeploying'
-  | 'onSaveAsNewTemplate'
-  | 'onUpdateTemplate'
-  | 'onDeploy'
-> & { isSessionUnclaimed: boolean }) {
-  const deployLabel = getDeployButtonLabel(
-    activeSchema.deployable,
-    isCustomMode || isDirty,
-    isMockProvider,
-    isSessionUnclaimed,
-  )
-  const canSave = activeSchema.can_save
-  const deployDisabled =
-    !activeSchema.deployable ||
-    !selectedSessionId ||
-    isSavingTemplate ||
-    isUpdatingTemplate ||
-    isClaimingSession
-
+  draftName,
+  placeholder,
+  onChange,
+}: {
+  isCustomMode: boolean
+  draftName: string
+  placeholder: string
+  onChange: (name: string) => void
+}) {
   return (
-    <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border-subtle pt-3">
-      <Button
-        variant="secondary"
-        size="md"
-        disabled={!canSave || isUpdatingTemplate || isClaimingSession || isDeploying}
-        loading={isSavingTemplate}
-        onClick={onSaveAsNewTemplate}
-      >
-        <Save className="h-3.5 w-3.5" />
-        {isCustomMode ? '保存为模板草稿' : '另存为新模板'}
-      </Button>
-      {selectedTemplate && isDirty ? (
-        <Button
-          variant="secondary"
-          size="md"
-          disabled={!canSave || isSavingTemplate || isClaimingSession || isDeploying}
-          loading={isUpdatingTemplate}
-          onClick={onUpdateTemplate}
-        >
-          更新模板
-        </Button>
+    <div className="pt-1">
+      <Label htmlFor="dep-draft-name">
+        {isCustomMode ? '新模板名称（保存草稿或部署时使用）' : '新模板名称（另存为新模板时使用）'}
+      </Label>
+      <Input
+        id="dep-draft-name"
+        placeholder={placeholder}
+        value={draftName}
+        onChange={(e) => onChange(e.target.value)}
+      />
+      {!isCustomMode ? (
+        <p className="mt-1.5 text-caption text-text-tertiary">
+          填写名称后点击「另存为新模板并部署」，不会覆盖原模板
+        </p>
       ) : null}
-      <Button
-        variant="primary"
-        size="md"
-        disabled={deployDisabled}
-        loading={isDeploying}
-        onClick={onDeploy}
-      >
-        <Rocket className="h-3.5 w-3.5" />
-        {deployLabel}
-      </Button>
     </div>
   )
 }
@@ -334,6 +266,7 @@ export function DeployConfigPanel({
   isUpdatingTemplate,
   isClaimingSession,
   isDeploying,
+  pendingDeployMode = null,
   onSelectSession,
   onSelectTemplate,
   onResetToSaved,
@@ -425,20 +358,6 @@ export function DeployConfigPanel({
           />
         ) : null}
 
-        {showDraftNameInput ? (
-          <div>
-            <Label htmlFor="dep-draft-name">
-              {isCustomMode ? '新模板名称（保存草稿或部署时使用）' : '新模板名称（另存为新模板时使用）'}
-            </Label>
-            <Input
-              id="dep-draft-name"
-              placeholder={draftNamePlaceholder}
-              value={draftName}
-              onChange={(e) => onDraftNameChange(e.target.value)}
-            />
-          </div>
-        ) : null}
-
         <SchemaForm
           schema={activeSchema.parameters_schema}
           values={formValues}
@@ -451,6 +370,15 @@ export function DeployConfigPanel({
         {/* Template Plan Preview (GET /api/v1/templates/{id}/plan) */}
         {templatePlan ? (
           <DeployPlanPreview plan={templatePlan} isDirty={isDirty} isSessionUnclaimed={isSessionUnclaimed} />
+        ) : null}
+
+        {showDraftNameInput ? (
+          <DraftNameField
+            isCustomMode={isCustomMode}
+            draftName={draftName}
+            placeholder={draftNamePlaceholder}
+            onChange={onDraftNameChange}
+          />
         ) : null}
         </div>
         <DeployActionBar
@@ -465,6 +393,7 @@ export function DeployConfigPanel({
           isUpdatingTemplate={isUpdatingTemplate}
           isClaimingSession={isClaimingSession}
           isDeploying={isDeploying}
+          pendingDeployMode={pendingDeployMode}
           onSaveAsNewTemplate={onSaveAsNewTemplate}
           onUpdateTemplate={onUpdateTemplate}
           onDeploy={onDeploy}

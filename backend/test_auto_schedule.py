@@ -16,7 +16,7 @@ import primitives
 import runtime
 import telegram_bot
 from main import create_app
-from models import AutoSchedule, AutoScheduleInput, Policy, Session, Task
+from models import AutoSchedule, AutoScheduleInput, Policy, Session, Task, Template
 from primitives import Problem
 from runtime_common import unavailable_rate
 from telegram_bot import BOT_MENU
@@ -504,7 +504,14 @@ def test_colab_live_auto_schedule_guards(tmp_path, monkeypatch):
             {"name": "temp-clean", "kind": "clean", "parameters": {}},
         )
         send(c, SCHED, {**base, "template_id": tpl["id"]}, method="PUT")
-        send(c, f"/api/v1/templates/{tpl['id']}", method="DELETE")
+        # API rejects deleting a template bound to an enabled daily auto-schedule.
+        conflict = send(
+            c, f"/api/v1/templates/{tpl['id']}", method="DELETE", status=409
+        )
+        assert conflict["code"] == "conflict"
+        # Simulate a legacy/corrupted DB missing the referenced template row.
+        with c.app.state.db.transaction(True) as store:
+            store.delete(Template, tpl["id"])
         asyncio.run(c.app.state.bot.access.runtime.tick())
         view = c.get(SCHED).json()
         assert view["last_outcome"] == "skipped_blocked"
@@ -805,7 +812,16 @@ def test_blocker3_deleted_template_never_locks_disable(tmp_path, monkeypatch):
             "template_id": tpl["id"],
         }
         send(c, SCHED, {**base, "enabled": True}, method="PUT")
-        send(c, f"/api/v1/templates/{tpl['id']}", method="DELETE")
+        # Enabled daily schedule blocks template deletion with 409 conflict.
+        assert (
+            send(c, f"/api/v1/templates/{tpl['id']}", method="DELETE", status=409)[
+                "code"
+            ]
+            == "conflict"
+        )
+        # Simulate legacy DB state where template row was removed directly.
+        with c.app.state.db.transaction(True) as store:
+            store.delete(Template, tpl["id"])
 
         # Re-enabling or supplying a different missing template is still rejected with 404.
         send(c, SCHED, {**base, "enabled": True}, status=404, method="PUT")
@@ -821,6 +837,21 @@ def test_blocker3_deleted_template_never_locks_disable(tmp_path, monkeypatch):
         assert off["enabled"] is False
         assert off["template_id"] is None
 
+        # Deleting a template bound to a DISABLED daily schedule succeeds and clears template_id.
+        tpl_disabled = send(
+            c,
+            "/api/v1/templates",
+            {"name": "temp-disabled", "kind": "clean", "parameters": {}},
+        )
+        send(
+            c,
+            SCHED,
+            {**base, "enabled": False, "template_id": tpl_disabled["id"]},
+            method="PUT",
+        )
+        send(c, f"/api/v1/templates/{tpl_disabled['id']}", method="DELETE")
+        assert c.get(SCHED).json()["template_id"] is None
+
         # Telegram /daily off, daily_toggle:off, and /daily 02:00–08:00 (en-dash) also succeed and keep TZ!
         tpl2 = send(
             c,
@@ -833,7 +864,8 @@ def test_blocker3_deleted_template_never_locks_disable(tmp_path, monkeypatch):
             {**base, "enabled": True, "template_id": tpl2["id"]},
             method="PUT",
         )
-        send(c, f"/api/v1/templates/{tpl2['id']}", method="DELETE")
+        with c.app.state.db.transaction(True) as store:
+            store.delete(Template, tpl2["id"])
         bot = c.app.state.bot
         text, _ = bot.process(message(1, "/daily off"))
         assert "已关闭" in text

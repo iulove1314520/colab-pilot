@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { getSchemaDefaults } from '@/components/deploy/schemaUtils'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { TemplateCard } from '@/components/templates/TemplateCard'
+import { TemplateDeleteDialog } from '@/components/templates/TemplateDeleteDialog'
 import {
   TemplateEditorDialog,
   type TemplateEditorState,
@@ -13,13 +14,15 @@ import {
   createInitialEditorState,
   EMPTY_TEMPLATE_EDITOR,
   getFilterKinds,
+  isTemplateEditorDirty,
   matchesTemplateSearch,
 } from '@/components/templates/templateUtils'
 import { Button } from '@/components/ui/Button'
-import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { FileInput, Input } from '@/components/ui/Input'
 import { EmptyState, ErrorState, PageLoadingSkeleton } from '@/components/ui/StateViews'
+import { UnsavedChangesDialog } from '@/components/ui/UnsavedChangesDialog'
 import {
+  useAutoSchedule,
   useCopyTemplate,
   useDeleteTemplate,
   useExportTemplate,
@@ -28,11 +31,13 @@ import {
   useSaveTemplate,
   useSetDefaultTemplate,
   useTemplates,
+  useUnsavedChangesGuard,
 } from '@/hooks'
-import { KIND_LABELS } from '@/lib/domainLabels'
+import { formatApiError, KIND_LABELS } from '@/lib/domainLabels'
 import { cn, downloadFile } from '@/lib/utils'
 import { sanitizeNonSensitiveParams, useDraftStore } from '@/stores/draftStore'
 import type {
+  ErrorCode,
   Kind,
   ScalarParamValue,
   Template,
@@ -40,6 +45,10 @@ import type {
 } from '@/types/api'
 
 type KindFilter = 'all' | Kind
+
+const DELETE_TEMPLATE_ERROR_OVERRIDES: Partial<Record<ErrorCode, string>> = {
+  conflict: '该模板正被进行中的调度任务或已启用的每日自动定时使用，请先取消任务或解除绑定后再删除',
+}
 
 export function TemplatesPage() {
   const navigate = useNavigate()
@@ -49,6 +58,8 @@ export function TemplatesPage() {
 
   const [editorOpen, setEditorOpen] = React.useState(false)
   const [editor, setEditor] = React.useState<TemplateEditorState>(EMPTY_TEMPLATE_EDITOR)
+  const [initialEditor, setInitialEditor] =
+    React.useState<TemplateEditorState>(EMPTY_TEMPLATE_EDITOR)
   const [formErrors, setFormErrors] = React.useState<Record<string, string>>({})
   const [deleteTarget, setDeleteTarget] = React.useState<Template | null>(null)
   const [exportingId, setExportingId] = React.useState<string | null>(null)
@@ -58,7 +69,14 @@ export function TemplatesPage() {
 
   const { data: page, isLoading, isError, refetch } = useTemplates()
   const { data: schemasPage, isLoading: schemasLoading } = usePluginSchemas()
+  const { data: autoSchedule } = useAutoSchedule()
   const schemasLoaded = Boolean(schemasPage)
+
+  const isEditorDirty = React.useMemo(
+    () => editorOpen && isTemplateEditorDirty(initialEditor, editor),
+    [editorOpen, initialEditor, editor],
+  )
+  const editorGuard = useUnsavedChangesGuard(isEditorDirty)
 
   const schemaByKind = React.useMemo(
     () => new Map((schemasPage?.items ?? []).map((s) => [s.kind, s])),
@@ -78,16 +96,12 @@ export function TemplatesPage() {
   })
 
   const copyMutation = useCopyTemplate({
-    onSuccess: () => {
-      toast.success('已复制模板')
-    },
+    onSuccess: () => toast.success('已复制模板'),
     onError: (err) => toast.error(err instanceof Error ? err.message : '复制模板失败'),
   })
 
   const defaultMutation = useSetDefaultTemplate({
-    onSuccess: () => {
-      toast.success('已设为默认模板')
-    },
+    onSuccess: () => toast.success('已设为默认模板'),
     onError: (err) => toast.error(err instanceof Error ? err.message : '设为默认模板失败'),
   })
 
@@ -97,30 +111,45 @@ export function TemplatesPage() {
       toast.info('模板已删除')
       setDeleteTarget(null)
     },
-    onError: (err) => toast.error(err instanceof Error ? err.message : '删除模板失败'),
+    onError: (err) =>
+      toast.error(formatApiError(err, '删除模板失败', DELETE_TEMPLATE_ERROR_OVERRIDES)),
   })
 
   const exportMutation = useExportTemplate()
   const importMutation = useImportTemplate()
 
   const handleOpenCreate = () => {
-    setEditor(createInitialEditorState(schemasPage?.items[0]))
+    const initial = createInitialEditorState(schemasPage?.items[0])
+    setInitialEditor(initial)
+    setEditor(initial)
     setFormErrors({})
     setEditorOpen(true)
   }
 
   const handleOpenEdit = (tpl: Template) => {
     const s = schemaByKind.get(tpl.kind)
-    setEditor({
+    const initial: TemplateEditorState = {
       id: tpl.id,
       name: tpl.name,
       kind: tpl.kind,
       params: s ? getSchemaDefaults(s.parameters_schema, tpl.parameters) : tpl.parameters,
       rawJson: JSON.stringify(tpl.parameters, null, 2),
       plugin: tpl.plugin ?? null,
-    })
+    }
+    setInitialEditor(initial)
+    setEditor(initial)
     setFormErrors({})
     setEditorOpen(true)
+  }
+
+  const handleEditorOpenChange = (nextOpen: boolean) => {
+    if (nextOpen) {
+      setEditorOpen(true)
+      return
+    }
+    editorGuard.guardAction(() => {
+      setEditorOpen(false)
+    })
   }
 
   const handleExportSingle = async (tpl: Template) => {
@@ -347,25 +376,24 @@ export function TemplatesPage() {
         schemaByKind={schemaByKind}
         schemasLoading={schemasLoading}
         isSaving={saveMutation.isPending}
-        onOpenChange={setEditorOpen}
+        onOpenChange={handleEditorOpenChange}
         onEditorChange={setEditor}
         onFormErrorsChange={setFormErrors}
         onSave={(payload) => saveMutation.mutate(payload)}
       />
 
-      <ConfirmDialog
-        open={Boolean(deleteTarget)}
-        onOpenChange={(open) => {
-          if (!open) setDeleteTarget(null)
-        }}
-        title={`删除模板「${deleteTarget?.name ?? ''}」`}
-        description="删除后无法恢复，但已执行的部署记录不受影响。"
-        confirmLabel="确认删除"
-        destructive
-        loading={deleteMutation.isPending}
-        onConfirm={() => {
-          if (deleteTarget) deleteMutation.mutate(deleteTarget.id)
-        }}
+      <UnsavedChangesDialog
+        guard={editorGuard}
+        title="放弃未保存的模板修改？"
+        description="关闭模板编辑器将丢失当前尚未保存的修改。"
+      />
+
+      <TemplateDeleteDialog
+        target={deleteTarget}
+        autoSchedule={autoSchedule}
+        isDeleting={deleteMutation.isPending}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={(id) => deleteMutation.mutate(id)}
       />
     </div>
   )
