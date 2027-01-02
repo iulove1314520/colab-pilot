@@ -70,6 +70,17 @@ const CANONICAL_HOOKS_PATHS = [
 export default defineConfig([
   globalIgnores(['dist', 'node_modules']),
   {
+    extends: [js.configs.recommended],
+    files: ['**/*.{js,mjs}'],
+    languageOptions: {
+      ecmaVersion: 'latest',
+      globals: globals.node,
+    },
+    rules: {
+      'no-unused-vars': ['error', { argsIgnorePattern: '^_' }],
+    },
+  },
+  {
     extends: [
       js.configs.recommended,
       tseslint.configs.recommended,
