@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { DefaultPolicyEditor } from '@/components/settings/DefaultPolicyEditor'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
+import { Callout } from '@/components/ui/Callout'
 import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { Input, Label, SelectField } from '@/components/ui/Input'
@@ -337,13 +338,9 @@ export function SettingsPage() {
         />
         <PanelBody className="space-y-4">
           {lockBannerMessage ? (
-            <div
-              role="status"
-              className="flex items-center gap-2 rounded-md border border-status-warn/30 bg-status-warn-bg px-3.5 py-2.5 text-xs text-status-warn"
-            >
-              <TriangleAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>{lockBannerMessage}</span>
-            </div>
+            <Callout tone="warn" role="status" icon={<TriangleAlert className="h-4 w-4" />} className="px-3.5 py-2.5">
+              {lockBannerMessage}
+            </Callout>
           ) : null}
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -467,13 +464,9 @@ export function SettingsPage() {
         />
         <PanelBody className="space-y-4">
           {passkeyCapability.notice ? (
-            <div
-              role="status"
-              className="flex items-start gap-2 rounded-md border border-status-warn/30 bg-status-warn-bg px-3.5 py-2.5 text-xs text-status-warn"
-            >
-              <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>{passkeyCapability.notice}</span>
-            </div>
+            <Callout tone="warn" role="status" icon={<TriangleAlert className="h-4 w-4" />} className="px-3.5 py-2.5">
+              {passkeyCapability.notice}
+            </Callout>
           ) : null}
 
           <div className="flex flex-col gap-2.5 sm:flex-row sm:items-end">

@@ -6,6 +6,7 @@ import { configureApiAuth } from '@/api/client'
 import { AuthGate } from '@/components/auth/LoginGate'
 import { AppShell } from '@/components/layout/AppShell'
 import { PageLoadingSkeleton } from '@/components/ui/StateViews'
+import { TooltipProvider } from '@/components/ui/Tooltip'
 import { useAuthStore } from '@/stores/authStore'
 import { useUiStore } from '@/stores/uiStore'
 
@@ -88,11 +89,13 @@ export function App() {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <BrowserRouter>
-        <AuthGate>
-          <AppRoutes />
-        </AuthGate>
-      </BrowserRouter>
+      <TooltipProvider delayDuration={300}>
+        <BrowserRouter>
+          <AuthGate>
+            <AppRoutes />
+          </AuthGate>
+        </BrowserRouter>
+      </TooltipProvider>
       <Toaster
         position="top-right"
         offset={{ top: 'calc(env(safe-area-inset-top, 0px) + 64px)' }}

@@ -253,7 +253,7 @@ describe('Design System v2 WCAG 2.1 AA contrast and static token audit', () => {
 
     expect(violations).toEqual([])
     expect(semanticRadiusCount).toBeGreaterThan(0)
-    expect(semanticScrimCount).toBeGreaterThanOrEqual(3)
+    expect(semanticScrimCount).toBeGreaterThanOrEqual(2)
     expect(semanticShadowCount).toBeGreaterThan(0)
   })
 

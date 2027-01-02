@@ -1,5 +1,13 @@
 import * as React from 'react'
 import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
+import {
+  DataTable,
+  DataTableBody,
+  DataTableCell,
+  DataTableHead,
+  DataTableHeader,
+  DataTableRow,
+} from '@/components/ui/DataTable'
 import { ProgressBar } from '@/components/ui/Progress'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { EmptyState, InlineErrorBanner } from '@/components/ui/StateViews'
@@ -26,60 +34,65 @@ function GpuBreakdownDesktopTable({
   isRefreshing: boolean
 }) {
   return (
-    <div
-      className={cn(
-        'hidden overflow-x-auto transition-opacity md:block',
-        isRefreshing && 'opacity-65',
-      )}
+    <DataTable
+      wrapperClassName={cn('hidden transition-opacity md:block', isRefreshing && 'opacity-65')}
     >
-      <table className="w-full text-left text-xs">
-        <thead className="border-b border-border-subtle bg-bg-subtle/50 text-caption text-text-tertiary">
-          <tr>
-            <th className="whitespace-nowrap px-4 py-2.5 font-medium">GPU</th>
-            <th className="whitespace-nowrap px-4 py-2.5 font-medium">消费占比</th>
-            <th className="whitespace-nowrap px-4 py-2.5 text-right font-medium">实测消费</th>
-            <th className="whitespace-nowrap px-4 py-2.5 text-right font-medium">申请成功率</th>
-            <th className="whitespace-nowrap px-4 py-2.5 text-right font-medium">平均等待</th>
-            <th className="whitespace-nowrap px-4 py-2.5 text-right font-medium">运行时长</th>
-            <th className="whitespace-nowrap px-4 py-2.5 text-right font-medium">样本数</th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-border-subtle">
-          {rows.map((row) => (
-            <tr key={row.key} className="hover:bg-bg-subtle/40">
-              <td className="whitespace-nowrap px-4 py-2.5 font-medium text-text-primary">
-                {row.gpuLabel}
-              </td>
-              <td className="w-44 whitespace-nowrap px-4 py-2.5">
-                {row.share !== null ? (
-                  <div className="flex items-center gap-2">
-                    <ProgressBar value={row.share} className="w-24" />
-                    <span className="mono-num text-text-secondary">{row.shareLabel}</span>
-                  </div>
-                ) : (
-                  <span className="text-text-tertiary">{row.shareLabel}</span>
-                )}
-              </td>
-              <td className="mono-num whitespace-nowrap px-4 py-2.5 text-right text-text-primary">
-                {row.measuredCuLabel}
-              </td>
-              <td className="mono-num whitespace-nowrap px-4 py-2.5 text-right text-accent-text">
-                {row.successRateLabel}
-              </td>
-              <td className="mono-num whitespace-nowrap px-4 py-2.5 text-right text-text-secondary">
-                {row.averageWaitLabel}
-              </td>
-              <td className="mono-num whitespace-nowrap px-4 py-2.5 text-right text-text-secondary">
-                {row.runtimeLabel}
-              </td>
-              <td className="mono-num whitespace-nowrap px-4 py-2.5 text-right text-text-tertiary">
-                {row.requests}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+      <DataTableHeader>
+        <tr>
+          <DataTableHead className="whitespace-nowrap">GPU</DataTableHead>
+          <DataTableHead className="whitespace-nowrap">消费占比</DataTableHead>
+          <DataTableHead align="right" className="whitespace-nowrap">
+            实测消费
+          </DataTableHead>
+          <DataTableHead align="right" className="whitespace-nowrap">
+            申请成功率
+          </DataTableHead>
+          <DataTableHead align="right" className="whitespace-nowrap">
+            平均等待
+          </DataTableHead>
+          <DataTableHead align="right" className="whitespace-nowrap">
+            运行时长
+          </DataTableHead>
+          <DataTableHead align="right" className="whitespace-nowrap">
+            样本数
+          </DataTableHead>
+        </tr>
+      </DataTableHeader>
+      <DataTableBody>
+        {rows.map((row) => (
+          <DataTableRow key={row.key}>
+            <DataTableCell className="whitespace-nowrap font-medium text-text-primary">
+              {row.gpuLabel}
+            </DataTableCell>
+            <DataTableCell className="w-44 whitespace-nowrap">
+              {row.share !== null ? (
+                <div className="flex items-center gap-2">
+                  <ProgressBar value={row.share} className="w-24" />
+                  <span className="mono-num text-text-secondary">{row.shareLabel}</span>
+                </div>
+              ) : (
+                <span className="text-text-tertiary">{row.shareLabel}</span>
+              )}
+            </DataTableCell>
+            <DataTableCell mono align="right" className="whitespace-nowrap text-text-primary">
+              {row.measuredCuLabel}
+            </DataTableCell>
+            <DataTableCell mono align="right" className="whitespace-nowrap text-accent-text">
+              {row.successRateLabel}
+            </DataTableCell>
+            <DataTableCell mono align="right" className="whitespace-nowrap text-text-secondary">
+              {row.averageWaitLabel}
+            </DataTableCell>
+            <DataTableCell mono align="right" className="whitespace-nowrap text-text-secondary">
+              {row.runtimeLabel}
+            </DataTableCell>
+            <DataTableCell mono align="right" className="whitespace-nowrap text-text-tertiary">
+              {row.requests}
+            </DataTableCell>
+          </DataTableRow>
+        ))}
+      </DataTableBody>
+    </DataTable>
   )
 }
 

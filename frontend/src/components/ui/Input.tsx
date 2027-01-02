@@ -49,3 +49,29 @@ export function SelectField({ className, ref, ...props }: React.ComponentProps<'
     />
   )
 }
+
+export function Checkbox({
+  className,
+  ref,
+  ...props
+}: Omit<React.ComponentProps<'input'>, 'type'>) {
+  return (
+    <input
+      ref={ref}
+      type="checkbox"
+      className={cn(
+        'h-4 w-4 rounded-xs border border-border-default bg-bg-inset accent-accent focus-visible:outline-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50',
+        className,
+      )}
+      {...props}
+    />
+  )
+}
+
+export function FileInput({
+  className,
+  ref,
+  ...props
+}: Omit<React.ComponentProps<'input'>, 'type'>) {
+  return <input ref={ref} type="file" className={cn('hidden', className)} {...props} />
+}

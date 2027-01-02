@@ -11,7 +11,16 @@ import { MetricChart } from '@/components/charts/MetricChart'
 import { CurrentGpuStatusPanel } from '@/components/dashboard/CurrentGpuStatusPanel'
 import { DashboardActionStrip } from '@/components/dashboard/DashboardActionStrip'
 import { Badge } from '@/components/ui/Badge'
+import { Callout } from '@/components/ui/Callout'
 import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
+import {
+  DataTable,
+  DataTableBody,
+  DataTableCell,
+  DataTableHead,
+  DataTableHeader,
+  DataTableRow,
+} from '@/components/ui/DataTable'
 import { MetricCard } from '@/components/ui/MetricCard'
 import {
   EmptyState,
@@ -84,46 +93,46 @@ function RecentHistoryContent({
   }
 
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-left text-xs">
-        <thead className="border-b border-border-subtle bg-bg-subtle/50 text-caption text-text-tertiary">
-          <tr>
-            <th className="px-4 py-2.5 font-medium">任务 / 实例 ID</th>
-            <th className="px-4 py-2.5 font-medium">GPU</th>
-            <th className="px-4 py-2.5 font-medium">状态</th>
-            <th className="px-4 py-2.5 font-medium text-right">等待时长</th>
-            <th className="px-4 py-2.5 font-medium text-right">实测消费</th>
-            <th className="px-4 py-2.5 font-medium text-right">创建时间</th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-border-subtle">
-          {items.map((item, idx) => {
-            const id = item.session?.id ?? item.task.id ?? `row-${idx}`
-            const gpu = item.session?.gpu ?? item.task.current_gpu ?? '--'
-            const statusBadge = getHistoryStatusBadge(item.task.status)
-            const createdAt = item.task.created_at
-            return (
-              <tr key={id} className="hover:bg-bg-subtle/40 transition-colors">
-                <td className="mono-num px-4 py-2.5 font-medium text-text-primary">{id}</td>
-                <td className="px-4 py-2.5 text-text-secondary">{gpu}</td>
-                <td className="px-4 py-2.5">
-                  <Badge tone={statusBadge.tone}>{statusBadge.label}</Badge>
-                </td>
-                <td className="mono-num px-4 py-2.5 text-right text-text-secondary">
-                  {formatDurationSeconds(item.wait_seconds)}
-                </td>
-                <td className="mono-num px-4 py-2.5 text-right text-text-primary">
-                  {item.measured_cu !== null ? formatCu(item.measured_cu) : '不可用'}
-                </td>
-                <td className="mono-num px-4 py-2.5 text-right text-text-tertiary">
-                  {createdAt ? formatDateTime(createdAt) : '--'}
-                </td>
-              </tr>
-            )
-          })}
-        </tbody>
-      </table>
-    </div>
+    <DataTable>
+      <DataTableHeader>
+        <tr>
+          <DataTableHead>任务 / 实例 ID</DataTableHead>
+          <DataTableHead>GPU</DataTableHead>
+          <DataTableHead>状态</DataTableHead>
+          <DataTableHead align="right">等待时长</DataTableHead>
+          <DataTableHead align="right">实测消费</DataTableHead>
+          <DataTableHead align="right">创建时间</DataTableHead>
+        </tr>
+      </DataTableHeader>
+      <DataTableBody>
+        {items.map((item, idx) => {
+          const id = item.session?.id ?? item.task.id ?? `row-${idx}`
+          const gpu = item.session?.gpu ?? item.task.current_gpu ?? '--'
+          const statusBadge = getHistoryStatusBadge(item.task.status)
+          const createdAt = item.task.created_at
+          return (
+            <DataTableRow key={id}>
+              <DataTableCell mono className="font-medium text-text-primary">
+                {id}
+              </DataTableCell>
+              <DataTableCell className="text-text-secondary">{gpu}</DataTableCell>
+              <DataTableCell>
+                <Badge tone={statusBadge.tone}>{statusBadge.label}</Badge>
+              </DataTableCell>
+              <DataTableCell mono align="right" className="text-text-secondary">
+                {formatDurationSeconds(item.wait_seconds)}
+              </DataTableCell>
+              <DataTableCell mono align="right" className="text-text-primary">
+                {item.measured_cu !== null ? formatCu(item.measured_cu) : '不可用'}
+              </DataTableCell>
+              <DataTableCell mono align="right" className="text-text-tertiary">
+                {createdAt ? formatDateTime(createdAt) : '--'}
+              </DataTableCell>
+            </DataTableRow>
+          )
+        })}
+      </DataTableBody>
+    </DataTable>
   )
 }
 
@@ -218,18 +227,21 @@ export function DashboardPage() {
 
       {/* Provider Mode Warning (per docs/frontend-integration.md) */}
       {health.provider !== 'colab' ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-status-warn/30 bg-status-warn-bg px-3.5 py-2 text-xs text-status-warn">
-          <div className="flex items-center gap-2">
-            <TriangleAlert className="h-3.5 w-3.5 shrink-0" />
-            <span>
-              当前后端运行模式为 <strong>{HEALTH_PROVIDER_BADGE[health.provider].label}</strong>
-              （版本 {health.version}），此模式下不会分配真实 Google Colab GPU 资源。
-            </span>
-          </div>
-          <Link to="/settings" className="underline hover:opacity-80">
-            查看系统状态
-          </Link>
-        </div>
+        <Callout
+          tone="warn"
+          icon={<TriangleAlert className="h-3.5 w-3.5" />}
+          action={
+            <Link to="/settings" className="underline hover:opacity-80">
+              查看系统状态
+            </Link>
+          }
+          className="px-3.5"
+        >
+          <span>
+            当前后端运行模式为 <strong>{HEALTH_PROVIDER_BADGE[health.provider].label}</strong>
+            （版本 {health.version}），此模式下不会分配真实 Google Colab GPU 资源。
+          </span>
+        </Callout>
       ) : null}
 
       {/* Context-Aware Onboarding Hero / Quick Action Strip */}

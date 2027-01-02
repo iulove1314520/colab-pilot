@@ -8,8 +8,10 @@ import {
 import { mibToGb, secondsToMinutes } from '@/components/scheduler/schedulerUnits'
 import type { BoundTemplateIssue } from '@/components/scheduler/templateSelectionUtils'
 import { Button } from '@/components/ui/Button'
+import { Callout } from '@/components/ui/Callout'
 import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
-import { cn } from '@/lib/utils'
+import { Checkbox } from '@/components/ui/Input'
+import { Tooltip } from '@/components/ui/Tooltip'
 import type { Policy, Template } from '@/types/api'
 import { formatGpuChain, formatGpuChainWithVram } from './dailyScheduleUtils'
 
@@ -146,16 +148,12 @@ function CustomPolicyEditor({
             {formatGpuChain(policy)}
           </div>
         </div>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          onClick={onSyncDraftPolicy}
-          title={`同步即时任务草稿 (${formatGpuChain(draftPolicy)})`}
-        >
-          <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-          同步当前草稿
-        </Button>
+        <Tooltip content={`同步即时任务草稿 (${formatGpuChain(draftPolicy)})`}>
+          <Button type="button" variant="ghost" size="sm" onClick={onSyncDraftPolicy}>
+            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+            同步当前草稿
+          </Button>
+        </Tooltip>
       </div>
 
       <PolicyTimingBudgetFields
@@ -224,12 +222,11 @@ export function DailySchedulePolicyPanel({
             htmlFor="daily-override-policy"
             className="flex cursor-pointer items-start gap-2.5 select-none"
           >
-            <input
+            <Checkbox
               id="daily-override-policy"
-              type="checkbox"
               checked={useCustomPolicy}
               onChange={(e) => onToggleCustomPolicy(e.target.checked)}
-              className="mt-0.5 h-4 w-4 rounded border-border-default bg-bg-inset accent-accent"
+              className="mt-0.5"
             />
             <span className="text-xs leading-relaxed text-text-secondary">
               使用当前 GPU 顺位与策略覆盖默认设置 ({activeChain})
@@ -253,23 +250,17 @@ export function DailySchedulePolicyPanel({
         </div>
 
         {submitError ? (
-          <div
+          <Callout
+            tone={submitError.isReadOnly ? 'warn' : 'danger'}
             role="alert"
-            className={cn(
-              'flex items-start gap-2.5 rounded-lg border px-3 py-2.5 text-xs leading-relaxed',
-              submitError.isReadOnly
-                ? 'border-status-warn/35 bg-status-warn-bg text-status-warn'
-                : 'border-status-danger/35 bg-status-danger-bg text-status-danger',
-            )}
+            icon={<TriangleAlert className="h-4 w-4" />}
+            className="rounded-lg py-2.5"
           >
-            <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-            <div>
-              {submitError.isReadOnly ? (
-                <div className="mb-0.5 font-semibold">后端只读模式限制</div>
-              ) : null}
-              <span>{submitError.message}</span>
-            </div>
-          </div>
+            {submitError.isReadOnly ? (
+              <div className="mb-0.5 font-semibold">后端只读模式限制</div>
+            ) : null}
+            <span>{submitError.message}</span>
+          </Callout>
         ) : null}
 
         <div className="grid grid-cols-1 gap-2 border-t border-border-subtle pt-3 sm:grid-cols-2">

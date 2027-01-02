@@ -14,12 +14,12 @@
   },
   "max_lines": {
     "src/api/endpoints.ts": 410,
-    "src/components/auth/LoginGate.tsx": 420,
-    "src/components/deploy/DeployConfigPanel.tsx": 485,
+    "src/components/auth/LoginGate.tsx": 412,
+    "src/components/deploy/DeployConfigPanel.tsx": 478,
     "src/components/deploy/useDeployWorkflow.ts": 567,
     "src/lib/domainLabels.ts": 463,
-    "src/pages/SessionsPage.tsx": 483,
-    "src/pages/SettingsPage.tsx": 621,
-    "src/pages/TemplatesPage.tsx": 504
+    "src/pages/SessionsPage.tsx": 481,
+    "src/pages/SettingsPage.tsx": 614,
+    "src/pages/TemplatesPage.tsx": 498
   }
 }

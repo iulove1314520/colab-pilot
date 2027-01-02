@@ -1,5 +1,6 @@
 import { ShieldCheck } from 'lucide-react'
 import { Badge } from '@/components/ui/Badge'
+import { Callout } from '@/components/ui/Callout'
 import { formatErrorCode, PREFLIGHT_PROVIDER_LABEL, RATE_SOURCE_LABEL } from '@/lib/domainLabels'
 import {
   formatCu,
@@ -28,16 +29,16 @@ export function PreflightResultCard({ result }: PreflightResultCardProps) {
       </div>
 
       {result.blockers.length > 0 ? (
-        <div className="rounded border border-status-danger/30 bg-status-danger-bg px-2.5 py-1.5 text-status-danger">
+        <Callout tone="danger" size="sm" className="text-xs">
           阻断原因：{result.blockers.map((code) => formatErrorCode(code)).join('、')}
-        </div>
+        </Callout>
       ) : null}
 
       {result.retry_at ? (
-        <div className="rounded border border-status-warn/30 bg-status-warn-bg px-2.5 py-1.5 text-status-warn">
+        <Callout tone="warn" size="sm" className="text-xs">
           限流最早重试时间：
           <span className="mono-num ml-1">{formatDateTime(result.retry_at)}</span>
-        </div>
+        </Callout>
       ) : null}
 
       <div className="grid grid-cols-3 gap-2 text-caption">

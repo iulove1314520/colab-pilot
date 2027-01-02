@@ -1,8 +1,8 @@
 import * as React from 'react'
 import { LogIn, RefreshCw, TriangleAlert } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
+import { Callout } from '@/components/ui/Callout'
 import { getWsConnectionDisplay } from '@/lib/domainLabels'
-import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/authStore'
 import { useUiStore } from '@/stores/uiStore'
 
@@ -47,15 +47,11 @@ export function ConnectionBanner({ onReconnect }: ConnectionBannerProps) {
   }
 
   return (
-    <div
+    <Callout
+      tone={isDanger ? 'danger' : 'warn'}
       role={isDanger ? 'alert' : 'status'}
       aria-live={isDanger ? 'assertive' : 'polite'}
-      className={cn(
-        'border-b px-4 py-2.5 text-xs sm:px-6 lg:px-8',
-        isDanger
-          ? 'border-status-danger/30 bg-status-danger-bg/85 text-status-danger'
-          : 'border-status-warn/30 bg-status-warn-bg/85 text-status-warn',
-      )}
+      className="rounded-none border-x-0 border-t-0 px-4 py-2.5 sm:px-6 lg:px-8"
     >
       <div className="mx-auto flex w-full max-w-[1440px] flex-wrap items-center justify-between gap-2.5">
         <div className="flex min-w-0 items-start gap-2">
@@ -85,6 +81,6 @@ export function ConnectionBanner({ onReconnect }: ConnectionBannerProps) {
           <span>{display.actionLabel}</span>
         </Button>
       </div>
-    </div>
+    </Callout>
   )
 }

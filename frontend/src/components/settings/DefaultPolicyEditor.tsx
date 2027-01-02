@@ -7,8 +7,10 @@ import {
 } from '@/components/scheduler/schedulerUnits'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
+import { Callout } from '@/components/ui/Callout'
 import { Label } from '@/components/ui/Input'
 import { NumberInput } from '@/components/ui/NumberInput'
+import { Tooltip } from '@/components/ui/Tooltip'
 import { cn } from '@/lib/utils'
 import type { Candidate, Gpu, Policy } from '@/types/api'
 
@@ -121,17 +123,13 @@ export function DefaultPolicyEditor({
         </div>
 
         {isEmptyPriority || isOverLimit ? (
-          <div
-            role="alert"
-            className="flex items-center gap-2 rounded-md border border-status-danger/35 bg-status-danger-bg px-3 py-2 text-xs text-status-danger"
-          >
-            <TriangleAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <Callout tone="danger" role="alert" icon={<TriangleAlert className="h-3.5 w-3.5" />}>
             <span>
               {isEmptyPriority
                 ? '请至少选择 1 个默认 GPU（最多 5 个）后再保存系统设置。'
                 : '默认 GPU 顺位最多支持选择 5 个型号。'}
             </span>
-          </div>
+          </Callout>
         ) : null}
       </div>
 
@@ -168,30 +166,35 @@ export function DefaultPolicyEditor({
                   </div>
 
                   <div className="flex items-center gap-1">
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      size="icon"
-                      aria-label={`上移 ${candidate.gpu}`}
-                      title="上移"
-                      disabled={disabled || index === 0}
-                      onClick={() => handleMoveCandidate(index, -1)}
-                      className="h-7 w-7"
-                    >
-                      <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      size="icon"
-                      aria-label={`下移 ${candidate.gpu}`}
-                      title="下移"
+                    <Tooltip content="上移" disabled={disabled || index === 0}>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="icon"
+                        aria-label={`上移 ${candidate.gpu}`}
+                        disabled={disabled || index === 0}
+                        onClick={() => handleMoveCandidate(index, -1)}
+                        className="h-7 w-7"
+                      >
+                        <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+                      </Button>
+                    </Tooltip>
+                    <Tooltip
+                      content="下移"
                       disabled={disabled || index === policy.priority.length - 1}
-                      onClick={() => handleMoveCandidate(index, 1)}
-                      className="h-7 w-7"
                     >
-                      <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
-                    </Button>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="icon"
+                        aria-label={`下移 ${candidate.gpu}`}
+                        disabled={disabled || index === policy.priority.length - 1}
+                        onClick={() => handleMoveCandidate(index, 1)}
+                        className="h-7 w-7"
+                      >
+                        <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+                      </Button>
+                    </Tooltip>
                   </div>
                 </div>
               </div>

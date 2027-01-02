@@ -19,10 +19,12 @@ import {
 } from '@/components/deploy/schemaUtils'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
+import { Callout } from '@/components/ui/Callout'
 import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { Dialog, DialogContent } from '@/components/ui/Dialog'
-import { Input, Label, SelectField, Textarea } from '@/components/ui/Input'
+import { FileInput, Input, Label, SelectField, Textarea } from '@/components/ui/Input'
+import { Tooltip } from '@/components/ui/Tooltip'
 import { EmptyState, ErrorState, PageLoadingSkeleton } from '@/components/ui/StateViews'
 import {
   useCopyTemplate,
@@ -189,12 +191,10 @@ export function TemplatesPage() {
           支持按后端应用规范编辑内置模板草稿；导入导出仅包含模板配置本身，不含 ID、默认值标记、密钥或信任状态。
         </div>
         <div className="flex items-center gap-2">
-          <input
+          <FileInput
             ref={fileInputRef}
-            type="file"
             accept="application/json"
             disabled={importMutation.isPending}
-            className="hidden"
             onChange={(e) => void handleImportFile(e)}
           />
           <Button
@@ -260,27 +260,21 @@ export function TemplatesPage() {
                   }
                   description={`类型：${KIND_LABELS[tpl.kind]} · 更新于 ${formatDateTime(tpl.updated_at)}`}
                   action={
-                    <Button
-                      variant="primary"
-                      size="sm"
-                      disabled={isDraftTemplate}
-                      title={
-                        isDraftTemplate
-                          ? '草稿模板暂不支持直接部署，您仍可编辑、复制、导出或删除'
-                          : undefined
-                      }
-                      onClick={() => handleUseTemplate(tpl)}
-                    >
-                      <Rocket className="h-3.5 w-3.5" />
-                      去部署
-                    </Button>
+                    <Tooltip content={isDraftTemplate ? '草稿模板暂不支持直接部署，您仍可编辑、复制、导出或删除' : undefined}>
+                      <span className="inline-flex">
+                        <Button variant="primary" size="sm" disabled={isDraftTemplate} onClick={() => handleUseTemplate(tpl)}>
+                          <Rocket className="h-3.5 w-3.5" />
+                          去部署
+                        </Button>
+                      </span>
+                    </Tooltip>
                   }
                 />
                 <PanelBody className="space-y-3">
                   {isDraftTemplate ? (
-                    <p className="rounded-md border border-status-warn/30 bg-status-warn-bg px-2.5 py-1.5 text-caption leading-relaxed text-status-warn">
+                    <Callout tone="warn" size="sm">
                       草稿模板暂不支持直接部署，您仍可编辑、复制、导出或删除此模板。
-                    </p>
+                    </Callout>
                   ) : null}
                   <div className="rounded-md border border-border-subtle bg-bg-inset px-3 py-2 font-mono text-caption text-text-secondary overflow-x-auto">
                     {Object.keys(tpl.parameters).length === 0

@@ -11,6 +11,7 @@ import {
 } from '@/components/sessions/useSessionLifecycleActions'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
+import { Callout } from '@/components/ui/Callout'
 import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
 import { PercentTelemetryBar, VramTelemetryBar } from '@/components/ui/TelemetryBar'
 import { EmptyState, InlineErrorBanner } from '@/components/ui/StateViews'
@@ -19,7 +20,7 @@ import {
   SESSION_OWNERSHIP_LABEL,
   SESSION_STATE_BADGE,
 } from '@/lib/domainLabels'
-import { cn, formatCountdown, formatDateTime, formatNumber, getErrorMessage } from '@/lib/utils'
+import { formatCountdown, formatDateTime, formatNumber, getErrorMessage } from '@/lib/utils'
 import type { HealthProvider, Session } from '@/types/api'
 
 function SessionDeadlineCallout({
@@ -41,29 +42,24 @@ function SessionDeadlineCallout({
   }
 
   return (
-    <div
-      className={cn(
-        'flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2 text-xs',
-        isUrgent
-          ? 'border-status-warn/30 bg-status-warn-bg text-status-warn'
-          : 'border-border-subtle bg-bg-subtle/50 text-text-secondary',
-      )}
+    <Callout
+      tone={isUrgent ? 'warn' : 'neutral'}
+      icon={<Clock className="h-3.5 w-3.5" />}
+      action={
+        isUnclaimed ? (
+          <Button variant="primary" size="sm" loading={isClaiming} onClick={onClaim}>
+            <CircleCheck className="h-3.5 w-3.5" aria-hidden="true" />
+            确认接管
+          </Button>
+        ) : undefined
+      }
     >
-      <div className="mono-num flex items-center gap-1.5 font-medium">
-        <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-        <span>
-          {deadline.seconds !== null
-            ? `${deadline.label} ${formatCountdown(deadline.seconds)}`
-            : '待确认接管'}
-        </span>
-      </div>
-      {isUnclaimed ? (
-        <Button variant="primary" size="sm" loading={isClaiming} onClick={onClaim}>
-          <CircleCheck className="h-3.5 w-3.5" aria-hidden="true" />
-          确认接管
-        </Button>
-      ) : null}
-    </div>
+      <span className="mono-num font-medium">
+        {deadline.seconds !== null
+          ? `${deadline.label} ${formatCountdown(deadline.seconds)}`
+          : '待确认接管'}
+      </span>
+    </Callout>
   )
 }
 

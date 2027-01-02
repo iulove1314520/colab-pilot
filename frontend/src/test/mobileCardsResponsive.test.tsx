@@ -172,7 +172,8 @@ describe('HistoryPage responsive desktop table & mobile cards', () => {
     const card = cards[0]
 
     const idEl = within(card).getByText(item.session!.id)
-    expect(idEl).toHaveAttribute('title', item.session!.id)
+    expect(idEl).not.toHaveAttribute('title')
+    expect(idEl).toHaveAttribute('tabindex', '0')
     expect(getClassTokens(idEl)).toContain('truncate')
     expect(getClassTokens(idEl.parentElement)).toContain('min-w-0')
 

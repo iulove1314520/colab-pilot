@@ -1,5 +1,6 @@
 import { RotateCcw, TriangleAlert } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
+import { Callout } from '@/components/ui/Callout'
 import { Label, SelectField } from '@/components/ui/Input'
 import { KIND_LABELS } from '@/lib/domainLabels'
 import { cn } from '@/lib/utils'
@@ -62,13 +63,14 @@ export function AutoDeployTemplateField({
       ) : null}
 
       {templateIssue ? (
-        <div
+        <Callout
+          tone="warn"
           role="alert"
           data-testid="stale-template-notice"
-          className="mt-2 flex items-start gap-2.5 rounded-lg border border-status-warn/35 bg-status-warn-bg px-3 py-2.5 text-xs leading-relaxed text-status-warn"
+          icon={<TriangleAlert className="h-4 w-4" />}
+          className="mt-2 rounded-lg py-2.5"
         >
-          <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-          <div className="min-w-0 flex-1 space-y-1.5">
+          <div className="space-y-1.5">
             <div className="font-semibold">
               {templateIssue.reason === 'non_deployable'
                 ? `原绑定模板「${templateIssue.templateName ?? templateIssue.templateId}」为草稿状态，无法用于自动部署`
@@ -92,7 +94,7 @@ export function AutoDeployTemplateField({
               </Button>
             </div>
           </div>
-        </div>
+        </Callout>
       ) : null}
     </div>
   )
