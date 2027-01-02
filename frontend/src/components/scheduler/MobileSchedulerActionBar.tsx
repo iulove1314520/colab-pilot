@@ -1,9 +1,10 @@
 import { Play, ShieldCheck } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
+import { validatePolicy } from '@/lib/policyValidation'
 import type { Policy } from '@/types/api'
 
 interface MobileSchedulerActionBarProps {
-  priority: Policy['priority']
+  policy: Policy
   activeAccountId: string
   hasTemplateIssue: boolean
   isTaskInFlight: boolean
@@ -14,7 +15,7 @@ interface MobileSchedulerActionBarProps {
 }
 
 export function MobileSchedulerActionBar({
-  priority,
+  policy,
   activeAccountId,
   hasTemplateIssue,
   isTaskInFlight,
@@ -23,12 +24,14 @@ export function MobileSchedulerActionBar({
   onPreflight,
   onStart,
 }: MobileSchedulerActionBarProps) {
+  const { priority } = policy
   const gpuCount = priority.length
   const gpuSummary =
     gpuCount === 0
       ? '未选择 GPU'
       : `已选 ${gpuCount} 个 GPU · ${priority.map((c) => c.gpu).join(' → ')}`
-  const preflightDisabled = gpuCount === 0 || !activeAccountId || hasTemplateIssue
+  const isPolicyValid = validatePolicy(policy).valid
+  const preflightDisabled = gpuCount === 0 || !activeAccountId || hasTemplateIssue || !isPolicyValid
   const startDisabled = isTaskInFlight || preflightDisabled
   const startAriaLabel = isTaskInFlight ? '调度进行中' : '开始自动调度申请 GPU'
 

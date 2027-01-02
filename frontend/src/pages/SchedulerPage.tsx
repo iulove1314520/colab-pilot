@@ -176,7 +176,7 @@ function ImmediateTaskWorkspace({
       </div>
 
       <MobileSchedulerActionBar
-        priority={draft.policy.priority}
+        policy={draft.policy}
         activeAccountId={activeAccountId}
         hasTemplateIssue={Boolean(templateIssue)}
         isTaskInFlight={isTaskInFlight}

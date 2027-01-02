@@ -209,12 +209,14 @@ describe('Deploy template state sync and inline edits', () => {
     renderAppAt('/deploy')
     expect(await screen.findByText('参数配置 · ComfyUI')).toBeInTheDocument()
 
-    // Out-of-range port (> 65535) is clamped by NumberInput to schema maximum (65535) on blur
+    // Out-of-range port (> 65535) preserves draft and shows inline validation error on blur
     const portInput = screen.getByLabelText('port')
     await user.clear(portInput)
     await user.type(portInput, '99999')
     await user.tab()
-    expect(portInput).toHaveValue(65535)
+    expect(portInput).toHaveValue(99999)
+    expect(portInput).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByText('须不大于 65535')).toBeInTheDocument()
     expect(updateSpy).not.toHaveBeenCalled()
     expect(deploySpy).not.toHaveBeenCalled()
 

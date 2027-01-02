@@ -6,6 +6,7 @@ import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from '@/api/endpoints'
 import { SchemaForm } from '@/components/deploy/SchemaForm'
+import { TemplateEditorDialog, type TemplateEditorState } from '@/components/templates/TemplateEditorDialog'
 import { NumberInput, type NumberInputProps } from '@/components/ui/NumberInput'
 import { SchedulerPage } from '@/pages/SchedulerPage'
 import { SettingsPage } from '@/pages/SettingsPage'
@@ -86,41 +87,59 @@ describe('NumberInput unit behavior', () => {
     expect(input).toHaveValue(240)
   })
 
-  it('clamps below-min, above-max, and fractional values on blur and Enter', async () => {
+  it('preserves out-of-range drafts on blur and Enter with aria-invalid and inline range messages', async () => {
     const user = userEvent.setup()
     const onCommit = vi.fn()
+    const onValidityChange = vi.fn()
     render(
       <ControlledNumberInput
         initialValue={2}
         min={1}
-        max={5}
+        max={10}
         step={0.1}
         fallback={2}
         onCommitSpy={onCommit}
+        onValidityChange={onValidityChange}
       />,
     )
 
     const input = screen.getByLabelText('numeric-field')
 
-    // Above max clamps on Enter while keeping focus
+    // Above max preserves draft on Enter and shows inline range error
     await user.clear(input)
-    await user.type(input, '8')
-    expect(input).toHaveValue(8)
+    await user.type(input, '12')
+    expect(input).toHaveValue(12)
     await user.keyboard('{Enter}')
-    expect(input).toHaveValue(5)
-    expect(onCommit).toHaveBeenLastCalledWith(5)
+    expect(input).toHaveValue(12)
+    expect(input).toHaveAttribute('aria-invalid', 'true')
+    expect(input).toHaveAttribute('aria-describedby')
+    expect(screen.getByText('须不大于 10')).toBeInTheDocument()
+    expect(onCommit).not.toHaveBeenCalledWith(10)
+    expect(onCommit).not.toHaveBeenCalledWith(12)
+    expect(onValidityChange).toHaveBeenLastCalledWith(false, '须不大于 10')
     expect(input).toHaveFocus()
 
-    // Below min clamps on blur
+    // Below min preserves draft on blur and shows inline range error
     await user.clear(input)
     await user.type(input, '0.2')
     expect(input).toHaveValue(0.2)
     await user.tab()
-    expect(input).toHaveValue(1)
-    expect(onCommit).toHaveBeenLastCalledWith(1)
+    expect(input).toHaveValue(0.2)
+    expect(input).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByText('须不小于 1')).toBeInTheDocument()
+    expect(onValidityChange).toHaveBeenLastCalledWith(false, '须不小于 1')
+
+    // Entering a valid value clears the error and commits
+    await user.clear(input)
+    await user.type(input, '8')
+    await user.tab()
+    expect(input).toHaveValue(8)
+    expect(input).not.toHaveAttribute('aria-invalid')
+    expect(onCommit).toHaveBeenLastCalledWith(8)
+    expect(onValidityChange).toHaveBeenLastCalledWith(true, null)
   })
 
-  it('restores fallback on empty or non-numeric draft when blurred or submitted with Enter', async () => {
+  it('restores fallback on empty draft when blurred or submitted with Enter', async () => {
     const user = userEvent.setup()
     const onCommit = vi.fn()
     render(
@@ -141,7 +160,7 @@ describe('NumberInput unit behavior', () => {
     expect(input).toHaveValue(50)
     expect(onCommit).toHaveBeenLastCalledWith(50)
 
-    // Non-numeric / invalid raw change restores fallback on Enter
+    // Empty draft restores fallback on Enter
     await user.click(input)
     fireEvent.change(input, { target: { value: '' } })
     await user.keyboard('{Enter}')
@@ -195,7 +214,7 @@ describe('NumberInput unit behavior', () => {
     )
     expect(input).toHaveValue(5)
 
-    // Blurring commits/clamps the user draft
+    // Blurring syncs external value when value changed while editing an invalid draft
     await user.tab()
     expect(input).toHaveValue(240)
   })
@@ -246,7 +265,7 @@ describe('SettingsPage and SchedulerPage NumberInput integration', () => {
     vi.restoreAllMocks()
   })
 
-  it('allows entering 0 for reserve_cu without snapping to 50 and submits 0 on Save', async () => {
+  it('preserves -5 in run_minutes, validates cross-field retry cap, blocks Save, and submits valid edits', async () => {
     fetchHandle.restore()
     fetchHandle = installApiFetchMock({ dashboardSession: null })
     const user = userEvent.setup()
@@ -254,25 +273,43 @@ describe('SettingsPage and SchedulerPage NumberInput integration', () => {
 
     const reserveInput = await screen.findByLabelText('最低余额保护（CU）')
     const runMinsInput = screen.getByLabelText('默认运行时长（分钟）')
+    const retryInitInput = screen.getByLabelText('初始重试间隔（秒）')
+    const retryCapInput = screen.getByLabelText('最大退避上限（秒）')
     expect(reserveInput).toHaveValue(50)
 
-    // Enter 0 for reserve_cu -> stays 0 on blur
-    await user.clear(reserveInput)
-    expect(reserveInput).toHaveValue(null)
-    await user.type(reserveInput, '0')
-    expect(reserveInput).toHaveValue(0)
-    await user.tab()
-    expect(reserveInput).toHaveValue(0)
-
-    // Below-min run_minutes clamps to 15 on blur
+    // Enter -5 for run_minutes -> stays -5 on blur, shows inline range error, disables Save
     await user.clear(runMinsInput)
-    await user.type(runMinsInput, '5')
-    expect(runMinsInput).toHaveValue(5)
+    await user.type(runMinsInput, '-5')
     await user.tab()
-    expect(runMinsInput).toHaveValue(15)
+    expect(runMinsInput).toHaveValue(-5)
+    expect(runMinsInput).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByText('须不小于 15 分钟')).toBeInTheDocument()
+    expect(screen.getByTestId('settings-validation-pill')).toHaveTextContent('1 项配置待修正')
+    expect(screen.getByRole('button', { name: /保存设置/ })).toBeDisabled()
 
-    // Save submits reserve_cu: 0 and clamped run_minutes: 15
-    await user.click(screen.getByRole('button', { name: /保存设置/ }))
+    // Set initial_seconds=200 and cap_seconds=180 -> cross-field error & 2 items pill
+    await user.clear(retryInitInput)
+    await user.type(retryInitInput, '200')
+    await user.clear(retryCapInput)
+    await user.type(retryCapInput, '180')
+    expect(retryCapInput).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByText('须不小于初始重试间隔（200 秒）')).toBeInTheDocument()
+    expect(screen.getByTestId('settings-validation-pill')).toHaveTextContent('2 项配置待修正')
+    expect(screen.getByRole('button', { name: /保存设置/ })).toBeDisabled()
+
+    // Fix both errors and set reserve_cu to 0 -> Save succeeds
+    await user.clear(runMinsInput)
+    await user.type(runMinsInput, '15')
+    await user.clear(retryCapInput)
+    await user.type(retryCapInput, '240')
+    await user.clear(reserveInput)
+    await user.type(reserveInput, '0')
+    await user.tab()
+
+    expect(screen.queryByTestId('settings-validation-pill')).not.toBeInTheDocument()
+    const saveBtn = screen.getByRole('button', { name: /保存设置/ })
+    expect(saveBtn).toBeEnabled()
+    await user.click(saveBtn)
 
     await waitFor(() => {
       const putReqs = fetchHandle.requests.filter(
@@ -282,6 +319,12 @@ describe('SettingsPage and SchedulerPage NumberInput integration', () => {
       expect(putReqs[0].body).toMatchObject({
         reserve_cu: 0,
         run_minutes: 15,
+        policy: {
+          retry: {
+            initial_seconds: 200,
+            cap_seconds: 240,
+          },
+        },
       })
     })
   })
@@ -305,7 +348,7 @@ describe('SettingsPage and SchedulerPage NumberInput integration', () => {
     expect(reserveInput).toHaveValue(50)
   })
 
-  it('clamps retry.multiplier to max 5 on blur in both Immediate and Daily Auto-Schedule panels', async () => {
+  it('allows retry.multiplier up to 10, flags > 10 and cap < initial inline, and disables submit in Scheduler panels', async () => {
     const user = userEvent.setup()
     vi.spyOn(api, 'getTasks').mockResolvedValue({ items: [], total: 0 })
     renderWithProviders(<SchedulerPage />, ['/scheduler'])
@@ -316,32 +359,55 @@ describe('SettingsPage and SchedulerPage NumberInput integration', () => {
     const multInput = screen.getByLabelText('退避倍率')
     await user.clear(multInput)
     await user.type(multInput, '8')
-    expect(multInput).toHaveValue(8)
     await user.tab()
-    expect(multInput).toHaveValue(5)
+    expect(multInput).toHaveValue(8)
+    expect(multInput).not.toHaveAttribute('aria-invalid')
+
+    await user.clear(multInput)
+    await user.type(multInput, '11')
+    await user.tab()
+    expect(multInput).toHaveValue(11)
+    expect(multInput).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByText('须不大于 10')).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: /预检调度/ })[0]).toBeDisabled()
+    expect(screen.getAllByRole('button', { name: /开始自动调度申请 GPU/ })[0]).toBeDisabled()
+
+    // Fix multiplier, then trigger cross-field retry cap error
+    await user.clear(multInput)
+    await user.type(multInput, '2')
+    const initInput = screen.getByLabelText('初始重试间隔 (秒)')
+    const capInput = screen.getByLabelText('最大退避上限 (秒)')
+    await user.clear(initInput)
+    await user.type(initInput, '200')
+    await user.clear(capInput)
+    await user.type(capInput, '180')
+    expect(capInput).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByText('须不小于初始重试间隔（200 秒）')).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: /开始自动调度申请 GPU/ })[0]).toBeDisabled()
 
     // Daily Auto-Schedule custom policy
     await user.click(screen.getByRole('tab', { name: '每日自动定时' }))
     const overrideCheckbox = await screen.findByLabelText(/使用当前 GPU 顺位与策略覆盖默认设置/)
     await user.click(overrideCheckbox)
 
-    const dailyWaitInput = screen.getByLabelText('最大等待时间 (分钟)')
-    await user.clear(dailyWaitInput)
-    expect(dailyWaitInput).toHaveValue(null)
-    await user.type(dailyWaitInput, '45')
-    expect(dailyWaitInput).toHaveValue(45)
-
     const dailyAdvancedBtn = screen.getByRole('button', { name: /高级策略/ })
     await user.click(dailyAdvancedBtn)
     const dailyMultInput = screen.getByLabelText('退避倍率')
     await user.clear(dailyMultInput)
-    await user.type(dailyMultInput, '9')
-    expect(dailyMultInput).toHaveValue(9)
+    await user.type(dailyMultInput, '10')
+    await user.tab()
+    expect(dailyMultInput).toHaveValue(10)
+    expect(dailyMultInput).not.toHaveAttribute('aria-invalid')
+
+    await user.clear(dailyMultInput)
+    await user.type(dailyMultInput, '12')
     await user.keyboard('{Enter}')
-    expect(dailyMultInput).toHaveValue(5)
+    expect(dailyMultInput).toHaveValue(12)
+    expect(dailyMultInput).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByRole('button', { name: /保存每日定时调度/ })).toBeDisabled()
   })
 
-  it('uses NumberInput for max_cu_per_hour and maps cleared or zero values back to null in both scheduler panels', async () => {
+  it('uses NumberInput for max_cu_per_hour, keeps zeroAsEmpty null mapping, and flags negative values inline', async () => {
     const user = userEvent.setup()
     vi.spyOn(api, 'getTasks').mockResolvedValue({ items: [], total: 0 })
     renderWithProviders(<SchedulerPage />, ['/scheduler'])
@@ -358,10 +424,12 @@ describe('SettingsPage and SchedulerPage NumberInput integration', () => {
     expect(immediateRateInput).toHaveValue(null)
     expect(useDraftStore.getState().schedulerDraft.policy.max_cu_per_hour).toBeNull()
 
-    // Negative values clamp to 0 on blur and map to null
+    // Negative values stay visible with inline range error instead of silently clamping
     await user.type(immediateRateInput, '-2')
     await user.tab()
-    expect(immediateRateInput).toHaveValue(null)
+    expect(immediateRateInput).toHaveValue(-2)
+    expect(immediateRateInput).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByText('须不小于 0 CU/h')).toBeInTheDocument()
     expect(useDraftStore.getState().schedulerDraft.policy.max_cu_per_hour).toBeNull()
 
     // Daily Auto-Schedule panel custom policy max_cu_per_hour
@@ -452,38 +520,92 @@ describe('SchemaForm NumberInput, helper text, and regex placeholder hygiene', (
     expect(modelInput).not.toHaveAttribute('placeholder')
   })
 
-  it('clamps numeric values on blur and falls back cleanly when prop.default is omitted', async () => {
+  it('shows inline range errors without clamping and restores fallback on empty blur', async () => {
     const user = userEvent.setup()
     render(<ControlledSchemaForm />)
 
     const contextInput = screen.getByLabelText('上下文长度')
     expect(contextInput).toHaveValue(4096)
 
-    // Below minimum clamps to 512 on blur
+    // Below minimum stays visible on blur and renders inline range error alongside description
     await user.clear(contextInput)
     await user.type(contextInput, '100')
     expect(contextInput).toHaveValue(100)
     await user.tab()
-    expect(contextInput).toHaveValue(512)
+    expect(contextInput).toHaveValue(100)
+    expect(contextInput).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByText('须不小于 512')).toBeInTheDocument()
+    expect(screen.getByText('单次对话支持的最大 Token 数')).toBeInTheDocument()
 
     // Clearing restores default fallback 4096 on blur
     await user.clear(contextInput)
     await user.tab()
     expect(contextInput).toHaveValue(4096)
+    expect(contextInput).not.toHaveAttribute('aria-invalid')
 
-    // Field without prop.default falls back to prop.minimum (4)
+    // Field without prop.default falls back to prop.minimum (4) and flags > maximum inline
     const batchInput = screen.getByLabelText('批大小')
     expect(batchInput).toHaveValue(4)
     await user.clear(batchInput)
     await user.type(batchInput, '128')
     await user.tab()
-    expect(batchInput).toHaveValue(64)
+    expect(batchInput).toHaveValue(128)
+    expect(batchInput).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByText('须不大于 64')).toBeInTheDocument()
 
     const output = JSON.parse(screen.getByTestId('schema-values').textContent ?? '{}') as Record<
       string,
       ScalarParamValue
     >
     expect(output.context_size).toBe(4096)
-    expect(output.batch_size).toBe(64)
+    expect(output.batch_size).not.toBe(64)
+    expect(output.batch_size).not.toBe(128)
+  })
+})
+
+describe('TemplateEditorDialog inline empty-name validation', () => {
+  it('suppresses native HTML required validation, shows inline error, and focuses #tpl-name on empty submit', async () => {
+    const user = userEvent.setup()
+    const onSave = vi.fn()
+
+    function Harness() {
+      const [editor, setEditor] = React.useState<TemplateEditorState>({
+        name: '   ',
+        kind: 'comfyui',
+        params: {},
+        rawJson: '{}',
+        plugin: null,
+      })
+      return (
+        <TemplateEditorDialog
+          open
+          editor={editor}
+          formErrors={{}}
+          schemaByKind={new Map()}
+          isSaving={false}
+          onOpenChange={vi.fn()}
+          onEditorChange={setEditor}
+          onFormErrorsChange={vi.fn()}
+          onSave={onSave}
+        />
+      )
+    }
+
+    render(<Harness />)
+
+    const nameInput = screen.getByLabelText('模板名称')
+    expect(nameInput).not.toHaveAttribute('required')
+    expect(nameInput.closest('form')).toHaveAttribute('novalidate')
+
+    await user.click(screen.getByRole('button', { name: '保存' }))
+    expect(onSave).not.toHaveBeenCalled()
+    expect(nameInput).toHaveAttribute('aria-invalid', 'true')
+    expect(nameInput).toHaveFocus()
+    expect(screen.getByText('请输入模板名称')).toBeInTheDocument()
+
+    // Typing clears the inline error
+    await user.type(nameInput, '我的模板')
+    expect(nameInput).not.toHaveAttribute('aria-invalid')
+    expect(screen.queryByText('请输入模板名称')).not.toBeInTheDocument()
   })
 })

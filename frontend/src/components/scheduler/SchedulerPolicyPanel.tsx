@@ -1,3 +1,4 @@
+import * as React from 'react'
 import { Play, RotateCcw, ShieldCheck, TriangleAlert } from 'lucide-react'
 import { Link } from 'react-router'
 import { AutoDeployTemplateField } from '@/components/scheduler/AutoDeployTemplateField'
@@ -14,6 +15,11 @@ import { Callout } from '@/components/ui/Callout'
 import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
 import { Label, SelectField } from '@/components/ui/Input'
 import { ACCOUNT_STATUS_BADGE } from '@/lib/domainLabels'
+import {
+  mergeValidationErrorMaps,
+  updateFieldErrorMap,
+  validatePolicy,
+} from '@/lib/policyValidation'
 import type { SchedulerFormDraft } from '@/stores/draftStore'
 import type { Account, Policy, Preflight, Template } from '@/types/api'
 
@@ -192,6 +198,38 @@ export function SchedulerPolicyPanel({
   onPreflight,
   onStart,
 }: SchedulerPolicyPanelProps) {
+  const [draftErrors, setDraftErrors] = React.useState<Record<string, string>>({})
+  const [resetVersion, setResetVersion] = React.useState(0)
+
+  const handleFieldValidityChange = React.useCallback(
+    (field: string, isValid: boolean, error: string | null) => {
+      setDraftErrors((prev) => updateFieldErrorMap(prev, field, isValid, error))
+    },
+    [],
+  )
+
+  const handleResetToDefault = () => {
+    setDraftErrors({})
+    setResetVersion((v) => v + 1)
+    onResetPolicyToSystemDefault()
+  }
+
+  const handleRestoreLast = () => {
+    setDraftErrors({})
+    setResetVersion((v) => v + 1)
+    onRestoreLastSubmitted()
+  }
+
+  const policyValidation = validatePolicy(draft.policy)
+  const combinedErrors = mergeValidationErrorMaps(policyValidation.errors, draftErrors)
+  const errorMessages = Object.values(combinedErrors)
+  const hasPolicyErrors = errorMessages.length > 0
+  const isActionBlocked =
+    draft.policy.priority.length === 0 ||
+    !activeAccountId ||
+    Boolean(templateIssue) ||
+    hasPolicyErrors
+
   const headerAction =
     isPolicyCustomized || hasLastSubmitted ? (
       <>
@@ -200,14 +238,14 @@ export function SchedulerPolicyPanel({
             type="button"
             variant="secondary"
             size="sm"
-            onClick={onResetPolicyToSystemDefault}
+            onClick={handleResetToDefault}
           >
             <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
             恢复系统默认
           </Button>
         ) : null}
         {hasLastSubmitted ? (
-          <Button type="button" variant="ghost" size="sm" onClick={onRestoreLastSubmitted}>
+          <Button type="button" variant="ghost" size="sm" onClick={handleRestoreLast}>
             <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
             恢复上次
           </Button>
@@ -242,6 +280,8 @@ export function SchedulerPolicyPanel({
         <PolicyTimingBudgetFields
           policy={draft.policy}
           onUpdatePolicy={onUpdatePolicy}
+          onFieldValidityChange={handleFieldValidityChange}
+          resetToken={resetVersion}
           maxWaitId="max-wait"
           maxRateId="max-cu-rate"
           maxRatePlaceholder="不限制（留空）"
@@ -261,6 +301,8 @@ export function SchedulerPolicyPanel({
         <PolicyAdvancedFieldsSection
           policy={draft.policy}
           onUpdatePolicy={onUpdatePolicy}
+          onFieldValidityChange={handleFieldValidityChange}
+          resetToken={resetVersion}
           ids={SCHEDULER_ADVANCED_IDS}
           title="高级策略 (重试退避与全局显存)"
           minVramPlaceholder="不限制（留空）"
@@ -276,13 +318,21 @@ export function SchedulerPolicyPanel({
               请先连接并选择可用的 Google 账号后，再执行预检或开始调度。
             </p>
           ) : null}
+          {hasPolicyErrors && draft.policy.priority.length > 0 ? (
+            <Callout
+              tone="danger"
+              role="alert"
+              size="sm"
+              icon={<TriangleAlert className="h-3.5 w-3.5" />}
+            >
+              <span>请先修正策略参数：{errorMessages[0]}</span>
+            </Callout>
+          ) : null}
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <Button
               variant="secondary"
               size="lg"
-              disabled={
-                draft.policy.priority.length === 0 || !activeAccountId || Boolean(templateIssue)
-              }
+              disabled={isActionBlocked}
               loading={isPreflighting}
               onClick={onPreflight}
             >
@@ -292,12 +342,7 @@ export function SchedulerPolicyPanel({
             <Button
               variant="primary"
               size="lg"
-              disabled={
-                isTaskInFlight ||
-                draft.policy.priority.length === 0 ||
-                !activeAccountId ||
-                Boolean(templateIssue)
-              }
+              disabled={isTaskInFlight || isActionBlocked}
               loading={isStarting}
               onClick={onStart}
             >

@@ -1,3 +1,4 @@
+import * as React from 'react'
 import { RefreshCw, RotateCcw, Save, TriangleAlert } from 'lucide-react'
 import { Link } from 'react-router'
 import { AutoDeployTemplateField } from '@/components/scheduler/AutoDeployTemplateField'
@@ -12,8 +13,17 @@ import { Callout } from '@/components/ui/Callout'
 import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
 import { Checkbox } from '@/components/ui/Input'
 import { Tooltip } from '@/components/ui/Tooltip'
+import {
+  mergeValidationErrorMaps,
+  updateFieldErrorMap,
+  validatePolicy,
+} from '@/lib/policyValidation'
 import type { Policy, Template } from '@/types/api'
-import { formatGpuChain, formatGpuChainWithVram } from './dailyScheduleUtils'
+import {
+  formatGpuChain,
+  formatGpuChainWithVram,
+  type DailyScheduleValidationResult,
+} from './dailyScheduleUtils'
 
 const DAILY_ADVANCED_IDS = {
   section: 'daily-advanced-policy',
@@ -35,6 +45,7 @@ interface DailySchedulePolicyPanelProps {
   draftTemplateCount: number
   templateIssue: BoundTemplateIssue | null
   isTemplateBlockingSave: boolean
+  validation: DailyScheduleValidationResult
   isDirty: boolean
   isSaving: boolean
   submitError: { message: string; isReadOnly: boolean } | null
@@ -131,13 +142,17 @@ function InheritedDefaultPolicyCard({
 function CustomPolicyEditor({
   policy,
   draftPolicy,
+  resetToken,
   onUpdatePolicy,
   onSyncDraftPolicy,
+  onFieldValidityChange,
 }: {
   policy: Policy
   draftPolicy: Policy
+  resetToken: number
   onUpdatePolicy: (patch: Partial<Policy>) => void
   onSyncDraftPolicy: () => void
+  onFieldValidityChange: (field: string, isValid: boolean, error: string | null) => void
 }) {
   return (
     <div className="space-y-3 rounded-lg border border-border-subtle bg-bg-subtle/40 p-3">
@@ -159,6 +174,8 @@ function CustomPolicyEditor({
       <PolicyTimingBudgetFields
         policy={policy}
         onUpdatePolicy={onUpdatePolicy}
+        onFieldValidityChange={onFieldValidityChange}
+        resetToken={resetToken}
         maxWaitId="daily-max-wait"
         maxRateId="daily-max-rate"
         maxRatePlaceholder="不限制 (留空)"
@@ -167,6 +184,8 @@ function CustomPolicyEditor({
       <PolicyAdvancedFieldsSection
         policy={policy}
         onUpdatePolicy={onUpdatePolicy}
+        onFieldValidityChange={onFieldValidityChange}
+        resetToken={resetToken}
         ids={DAILY_ADVANCED_IDS}
         title="高级策略 (重试退避与显存)"
         minVramPlaceholder="不限制"
@@ -174,6 +193,24 @@ function CustomPolicyEditor({
       />
     </div>
   )
+}
+
+function collectDailyBlockingReasons(
+  validation: DailyScheduleValidationResult,
+  useCustomPolicy: boolean,
+  customPolicy: Policy,
+  draftErrors: Record<string, string>,
+): string[] {
+  const reasons: string[] = []
+  if (validation.weekdaysError) reasons.push(validation.weekdaysError)
+  if (validation.startEndError) reasons.push(validation.startEndError)
+  if (validation.timezoneError) reasons.push(validation.timezoneError)
+  if (useCustomPolicy) {
+    const policyValidation = validatePolicy(customPolicy)
+    const combined = mergeValidationErrorMaps(policyValidation.errors, draftErrors)
+    reasons.push(...Object.values(combined))
+  }
+  return reasons
 }
 
 export function DailySchedulePolicyPanel({
@@ -188,6 +225,7 @@ export function DailySchedulePolicyPanel({
   draftTemplateCount,
   templateIssue,
   isTemplateBlockingSave,
+  validation,
   isDirty,
   isSaving,
   submitError,
@@ -198,7 +236,42 @@ export function DailySchedulePolicyPanel({
   onReset,
   onSave,
 }: DailySchedulePolicyPanelProps) {
+  const [draftErrors, setDraftErrors] = React.useState<Record<string, string>>({})
+  const [resetVersion, setResetVersion] = React.useState(0)
+
+  const handleFieldValidityChange = React.useCallback(
+    (field: string, isValid: boolean, error: string | null) => {
+      setDraftErrors((prev) => updateFieldErrorMap(prev, field, isValid, error))
+    },
+    [],
+  )
+
+  const handleToggleCustomPolicy = (checked: boolean) => {
+    if (!checked) setDraftErrors({})
+    onToggleCustomPolicy(checked)
+  }
+
+  const handleReset = () => {
+    setDraftErrors({})
+    setResetVersion((v) => v + 1)
+    onReset()
+  }
+
+  const handleSyncDraft = () => {
+    setDraftErrors({})
+    setResetVersion((v) => v + 1)
+    onSyncDraftPolicy()
+  }
+
   const activeChain = formatGpuChain(useCustomPolicy ? customPolicy : draftPolicy)
+  const blockingReasons = collectDailyBlockingReasons(
+    validation,
+    useCustomPolicy,
+    customPolicy,
+    draftErrors,
+  )
+  const hasValidationErrors = blockingReasons.length > 0
+  const isSaveDisabled = isTemplateBlockingSave || hasValidationErrors
 
   return (
     <Panel
@@ -228,7 +301,7 @@ export function DailySchedulePolicyPanel({
             <Checkbox
               id="daily-override-policy"
               checked={useCustomPolicy}
-              onChange={(e) => onToggleCustomPolicy(e.target.checked)}
+              onChange={(e) => handleToggleCustomPolicy(e.target.checked)}
               className="mt-0.5"
             />
             <span className="text-xs leading-relaxed text-text-secondary">
@@ -240,8 +313,10 @@ export function DailySchedulePolicyPanel({
             <CustomPolicyEditor
               policy={customPolicy}
               draftPolicy={draftPolicy}
+              resetToken={resetVersion}
               onUpdatePolicy={onUpdateCustomPolicy}
-              onSyncDraftPolicy={onSyncDraftPolicy}
+              onSyncDraftPolicy={handleSyncDraft}
+              onFieldValidityChange={handleFieldValidityChange}
             />
           ) : (
             <InheritedDefaultPolicyCard
@@ -266,13 +341,25 @@ export function DailySchedulePolicyPanel({
           </Callout>
         ) : null}
 
+        {hasValidationErrors ? (
+          <Callout
+            tone="danger"
+            role="alert"
+            size="sm"
+            data-testid="daily-schedule-validation-summary"
+            icon={<TriangleAlert className="h-3.5 w-3.5" />}
+          >
+            <span>保存前请先修正：{blockingReasons.join('；')}</span>
+          </Callout>
+        ) : null}
+
         <div className="grid grid-cols-1 gap-2 border-t border-border-subtle pt-3 sm:grid-cols-2">
           <Button
             type="button"
             variant="secondary"
             size="lg"
-            disabled={!isDirty || isSaving}
-            onClick={onReset}
+            disabled={(!isDirty && Object.keys(draftErrors).length === 0) || isSaving}
+            onClick={handleReset}
           >
             <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
             恢复当前生效配置
@@ -281,7 +368,7 @@ export function DailySchedulePolicyPanel({
             type="button"
             variant="primary"
             size="lg"
-            disabled={isTemplateBlockingSave}
+            disabled={isSaveDisabled}
             loading={isSaving}
             onClick={onSave}
           >

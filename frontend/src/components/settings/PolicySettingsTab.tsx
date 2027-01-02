@@ -13,6 +13,12 @@ import { ErrorState, PageLoadingSkeleton } from '@/components/ui/StateViews'
 import { Switch } from '@/components/ui/Switch'
 import { useDashboard, useHealth, useSettings, useUpdateSettings } from '@/hooks'
 import { isConflictError } from '@/lib/domainLabels'
+import {
+  mergeValidationErrorMaps,
+  SETTINGS_BOUNDS,
+  updateFieldErrorMap,
+  validatePolicy,
+} from '@/lib/policyValidation'
 import { cn, getErrorMessage } from '@/lib/utils'
 import {
   computeSettingsFormState,
@@ -26,6 +32,7 @@ import type { Health, Settings } from '@/types/api'
 function StickyPolicySaveBar({
   isDirty,
   isPolicyValid,
+  errorCount,
   showRaiseOnlyHint,
   saveDisabled,
   isSaving,
@@ -34,19 +41,22 @@ function StickyPolicySaveBar({
 }: {
   isDirty: boolean
   isPolicyValid: boolean
+  errorCount: number
   showRaiseOnlyHint: boolean
   saveDisabled: boolean
   isSaving: boolean
   onReset: () => void
   onSave: () => void
 }) {
-  if (!isDirty) return null
+  if (!isDirty && errorCount === 0) return null
 
   const statusHint = showRaiseOnlyHint
     ? { text: '请调高于当前上限后保存', className: 'text-status-warn' }
     : !isPolicyValid
       ? { text: '请至少选择 1 个默认 GPU 后保存', className: 'text-status-danger' }
-      : { text: '调度与成本策略有未保存的修改', className: 'text-text-secondary' }
+      : errorCount > 0
+        ? { text: `有 ${errorCount} 项配置待修正，请修正后再保存`, className: 'text-status-danger' }
+        : { text: '调度与成本策略有未保存的修改', className: 'text-text-secondary' }
 
   return (
     <div
@@ -56,9 +66,15 @@ function StickyPolicySaveBar({
       className="sticky bottom-mobile-nav-offset z-20 mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border-default bg-bg-elevated/95 px-4 py-3 shadow-popover backdrop-blur-md transition-all lg:bottom-4"
     >
       <div className="flex flex-wrap items-center gap-2.5">
-        <Badge tone="warn" dot>
-          未保存更改
-        </Badge>
+        {errorCount > 0 ? (
+          <Badge tone="danger" dot>
+            {errorCount} 项配置待修正
+          </Badge>
+        ) : (
+          <Badge tone="warn" dot>
+            未保存更改
+          </Badge>
+        )}
         <span className={cn('text-xs', statusHint.className)}>{statusHint.text}</span>
       </div>
 
@@ -101,6 +117,22 @@ function PolicySettingsFormPanel({
   onReset: () => void
   onSave: () => void
 }) {
+  const [draftErrors, setDraftErrors] = React.useState<Record<string, string>>({})
+  const [resetVersion, setResetVersion] = React.useState(0)
+
+  const handleFieldValidityChange = React.useCallback(
+    (field: string, isValid: boolean, error: string | null) => {
+      setDraftErrors((prev) => updateFieldErrorMap(prev, field, isValid, error))
+    },
+    [],
+  )
+
+  const handleReset = () => {
+    setDraftErrors({})
+    setResetVersion((v) => v + 1)
+    onReset()
+  }
+
   const lockBannerMessage = getLockBannerMessage(lockMode)
   const {
     otherFieldsLocked,
@@ -110,14 +142,32 @@ function PolicySettingsFormPanel({
     canSaveUnderLock,
     showRaiseOnlyHint,
   } = computeSettingsFormState(data, form, lockMode)
-  const saveDisabled = !isDirty || !isPolicyValid || !canSaveUnderLock || isSaving
+
+  const policyValidation = validatePolicy(form.policy)
+  const combinedErrors = mergeValidationErrorMaps(policyValidation.errors, draftErrors)
+  const errorCount = Object.keys(combinedErrors).length
+  const hasValidationErrors = errorCount > 0
+  const showBar = isDirty || hasValidationErrors
+  const saveDisabled =
+    !isDirty || !isPolicyValid || !canSaveUnderLock || hasValidationErrors || isSaving
 
   return (
-    <div className={cn(isDirty && 'pb-20 lg:pb-4')}>
+    <div className={cn(showBar && 'pb-20 lg:pb-4')}>
       <Panel>
         <PanelHeader
           title="默认调度与成本保护配置"
           description={getSettingsHeaderDescription(effectiveHealth)}
+          action={
+            hasValidationErrors ? (
+              <Badge
+                tone="danger"
+                data-testid="settings-validation-pill"
+                className="border border-status-danger/40"
+              >
+                {errorCount} 项配置待修正
+              </Badge>
+            ) : undefined
+          }
         />
         <PanelBody className="space-y-4">
           {lockBannerMessage ? (
@@ -137,12 +187,17 @@ function PolicySettingsFormPanel({
               <NumberInput
                 id="set-run-mins"
                 className="mono-num"
-                min={15}
+                min={SETTINGS_BOUNDS.runMinutes.min}
                 fallback={120}
                 integer
+                unit="分钟"
+                resetToken={resetVersion}
                 disabled={otherFieldsLocked}
                 value={form.run_minutes}
                 onValueChange={(next) => onUpdateForm({ run_minutes: next })}
+                onValidityChange={(isValid, err) =>
+                  handleFieldValidityChange('run_minutes', isValid, err)
+                }
               />
             </div>
             <div>
@@ -150,11 +205,16 @@ function PolicySettingsFormPanel({
               <NumberInput
                 id="set-max-cu"
                 className="mono-num"
-                min={1}
+                min={SETTINGS_BOUNDS.maxSessionCu.min}
                 fallback={30}
+                unit="CU"
+                resetToken={resetVersion}
                 disabled={sessionCuLocked}
                 value={form.max_session_cu}
                 onValueChange={(next) => onUpdateForm({ max_session_cu: next })}
+                onValidityChange={(isValid, err) =>
+                  handleFieldValidityChange('max_session_cu', isValid, err)
+                }
               />
               {showRaiseOnlyHint ? (
                 <p className="mt-1 text-caption text-status-warn">
@@ -167,11 +227,16 @@ function PolicySettingsFormPanel({
               <NumberInput
                 id="set-reserve-cu"
                 className="mono-num"
-                min={0}
+                min={SETTINGS_BOUNDS.reserveCu.min}
                 fallback={50}
+                unit="CU"
+                resetToken={resetVersion}
                 disabled={otherFieldsLocked}
                 value={form.reserve_cu}
                 onValueChange={(next) => onUpdateForm({ reserve_cu: next })}
+                onValidityChange={(isValid, err) =>
+                  handleFieldValidityChange('reserve_cu', isValid, err)
+                }
               />
             </div>
             <div>
@@ -179,12 +244,17 @@ function PolicySettingsFormPanel({
               <NumberInput
                 id="set-claim-mins"
                 className="mono-num"
-                min={1}
+                min={SETTINGS_BOUNDS.claimMinutes.min}
                 fallback={15}
                 integer
+                unit="分钟"
+                resetToken={resetVersion}
                 disabled={otherFieldsLocked}
                 value={form.claim_minutes}
                 onValueChange={(next) => onUpdateForm({ claim_minutes: next })}
+                onValidityChange={(isValid, err) =>
+                  handleFieldValidityChange('claim_minutes', isValid, err)
+                }
               />
             </div>
           </div>
@@ -237,7 +307,9 @@ function PolicySettingsFormPanel({
           <DefaultPolicyEditor
             policy={form.policy}
             disabled={otherFieldsLocked}
+            resetToken={resetVersion}
             onChange={(nextPolicy) => onUpdateForm({ policy: nextPolicy })}
+            onFieldValidityChange={handleFieldValidityChange}
           />
         </PanelBody>
       </Panel>
@@ -245,10 +317,11 @@ function PolicySettingsFormPanel({
       <StickyPolicySaveBar
         isDirty={isDirty}
         isPolicyValid={isPolicyValid}
+        errorCount={errorCount}
         showRaiseOnlyHint={showRaiseOnlyHint}
         saveDisabled={saveDisabled}
         isSaving={isSaving}
-        onReset={onReset}
+        onReset={handleReset}
         onSave={onSave}
       />
     </div>
