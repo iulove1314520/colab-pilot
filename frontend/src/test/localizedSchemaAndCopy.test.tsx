@@ -203,34 +203,44 @@ describe('Localized schema metadata, pattern hints, instance selector, and templ
     render(
       <MemoryRouter>
         <DeployConfigPanel
-          activeSchema={COMFYUI_SCHEMA}
-          activePilotSessions={[session, unclaimed]}
-          selectedSessionId={session.id}
-          selectedSession={session}
-          matchingTemplates={[]}
-          selectedTemplateId=""
-          selectedTemplate={null}
-          isCustomMode
-          isDirty={false}
-          dirtyKeys={new Set()}
-          templatePlan={plan}
-          draftName=""
-          formValues={{ precision: 'auto', low_vram: false }}
-          formErrors={{}}
-          isMockProvider
-          isSavingTemplate={false}
-          isUpdatingTemplate={false}
-          isClaimingSession={false}
-          isDeploying={false}
-          onSelectSession={vi.fn()}
-          onSelectTemplate={vi.fn()}
-          onResetToSaved={vi.fn()}
-          onDraftNameChange={vi.fn()}
-          onFormValuesChange={vi.fn()}
-          onSaveAsNewTemplate={vi.fn()}
-          onUpdateTemplate={vi.fn()}
-          onClaimSession={vi.fn()}
-          onDeploy={vi.fn()}
+          schema={{
+            activeSchema: COMFYUI_SCHEMA,
+            isMockProvider: true,
+          }}
+          session={{
+            activePilotSessions: [session, unclaimed],
+            selectedSessionId: session.id,
+            selectedSession: session,
+          }}
+          draft={{
+            matchingTemplates: [],
+            selectedTemplateId: '',
+            selectedTemplate: null,
+            isCustomMode: true,
+            isDirty: false,
+            dirtyKeys: new Set(),
+            templatePlan: plan,
+            draftName: '',
+            formValues: { precision: 'auto', low_vram: false },
+            formErrors: {},
+          }}
+          actions={{
+            onSelectSession: vi.fn(),
+            onSelectTemplate: vi.fn(),
+            onResetToSaved: vi.fn(),
+            onDraftNameChange: vi.fn(),
+            onFormValuesChange: vi.fn(),
+            onSaveAsNewTemplate: vi.fn(),
+            onUpdateTemplate: vi.fn(),
+            onClaimSession: vi.fn(),
+            onDeploy: vi.fn(),
+          }}
+          pending={{
+            isSavingTemplate: false,
+            isUpdatingTemplate: false,
+            isClaimingSession: false,
+            isDeploying: false,
+          }}
         />
       </MemoryRouter>,
     )

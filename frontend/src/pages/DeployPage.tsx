@@ -10,52 +10,14 @@ import { UnsavedChangesDialog } from '@/components/ui/UnsavedChangesDialog'
 import { formatApiError } from '@/lib/domainLabels'
 
 export function DeployPage() {
-  const {
-    schemasPage,
-    schemasLoading,
-    schemasError,
-    schemasErrorDetail,
-    refetchSchemas,
-    schemas,
-    activeSchema,
-    activePilotSessions,
-    selectedSessionId,
-    selectedSession,
-    sessionFallbackNotice,
-    matchingTemplates,
-    selectedTemplateId,
-    selectedTemplate,
-    isCustomMode,
-    isDirty,
-    dirtyKeys,
-    unsavedGuard,
-    templatePlan,
-    draftName,
-    setDraftName,
-    formValues,
-    formErrors,
-    currentDeployment,
-    isDeploymentActive,
-    isMockProvider,
-    handleSelectSession,
-    handleSelectKind,
-    handleSelectTemplate,
-    handleResetToSaved,
-    handleFormValuesChange,
-    saveTemplateMutation,
-    updateTemplateMutation,
-    claimSessionMutation,
-    deployMutation,
-    cancelMutation,
-    redeployMutation,
-  } = useDeployWorkflow()
+  const { catalog, session, templateDraft, execution, progress } = useDeployWorkflow()
 
-  if (schemasLoading) return <PageLoadingSkeleton cards={3} />
-  if (schemasError || !schemasPage || !activeSchema) {
+  if (catalog.schemasLoading) return <PageLoadingSkeleton cards={3} />
+  if (catalog.schemasError || !catalog.schemasPage || !templateDraft.activeSchema) {
     return (
       <ErrorState
-        message={formatApiError(schemasErrorDetail, '无法加载应用插件规范，请稍后重试')}
-        onRetry={() => void refetchSchemas()}
+        message={formatApiError(catalog.schemasErrorDetail, '无法加载应用插件规范，请稍后重试')}
+        onRetry={() => void catalog.refetchSchemas()}
       />
     )
   }
@@ -67,7 +29,7 @@ export function DeployPage() {
         description="选择内置插件规范或已保存模板，部署并跟踪分阶段运行日志"
       />
 
-      {isMockProvider ? (
+      {catalog.isMockProvider ? (
         <Callout
           tone="warn"
           icon={<TriangleAlert className="h-3.5 w-3.5" />}
@@ -80,68 +42,78 @@ export function DeployPage() {
       ) : null}
 
       <PluginSchemaCatalog
-        schemas={schemas}
-        selectedKind={activeSchema.kind}
-        isMockProvider={isMockProvider}
-        onSelectKind={handleSelectKind}
+        schemas={catalog.schemas}
+        selectedKind={templateDraft.activeSchema.kind}
+        isMockProvider={catalog.isMockProvider}
+        onSelectKind={templateDraft.handleSelectKind}
       />
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 items-stretch">
         {/* Left 6 cols: Form + Plan Preview + Deploy */}
         <div className="lg:col-span-6">
           <DeployConfigPanel
-            activeSchema={activeSchema}
-            activePilotSessions={activePilotSessions}
-            selectedSessionId={selectedSessionId}
-            selectedSession={selectedSession}
-            sessionFallbackNotice={sessionFallbackNotice}
-            matchingTemplates={matchingTemplates}
-            selectedTemplateId={selectedTemplateId}
-            selectedTemplate={selectedTemplate}
-            isCustomMode={isCustomMode}
-            isDirty={isDirty}
-            dirtyKeys={dirtyKeys}
-            templatePlan={templatePlan}
-            draftName={draftName}
-            formValues={formValues}
-            formErrors={formErrors}
-            isMockProvider={isMockProvider}
-            isSavingTemplate={saveTemplateMutation.isPending}
-            isUpdatingTemplate={updateTemplateMutation.isPending}
-            isClaimingSession={claimSessionMutation.isPending}
-            isDeploying={deployMutation.isPending}
-            pendingDeployMode={deployMutation.pendingMode}
-            onSelectSession={handleSelectSession}
-            onSelectTemplate={handleSelectTemplate}
-            onResetToSaved={handleResetToSaved}
-            onDraftNameChange={setDraftName}
-            onFormValuesChange={handleFormValuesChange}
-            onSaveAsNewTemplate={() => saveTemplateMutation.mutate()}
-            onUpdateTemplate={() => updateTemplateMutation.mutate()}
-            onClaimSession={() => claimSessionMutation.mutate()}
-            onDeploy={(mode) => deployMutation.mutate(mode)}
+            schema={{
+              activeSchema: templateDraft.activeSchema,
+              isMockProvider: catalog.isMockProvider,
+            }}
+            session={{
+              activePilotSessions: session.activePilotSessions,
+              selectedSessionId: session.selectedSessionId,
+              selectedSession: session.selectedSession,
+              fallbackNotice: session.sessionFallbackNotice,
+            }}
+            draft={{
+              matchingTemplates: templateDraft.matchingTemplates,
+              selectedTemplateId: templateDraft.selectedTemplateId,
+              selectedTemplate: templateDraft.selectedTemplate,
+              isCustomMode: templateDraft.isCustomMode,
+              isDirty: templateDraft.isDirty,
+              dirtyKeys: templateDraft.dirtyKeys,
+              templatePlan: templateDraft.templatePlan,
+              draftName: templateDraft.draftName,
+              formValues: templateDraft.formValues,
+              formErrors: templateDraft.formErrors,
+            }}
+            actions={{
+              onSelectSession: session.handleSelectSession,
+              onSelectTemplate: templateDraft.handleSelectTemplate,
+              onResetToSaved: templateDraft.handleResetToSaved,
+              onDraftNameChange: templateDraft.setDraftName,
+              onFormValuesChange: templateDraft.handleFormValuesChange,
+              onSaveAsNewTemplate: () => templateDraft.saveTemplateMutation.mutate(),
+              onUpdateTemplate: () => templateDraft.updateTemplateMutation.mutate(),
+              onClaimSession: () => session.claimSessionMutation.mutate(),
+              onDeploy: (mode) => execution.deployMutation.mutate(mode),
+            }}
+            pending={{
+              isSavingTemplate: templateDraft.saveTemplateMutation.isPending,
+              isUpdatingTemplate: templateDraft.updateTemplateMutation.isPending,
+              isClaimingSession: session.claimSessionMutation.isPending,
+              isDeploying: execution.deployMutation.isPending,
+              pendingDeployMode: execution.deployMutation.pendingMode,
+            }}
           />
         </div>
 
         {/* Right 6 cols: 7-Stage Deployment Progress & Logs */}
         <div className="lg:col-span-6">
           <DeploymentProgressPanel
-            deployment={currentDeployment}
-            activePilotSessions={activePilotSessions}
-            selectedSession={selectedSession}
-            isDeploymentActive={isDeploymentActive}
-            isCancelling={cancelMutation.isPending}
-            isRedeploying={redeployMutation.isPending}
-            onCancel={(id, onSuccess) => cancelMutation.mutate(id, { onSuccess })}
+            deployment={progress.currentDeployment}
+            activePilotSessions={session.activePilotSessions}
+            selectedSession={session.selectedSession}
+            isDeploymentActive={progress.isDeploymentActive}
+            isCancelling={execution.cancelMutation.isPending}
+            isRedeploying={execution.redeployMutation.isPending}
+            onCancel={(id, onSuccess) => execution.cancelMutation.mutate(id, { onSuccess })}
             onRedeploy={(id, sessionId) =>
-              redeployMutation.mutate(sessionId ? { id, session_id: sessionId } : { id })
+              execution.redeployMutation.mutate(sessionId ? { id, session_id: sessionId } : { id })
             }
           />
         </div>
       </div>
 
       <UnsavedChangesDialog
-        guard={unsavedGuard}
+        guard={templateDraft.unsavedGuard}
         title="放弃未保存的部署参数？"
         description="当前部署参数有尚未保存的更改，切换页面、应用或模板将丢失这些修改。"
       />

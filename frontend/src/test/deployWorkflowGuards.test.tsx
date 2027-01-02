@@ -176,19 +176,19 @@ describe('useDeployWorkflow can_save and schema validation guards', () => {
 
     const { result } = renderDeployWorkflowHook()
     await waitFor(() => {
-      expect(result.current.activeSchema?.kind).toBe('comfyui')
-      expect(result.current.selectedTemplate?.id).toBe('tpl_comfyui')
+      expect(result.current.templateDraft.activeSchema?.kind).toBe('comfyui')
+      expect(result.current.templateDraft.selectedTemplate?.id).toBe('tpl_comfyui')
     })
 
     act(() => {
-      result.current.handleFormValuesChange({ port: 99999 })
+      result.current.templateDraft.handleFormValuesChange({ port: 99999 })
     })
     act(() => {
-      result.current.saveTemplateMutation.mutate()
+      result.current.templateDraft.saveTemplateMutation.mutate()
     })
 
     expect(toastErrorSpy).toHaveBeenCalledWith('该应用类型当前不支持保存模板')
-    expect(result.current.formErrors).toEqual({})
+    expect(result.current.templateDraft.formErrors).toEqual({})
     expect(createSpy).not.toHaveBeenCalled()
   })
 
@@ -198,19 +198,19 @@ describe('useDeployWorkflow can_save and schema validation guards', () => {
 
     const { result } = renderDeployWorkflowHook()
     await waitFor(() => {
-      expect(result.current.activeSchema?.kind).toBe('comfyui')
-      expect(result.current.selectedTemplate?.id).toBe('tpl_comfyui')
+      expect(result.current.templateDraft.activeSchema?.kind).toBe('comfyui')
+      expect(result.current.templateDraft.selectedTemplate?.id).toBe('tpl_comfyui')
     })
 
     act(() => {
-      result.current.handleFormValuesChange({ port: 99999 })
+      result.current.templateDraft.handleFormValuesChange({ port: 99999 })
     })
     act(() => {
-      result.current.saveTemplateMutation.mutate()
+      result.current.templateDraft.saveTemplateMutation.mutate()
     })
 
     expect(toastErrorSpy).toHaveBeenCalledWith(FORM_VALIDATION_ERROR_MESSAGE)
-    expect(result.current.formErrors).toEqual({ port: 'port 不能大于 65535' })
+    expect(result.current.templateDraft.formErrors).toEqual({ port: 'port 不能大于 65535' })
     expect(createSpy).not.toHaveBeenCalled()
   })
 
@@ -224,19 +224,19 @@ describe('useDeployWorkflow can_save and schema validation guards', () => {
 
     const { result } = renderDeployWorkflowHook()
     await waitFor(() => {
-      expect(result.current.activeSchema?.kind).toBe('comfyui')
-      expect(result.current.selectedTemplate?.id).toBe('tpl_comfyui')
+      expect(result.current.templateDraft.activeSchema?.kind).toBe('comfyui')
+      expect(result.current.templateDraft.selectedTemplate?.id).toBe('tpl_comfyui')
     })
 
     act(() => {
-      result.current.handleSelectTemplate('')
+      result.current.templateDraft.handleSelectTemplate('')
     })
     await waitFor(() => {
-      expect(result.current.selectedTemplate).toBeNull()
+      expect(result.current.templateDraft.selectedTemplate).toBeNull()
     })
 
     act(() => {
-      result.current.updateTemplateMutation.mutate()
+      result.current.templateDraft.updateTemplateMutation.mutate()
     })
 
     expect(toastErrorSpy).toHaveBeenCalledWith('请先选择要更新的已保存模板')
@@ -253,19 +253,19 @@ describe('useDeployWorkflow can_save and schema validation guards', () => {
 
     const { result } = renderDeployWorkflowHook()
     await waitFor(() => {
-      expect(result.current.activeSchema?.kind).toBe('comfyui')
-      expect(result.current.selectedTemplate?.id).toBe('tpl_comfyui')
+      expect(result.current.templateDraft.activeSchema?.kind).toBe('comfyui')
+      expect(result.current.templateDraft.selectedTemplate?.id).toBe('tpl_comfyui')
     })
 
     act(() => {
-      result.current.handleFormValuesChange({ port: 99999 })
+      result.current.templateDraft.handleFormValuesChange({ port: 99999 })
     })
     act(() => {
-      result.current.updateTemplateMutation.mutate()
+      result.current.templateDraft.updateTemplateMutation.mutate()
     })
 
     expect(toastErrorSpy).toHaveBeenCalledWith('该应用类型当前不支持保存模板')
-    expect(result.current.formErrors).toEqual({})
+    expect(result.current.templateDraft.formErrors).toEqual({})
     expect(updateSpy).not.toHaveBeenCalled()
   })
 
@@ -275,19 +275,19 @@ describe('useDeployWorkflow can_save and schema validation guards', () => {
 
     const { result } = renderDeployWorkflowHook()
     await waitFor(() => {
-      expect(result.current.activeSchema?.kind).toBe('comfyui')
-      expect(result.current.selectedTemplate?.id).toBe('tpl_comfyui')
+      expect(result.current.templateDraft.activeSchema?.kind).toBe('comfyui')
+      expect(result.current.templateDraft.selectedTemplate?.id).toBe('tpl_comfyui')
     })
 
     act(() => {
-      result.current.handleFormValuesChange({ port: 99999 })
+      result.current.templateDraft.handleFormValuesChange({ port: 99999 })
     })
     act(() => {
-      result.current.updateTemplateMutation.mutate()
+      result.current.templateDraft.updateTemplateMutation.mutate()
     })
 
     expect(toastErrorSpy).toHaveBeenCalledWith(FORM_VALIDATION_ERROR_MESSAGE)
-    expect(result.current.formErrors).toEqual({ port: 'port 不能大于 65535' })
+    expect(result.current.templateDraft.formErrors).toEqual({ port: 'port 不能大于 65535' })
     expect(updateSpy).not.toHaveBeenCalled()
   })
 
@@ -296,15 +296,15 @@ describe('useDeployWorkflow can_save and schema validation guards', () => {
 
     const { result } = renderDeployWorkflowHook()
     await waitFor(() => {
-      expect(result.current.activeSchema?.kind).toBe('comfyui')
-      expect(result.current.selectedTemplate?.id).toBe('tpl_comfyui')
+      expect(result.current.templateDraft.activeSchema?.kind).toBe('comfyui')
+      expect(result.current.templateDraft.selectedTemplate?.id).toBe('tpl_comfyui')
     })
 
     act(() => {
-      result.current.handleFormValuesChange({ port: 8456 })
+      result.current.templateDraft.handleFormValuesChange({ port: 8456 })
     })
     act(() => {
-      result.current.updateTemplateMutation.mutate()
+      result.current.templateDraft.updateTemplateMutation.mutate()
     })
 
     await waitFor(() => {
@@ -329,30 +329,30 @@ describe('useDeployWorkflow can_save and schema validation guards', () => {
 
     const { result } = renderDeployWorkflowHook()
     await waitFor(() => {
-      expect(result.current.activeSchema?.kind).toBe('comfyui')
-      expect(result.current.selectedTemplate?.id).toBe('tpl_comfyui')
-      expect(result.current.selectedSessionId).toBe('sess_pilot_01')
+      expect(result.current.templateDraft.activeSchema?.kind).toBe('comfyui')
+      expect(result.current.templateDraft.selectedTemplate?.id).toBe('tpl_comfyui')
+      expect(result.current.session.selectedSessionId).toBe('sess_pilot_01')
     })
 
     // 1. Invalid params + can_save: false -> validation error wins
     act(() => {
-      result.current.handleFormValuesChange({ port: 99999 })
+      result.current.templateDraft.handleFormValuesChange({ port: 99999 })
     })
     act(() => {
-      result.current.deployMutation.mutate('update')
+      result.current.execution.deployMutation.mutate('update')
     })
     await waitFor(() => {
       expect(toastErrorSpy).toHaveBeenCalledWith(FORM_VALIDATION_ERROR_MESSAGE)
     })
-    expect(result.current.formErrors).toEqual({ port: 'port 不能大于 65535' })
+    expect(result.current.templateDraft.formErrors).toEqual({ port: 'port 不能大于 65535' })
 
     // 2. Valid dirty params + can_save: false -> dirty can_save error
     toastErrorSpy.mockClear()
     act(() => {
-      result.current.handleFormValuesChange({ port: 8288 })
+      result.current.templateDraft.handleFormValuesChange({ port: 8288 })
     })
     act(() => {
-      result.current.deployMutation.mutate('update')
+      result.current.execution.deployMutation.mutate('update')
     })
     await waitFor(() => {
       expect(toastErrorSpy).toHaveBeenCalledWith('该应用类型当前不支持保存修改后的配置')
@@ -361,16 +361,16 @@ describe('useDeployWorkflow can_save and schema validation guards', () => {
     // 3. Custom mode + can_save: false -> custom can_save error
     toastErrorSpy.mockClear()
     act(() => {
-      result.current.handleResetToSaved()
+      result.current.templateDraft.handleResetToSaved()
     })
     act(() => {
-      result.current.handleSelectTemplate('')
+      result.current.templateDraft.handleSelectTemplate('')
     })
     await waitFor(() => {
-      expect(result.current.selectedTemplate).toBeNull()
+      expect(result.current.templateDraft.selectedTemplate).toBeNull()
     })
     act(() => {
-      result.current.deployMutation.mutate()
+      result.current.execution.deployMutation.mutate()
     })
     await waitFor(() => {
       expect(toastErrorSpy).toHaveBeenCalledWith('该应用类型当前不支持保存自定义配置')

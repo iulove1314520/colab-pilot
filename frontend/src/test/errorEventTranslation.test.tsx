@@ -541,34 +541,44 @@ describe('Domain UI panels translate ErrorCode fields without raw tokens', () =>
 
     renderWithProviders(
       <DeployConfigPanel
-        activeSchema={schema}
-        activePilotSessions={[]}
-        selectedSessionId=""
-        selectedSession={null}
-        matchingTemplates={[]}
-        selectedTemplateId=""
-        selectedTemplate={null}
-        isCustomMode={true}
-        isDirty={false}
-        dirtyKeys={new Set()}
-        templatePlan={plan}
-        draftName=""
-        formValues={{}}
-        formErrors={{}}
-        isMockProvider={true}
-        isSavingTemplate={false}
-        isUpdatingTemplate={false}
-        isClaimingSession={false}
-        isDeploying={false}
-        onSelectSession={vi.fn()}
-        onSelectTemplate={vi.fn()}
-        onResetToSaved={vi.fn()}
-        onDraftNameChange={vi.fn()}
-        onFormValuesChange={vi.fn()}
-        onSaveAsNewTemplate={vi.fn()}
-        onUpdateTemplate={vi.fn()}
-        onClaimSession={vi.fn()}
-        onDeploy={vi.fn()}
+        schema={{
+          activeSchema: schema,
+          isMockProvider: true,
+        }}
+        session={{
+          activePilotSessions: [],
+          selectedSessionId: '',
+          selectedSession: null,
+        }}
+        draft={{
+          matchingTemplates: [],
+          selectedTemplateId: '',
+          selectedTemplate: null,
+          isCustomMode: true,
+          isDirty: false,
+          dirtyKeys: new Set(),
+          templatePlan: plan,
+          draftName: '',
+          formValues: {},
+          formErrors: {},
+        }}
+        actions={{
+          onSelectSession: vi.fn(),
+          onSelectTemplate: vi.fn(),
+          onResetToSaved: vi.fn(),
+          onDraftNameChange: vi.fn(),
+          onFormValuesChange: vi.fn(),
+          onSaveAsNewTemplate: vi.fn(),
+          onUpdateTemplate: vi.fn(),
+          onClaimSession: vi.fn(),
+          onDeploy: vi.fn(),
+        }}
+        pending={{
+          isSavingTemplate: false,
+          isUpdatingTemplate: false,
+          isClaimingSession: false,
+          isDeploying: false,
+        }}
       />,
     )
 
