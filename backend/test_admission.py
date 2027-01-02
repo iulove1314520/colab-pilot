@@ -72,10 +72,21 @@ def test_external_preflight(tmp_path, monkeypatch):
 def test_cooldown_restart(tmp_path, monkeypatch):
     seen = fake_google(monkeypatch, 429)
     with live_client(tmp_path, monkeypatch) as c:
-        authorize(c)
-        assert c.get("/api/v1/accounts").status_code == 429
+        account_id = authorize(c)
+        res = c.get("/api/v1/accounts")
+        assert res.status_code == 200
+        assert res.json()["items"][0]["status"] == "unavailable"
     with live_client(tmp_path, monkeypatch) as c:
-        assert c.get("/api/v1/accounts").status_code == 429
+        res = c.get("/api/v1/accounts")
+        assert res.status_code == 200
+        assert res.json()["items"][0]["status"] == "unavailable"
+        preflight = c.post(
+            CHECK,
+            json={"account_id": account_id},
+            headers={"Idempotency-Key": "cooldown-restart-check"},
+        )
+        assert preflight.status_code == 429
+        assert preflight.json()["code"] == "rate_limited"
         assert len(seen) == 2
 
 

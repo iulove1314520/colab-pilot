@@ -139,7 +139,8 @@ async def _read_dashboard(mode: str, db, access, request: Request) -> Dashboard:
     if not db:
         return assemble_dashboard(health=info)
     if access:
-        account, _ = await asyncio.to_thread(access.read)
+        read_fn = getattr(access, "read_degraded", access.read)
+        account, _ = await asyncio.to_thread(read_fn)
         return await asyncio.to_thread(_read_colab_dashboard, db, info, account)
     return await asyncio.to_thread(_read_mock_dashboard, db, info)
 
