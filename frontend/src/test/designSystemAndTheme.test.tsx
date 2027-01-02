@@ -3,7 +3,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { App } from '@/App'
 import { cleanupSystemThemeListener, useUiStore } from '@/stores/uiStore'
 import indexHtmlRaw from '../../index.html?raw'
-import tokensCssRaw from '../styles/tokens.css?raw'
+
+async function readLocalTextFile(relativePath: string): Promise<string> {
+  const fsModuleId = 'node:fs'
+  const fs = (await import(/* @vite-ignore */ fsModuleId)) as {
+    readFileSync: (path: URL, encoding: 'utf8') => string
+  }
+  return fs.readFileSync(new URL(relativePath, import.meta.url), 'utf8')
+}
 
 const toasterThemeSpy = vi.fn()
 
@@ -123,7 +130,8 @@ const PROD_TSX_FILES = import.meta.glob('/src/**/*.tsx', {
 }) as Record<string, string>
 
 describe('Design System v2 WCAG 2.1 AA contrast and static token audit', () => {
-  it('passes WCAG 2.1 AA across all 52 semantic text and interactive border token pairs in both themes', () => {
+  it('passes WCAG 2.1 AA across all 52 semantic text and interactive border token pairs in both themes', async () => {
+    const tokensCssRaw = await readLocalTextFile('../styles/tokens.css')
     const [darkBlock, lightBlock] = tokensCssRaw.split(/\.light\s*\{/)
     expect(darkBlock).toBeTruthy()
     expect(lightBlock).toBeTruthy()
