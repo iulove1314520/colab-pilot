@@ -11,7 +11,7 @@
     "build:vite": "vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint .",
+    "lint": "eslint . --max-warnings 0",
     "test": "vitest run",
     "openapi:gen": "openapi-typescript ../contracts/openapi.json -o src/types/openapi.generated.ts",
     "openapi:check": "node scripts/check-openapi-types.mjs"
