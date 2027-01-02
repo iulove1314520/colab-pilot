@@ -36,13 +36,7 @@ import {
 import { formatApiError, KIND_LABELS } from '@/lib/domainLabels'
 import { cn, downloadFile } from '@/lib/utils'
 import { sanitizeNonSensitiveParams, useDraftStore } from '@/stores/draftStore'
-import type {
-  ErrorCode,
-  Kind,
-  ScalarParamValue,
-  Template,
-  TemplateInput,
-} from '@/types/api'
+import type { ErrorCode, Kind, ScalarParamValue, Template, TemplateInput } from '@/types/api'
 
 type KindFilter = 'all' | Kind
 
@@ -67,7 +61,7 @@ export function TemplatesPage() {
   const [kindFilter, setKindFilter] = React.useState<KindFilter>('all')
   const fileInputRef = React.useRef<HTMLInputElement>(null)
 
-  const { data: page, isLoading, isError, refetch } = useTemplates()
+  const { data: page, isLoading, isError, error, refetch } = useTemplates()
   const { data: schemasPage, isLoading: schemasLoading } = usePluginSchemas()
   const { data: autoSchedule } = useAutoSchedule()
   const schemasLoaded = Boolean(schemasPage)
@@ -92,17 +86,17 @@ export function TemplatesPage() {
       toast.success(editor.id ? '模板已更新' : '新模板已创建')
       setEditorOpen(false)
     },
-    onError: (err) => toast.error(err instanceof Error ? err.message : '保存模板失败'),
+    onError: (err) => toast.error(formatApiError(err, '保存模板失败')),
   })
 
   const copyMutation = useCopyTemplate({
     onSuccess: () => toast.success('已复制模板'),
-    onError: (err) => toast.error(err instanceof Error ? err.message : '复制模板失败'),
+    onError: (err) => toast.error(formatApiError(err, '复制模板失败')),
   })
 
   const defaultMutation = useSetDefaultTemplate({
     onSuccess: () => toast.success('已设为默认模板'),
-    onError: (err) => toast.error(err instanceof Error ? err.message : '设为默认模板失败'),
+    onError: (err) => toast.error(formatApiError(err, '设为默认模板失败')),
   })
 
   const deleteMutation = useDeleteTemplate({
@@ -163,7 +157,7 @@ export function TemplatesPage() {
       )
       toast.success(`已导出模板「${tpl.name}」（不含 ID 与凭据）`)
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : '导出失败')
+      toast.error(formatApiError(err, '导出失败'))
     } finally {
       setExportingId(null)
     }
@@ -192,7 +186,7 @@ export function TemplatesPage() {
       })
       toast.success(`已导入模板「${parsed.name}」`)
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : '导入失败：JSON 格式无效')
+      toast.error(formatApiError(err, '导入失败：JSON 格式无效'))
     } finally {
       e.target.value = ''
     }
@@ -215,7 +209,9 @@ export function TemplatesPage() {
   }
 
   if (isLoading) return <PageLoadingSkeleton cards={3} />
-  if (isError || !page) return <ErrorState onRetry={() => void refetch()} />
+  if (isError || !page) {
+    return <ErrorState message={formatApiError(error, '无法加载部署模板列表，请稍后重试')} onRetry={() => void refetch()} />
+  }
 
   const templates = page.items
   const normalizedQuery = searchQuery.trim().toLowerCase()

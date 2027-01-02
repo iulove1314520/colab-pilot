@@ -1,6 +1,7 @@
 import { clsx, type ClassValue } from 'clsx'
 import { twMerge } from 'tailwind-merge'
 import { formatErrorCode } from '@/lib/domainLabels'
+import { classifyBrowserError } from '@/lib/errorFormatting'
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
@@ -16,6 +17,8 @@ export function getErrorMessage(error: unknown): string | undefined {
     const retryAfterSeconds = typeof rawRetry === 'number' ? rawRetry : null
     return formatErrorCode((error as { code: string }).code, { retryAfterSeconds })
   }
+  const browserCode = classifyBrowserError(error)
+  if (browserCode) return formatErrorCode(browserCode)
   if (!error.message) return undefined
   return formatErrorCode(error.message)
 }

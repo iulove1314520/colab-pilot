@@ -12,14 +12,14 @@ import { NumberInput } from '@/components/ui/NumberInput'
 import { ErrorState, PageLoadingSkeleton } from '@/components/ui/StateViews'
 import { Switch } from '@/components/ui/Switch'
 import { useDashboard, useHealth, useSettings, useUpdateSettings } from '@/hooks'
-import { isConflictError } from '@/lib/domainLabels'
+import { formatApiError, isConflictError } from '@/lib/domainLabels'
 import {
   mergeValidationErrorMaps,
   SETTINGS_BOUNDS,
   updateFieldErrorMap,
   validatePolicy,
 } from '@/lib/policyValidation'
-import { cn, getErrorMessage } from '@/lib/utils'
+import { cn } from '@/lib/utils'
 import {
   computeSettingsFormState,
   getLockBannerMessage,
@@ -359,7 +359,7 @@ export function PolicySettingsTab({
         void refetchDashboard()
         return
       }
-      toast.error(err instanceof Error ? err.message : '保存设置失败')
+      toast.error(formatApiError(err, '保存设置失败'))
     },
   })
 
@@ -375,7 +375,7 @@ export function PolicySettingsTab({
   if (isError || !data || !form) {
     return (
       <ErrorState
-        message={getErrorMessage(error)}
+        message={formatApiError(error, '无法加载系统设置，请稍后重试')}
         onRetry={() => void refetch()}
       />
     )

@@ -7,13 +7,14 @@ import { Callout } from '@/components/ui/Callout'
 import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { Input, Label } from '@/components/ui/Input'
+import { InlineErrorBanner } from '@/components/ui/StateViews'
 import {
   useDeletePasskey,
   usePasskeyRegisterOptions,
   usePasskeys,
   useVerifyPasskeyRegister,
 } from '@/hooks'
-import type { BadgeTone } from '@/lib/domainLabels'
+import { formatApiError, type BadgeTone } from '@/lib/domainLabels'
 import { formatDateTime } from '@/lib/utils'
 import {
   isWebAuthnSupported,
@@ -60,20 +61,36 @@ function getPasskeyCapabilityState(
 
 export function SecuritySettingsTab() {
   const passkeySupported = useAuthStore((s) => s.passkeySupported)
+  const setPasskeyRegistered = useAuthStore((s) => s.setPasskeyRegistered)
   const passkeyCapability = getPasskeyCapabilityState(passkeySupported, isWebAuthnSupported())
 
-  const { data: passkeysPage, isLoading: passkeysLoading } = usePasskeys()
+  const {
+    data: passkeysPage,
+    isLoading: passkeysLoading,
+    isError: passkeysError,
+    error: passkeysErr,
+    refetch: refetchPasskeys,
+    isFetching: passkeysFetching,
+  } = usePasskeys()
   const [passkeyLabel, setPasskeyLabel] = React.useState('1Password Passkey')
   const [registeringPasskey, setRegisteringPasskey] = React.useState(false)
   const [deletePasskeyTarget, setDeletePasskeyTarget] =
     React.useState<PasskeySummary | null>(null)
 
+  React.useEffect(() => {
+    if (passkeysPage && !passkeysError) {
+      setPasskeyRegistered(passkeysPage.items.length > 0)
+    }
+  }, [passkeysPage, passkeysError, setPasskeyRegistered])
+
   const deletePasskeyMutation = useDeletePasskey({
-    onSuccess: () => {
+    onSuccess: (_ack, deletedId) => {
+      const remaining = (passkeysPage?.items ?? []).filter((pk) => pk.id !== deletedId).length
+      setPasskeyRegistered(remaining > 0)
       setDeletePasskeyTarget(null)
       toast.info('已删除该 Passkey')
     },
-    onError: (err) => toast.error(err instanceof Error ? err.message : '删除 Passkey 失败'),
+    onError: (err) => toast.error(formatApiError(err, '删除 Passkey 失败')),
   })
 
   const registerOptionsMutation = usePasskeyRegisterOptions()
@@ -100,13 +117,14 @@ export function SecuritySettingsTab() {
         credential: serialized,
         label: passkeyLabel.trim() || '1Password Passkey',
       })
+      setPasskeyRegistered(true)
       setPasskeyLabel('1Password Passkey')
       toast.success('新 Passkey 已绑定，下次可一键登录')
     } catch (err) {
       if (err instanceof DOMException && err.name === 'NotAllowedError') {
         toast.info('已取消 Passkey 注册')
       } else {
-        toast.error(err instanceof Error ? err.message : '绑定 Passkey 失败')
+        toast.error(formatApiError(err, '绑定 Passkey 失败'))
       }
     } finally {
       setRegisteringPasskey(false)
@@ -162,12 +180,24 @@ export function SecuritySettingsTab() {
           </div>
 
           <div className="rounded-md border border-border-subtle divide-y divide-border-subtle">
+            {passkeysError ? (
+              <div className="p-3">
+                <InlineErrorBanner
+                  title="Passkey 列表加载失败"
+                  message={formatApiError(passkeysErr, '无法加载已绑定的 Passkey 列表，请重试')}
+                  onRetry={() => void refetchPasskeys()}
+                  isRetrying={passkeysFetching}
+                />
+              </div>
+            ) : null}
             {passkeysLoading ? (
               <div className="px-3.5 py-4 text-xs text-text-tertiary">正在加载已绑定列表...</div>
             ) : items.length === 0 ? (
-              <div className="px-3.5 py-5 text-center text-xs text-text-tertiary">
-                尚未绑定任何 Passkey；绑定后可在登录页一键免密登录。
-              </div>
+              passkeysError ? null : (
+                <div className="px-3.5 py-5 text-center text-xs text-text-tertiary">
+                  尚未绑定任何 Passkey；绑定后可在登录页一键免密登录。
+                </div>
+              )
             ) : (
               items.map((pk) => (
                 <div

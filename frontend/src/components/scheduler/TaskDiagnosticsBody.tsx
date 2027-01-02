@@ -13,8 +13,9 @@ import {
 } from '@/components/ui/DataTable'
 import { EMPTY_LOGS } from '@/components/ui/logConstants'
 import { LogViewer } from '@/components/ui/LogViewer'
+import { InlineErrorBanner } from '@/components/ui/StateViews'
 import { useTaskAttempts, useTaskLogs } from '@/hooks'
-import { formatErrorCode, TASK_STATE_BADGE } from '@/lib/domainLabels'
+import { formatApiError, formatErrorCode, TASK_STATE_BADGE } from '@/lib/domainLabels'
 import { formatCountdown, formatDateTime, formatDurationSeconds } from '@/lib/utils'
 import type { AttemptRecord, Page, Task } from '@/types/api'
 
@@ -39,10 +40,24 @@ function formatAllocationResult(att: AttemptRecord): string {
 interface AttemptsTableProps {
   attemptsPage: Page<AttemptRecord> | undefined
   attemptsPageIdx: number
+  isLoading: boolean
+  isError: boolean
+  errorMessage?: string
+  isRetrying: boolean
+  onRetry: () => void
   onPageChange: (nextIdx: number) => void
 }
 
-function AttemptsTable({ attemptsPage, attemptsPageIdx, onPageChange }: AttemptsTableProps) {
+function AttemptsTable({
+  attemptsPage,
+  attemptsPageIdx,
+  isLoading,
+  isError,
+  errorMessage,
+  isRetrying,
+  onRetry,
+  onPageChange,
+}: AttemptsTableProps) {
   const total = attemptsPage?.total ?? 0
   const items = attemptsPage?.items ?? []
   const totalPages = Math.ceil(total / ATTEMPTS_LIMIT)
@@ -51,7 +66,7 @@ function AttemptsTable({ attemptsPage, attemptsPageIdx, onPageChange }: Attempts
     <div className="overflow-hidden rounded-lg border border-border-subtle bg-bg-inset">
       <div className="flex items-center justify-between border-b border-border-subtle bg-bg-subtle/60 px-3 py-2 text-xs">
         <span className="font-medium text-text-secondary">
-          各次尝试记录（共 {total} 次）
+          {isError && !attemptsPage ? '各次尝试记录' : `各次尝试记录（共 ${total} 次）`}
         </span>
         {total > ATTEMPTS_LIMIT ? (
           <div className="flex items-center gap-1">
@@ -79,10 +94,22 @@ function AttemptsTable({ attemptsPage, attemptsPageIdx, onPageChange }: Attempts
           </div>
         ) : null}
       </div>
+      {isError ? (
+        <div className="p-3">
+          <InlineErrorBanner
+            title="尝试记录加载失败"
+            message={errorMessage}
+            onRetry={onRetry}
+            isRetrying={isRetrying}
+          />
+        </div>
+      ) : null}
       {items.length === 0 ? (
-        <p className="px-3 py-4 text-center text-xs text-text-tertiary">
-          暂无尝试记录（旧版本任务可能无完整尝试历史）
-        </p>
+        isError ? null : (
+          <p className="px-3 py-4 text-center text-xs text-text-tertiary">
+            {isLoading ? '正在加载尝试记录...' : '暂无尝试记录（旧版本任务可能无完整尝试历史）'}
+          </p>
+        )
       ) : (
         <DataTable density="compact">
           <DataTableHeader className="bg-transparent">
@@ -188,11 +215,25 @@ export function TaskDiagnosticsBody({ task, isTaskInFlight }: TaskDiagnosticsBod
 
   const pollInterval = isTaskInFlight ? undefined : false
 
-  const { data: taskLogsPage } = useTaskLogs(task.id, {
+  const {
+    data: taskLogsPage,
+    isLoading: taskLogsLoading,
+    isError: taskLogsError,
+    error: taskLogsErr,
+    refetch: refetchTaskLogs,
+    isFetching: taskLogsFetching,
+  } = useTaskLogs(task.id, {
     refetchInterval: pollInterval,
   })
 
-  const { data: attemptsPage } = useTaskAttempts(
+  const {
+    data: attemptsPage,
+    isLoading: attemptsLoading,
+    isError: attemptsError,
+    error: attemptsErr,
+    refetch: refetchAttempts,
+    isFetching: attemptsFetching,
+  } = useTaskAttempts(
     task.id,
     {
       limit: ATTEMPTS_LIMIT,
@@ -218,11 +259,25 @@ export function TaskDiagnosticsBody({ task, isTaskInFlight }: TaskDiagnosticsBod
         logs={taskLogsPage?.items ?? EMPTY_LOGS}
         title={isTaskInFlight ? '调度器实时日志' : '调度器任务日志'}
         maxHeightClass="max-h-52"
+        isLoading={taskLogsLoading}
+        isError={taskLogsError}
+        errorMessage={
+          taskLogsError ? formatApiError(taskLogsErr, '无法加载调度器日志，请重试') : undefined
+        }
+        onRetry={() => void refetchTaskLogs()}
+        isRetrying={taskLogsFetching}
       />
 
       <AttemptsTable
         attemptsPage={attemptsPage}
         attemptsPageIdx={attemptsPageIdx}
+        isLoading={attemptsLoading}
+        isError={attemptsError}
+        errorMessage={
+          attemptsError ? formatApiError(attemptsErr, '无法加载尝试记录，请重试') : undefined
+        }
+        isRetrying={attemptsFetching}
+        onRetry={() => void refetchAttempts()}
         onPageChange={setAttemptsPageIdx}
       />
     </div>

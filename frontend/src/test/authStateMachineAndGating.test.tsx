@@ -106,9 +106,10 @@ describe('Auth state machine, startup outage retry, and non-destructive re-auth 
       </QueryClientProvider>,
     )
 
-    // Network error -> backend_unreachable screen instead of LoginScreen
+    // Network error -> backend_unreachable screen with localized Chinese copy instead of raw English leak
     expect(await screen.findByText('无法连接到后端服务')).toBeInTheDocument()
-    expect(screen.getByText('Failed to fetch')).toBeInTheDocument()
+    expect(screen.getByText('网络连接异常，请检查网络或稍后重试')).toBeInTheDocument()
+    expect(screen.queryByText(/Failed to fetch/i)).not.toBeInTheDocument()
     expect(screen.queryByLabelText('Operator Token')).not.toBeInTheDocument()
     expect(useAuthStore.getState().authStatus).toBe('backend_unreachable')
 

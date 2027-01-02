@@ -171,12 +171,7 @@ export function useSchedulerWorkflow(activeTab: 'immediate' | 'daily' = 'immedia
       ? draft.accountId
       : (accounts[0]?.id ?? '')
 
-  const {
-    data: gpusPage,
-    isLoading: gpusLoading,
-    isError: gpusError,
-    refetch: refetchGpus,
-  } = useGpus(activeAccountId || undefined)
+  const { data: gpusPage, isLoading: gpusLoading, isError: gpusError, error: gpusErrorDetail, refetch: refetchGpus } = useGpus(activeAccountId || undefined)
 
   const { data: gpuAnalytics } = useAnalytics({ group_by: 'gpu' })
 
@@ -366,6 +361,7 @@ export function useSchedulerWorkflow(activeTab: 'immediate' | 'daily' = 'immedia
     gpusPage,
     gpusLoading,
     gpusError,
+    gpusErrorDetail,
     refetchGpus,
     hardwareList,
     statsByGpu,

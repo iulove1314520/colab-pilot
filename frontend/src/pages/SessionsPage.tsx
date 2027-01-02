@@ -1,22 +1,19 @@
 import * as React from 'react'
-import {
-  Lock,
-  Shield,
-  Terminal,
-  TriangleAlert,
-} from 'lucide-react'
+import { Lock, Shield, Terminal } from 'lucide-react'
 import { Link } from 'react-router'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { SessionActionToolbar } from '@/components/sessions/SessionActionToolbar'
+import {
+  MetricsStaleBanner,
+  SessionDeadlineCountdown,
+} from '@/components/sessions/SessionTelemetryBanners'
 import { StopSessionConfirmDialog } from '@/components/sessions/StopSessionConfirmDialog'
 import {
   canMutateSession,
-  getSessionDeadlineCountdown,
   useSessionLifecycleActions,
 } from '@/components/sessions/useSessionLifecycleActions'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
-import { Callout } from '@/components/ui/Callout'
 import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
 import {
   DataTable,
@@ -42,6 +39,7 @@ import {
   useSessions,
 } from '@/hooks'
 import {
+  formatApiError,
   getMetricsSourceBadge,
   RATE_SOURCE_LABEL,
   SESSION_ACCESS_LABEL,
@@ -53,7 +51,6 @@ import {
 import { getVramUsageGb } from '@/lib/telemetry'
 import {
   cn,
-  formatCountdown,
   formatCu,
   formatCuRate,
   formatDateTime,
@@ -61,71 +58,6 @@ import {
   formatRelativeTime,
 } from '@/lib/utils'
 import { useDraftStore } from '@/stores/draftStore'
-
-const METRICS_STALE_SECONDS = 60
-
-function isMetricsStale(sampledAt: string | null | undefined, nowMs: number): boolean {
-  if (!sampledAt) return false
-  return Math.floor((nowMs - new Date(sampledAt).getTime()) / 1000) > METRICS_STALE_SECONDS
-}
-
-interface SessionDeadlineCountdownProps {
-  claimBy: string | null
-  stopAt: string | null
-}
-
-const SessionDeadlineCountdown = React.memo(function SessionDeadlineCountdown({
-  claimBy,
-  stopAt,
-}: SessionDeadlineCountdownProps) {
-  const hasDeadline = Boolean(claimBy || stopAt)
-  const [nowMs, setNowMs] = React.useState(() => Date.now())
-
-  React.useEffect(() => {
-    if (!hasDeadline) return
-    const id = setInterval(() => setNowMs(Date.now()), 1000)
-    return () => clearInterval(id)
-  }, [hasDeadline])
-
-  const deadline = getSessionDeadlineCountdown(claimBy, stopAt, nowMs)
-  return (
-    <>
-      {deadline.seconds !== null
-        ? `${deadline.label} ${formatCountdown(deadline.seconds)}`
-        : '--'}
-    </>
-  )
-})
-
-interface MetricsStaleBannerProps {
-  isError: boolean
-  sampledAt: string | null | undefined
-}
-
-const MetricsStaleBanner = React.memo(function MetricsStaleBanner({
-  isError,
-  sampledAt,
-}: MetricsStaleBannerProps) {
-  const [nowMs, setNowMs] = React.useState(() => Date.now())
-
-  React.useEffect(() => {
-    if (isError || !sampledAt) return
-    const id = setInterval(() => setNowMs(Date.now()), 1000)
-    return () => clearInterval(id)
-  }, [isError, sampledAt])
-
-  if (!isError && !isMetricsStale(sampledAt, nowMs)) return null
-
-  return (
-    <Callout tone="warn" role="status" icon={<TriangleAlert className="h-3.5 w-3.5" />}>
-      <span>
-        {isError
-          ? '监控刷新失败，以下读数为历史快照（已过期，非实时值）。'
-          : `以下读数为历史快照（采样时间已超过 ${METRICS_STALE_SECONDS} 秒，非实时值）。`}
-      </span>
-    </Callout>
-  )
-})
 
 export function SessionsPage() {
   const [selectedId, setSelectedId] = React.useState<string | null>(null)
@@ -137,6 +69,7 @@ export function SessionsPage() {
     data: sessionsPage,
     isLoading,
     isError,
+    error,
     refetch,
     isFetching,
   } = useSessions()
@@ -151,13 +84,27 @@ export function SessionsPage() {
   // Poll GET /api/v1/sessions/{id}/metrics every 15s while visible (no WS event for sidecar files)
   const metricsQuery = useSessionMetrics(activeSession?.id)
 
-  const { data: logsPage } = useSessionLogs(activeSession?.id)
+  const {
+    data: logsPage,
+    isLoading: logsLoading,
+    isError: logsError,
+    error: logsErr,
+    refetch: refetchLogs,
+    isFetching: logsFetching,
+  } = useSessionLogs(activeSession?.id)
 
   const { claimMutation, extendMutation, stopMutation, stopTarget, setStopTarget } =
     useSessionLifecycleActions()
 
   if (isLoading) return <PageLoadingSkeleton cards={3} />
-  if (isError || !sessionsPage) return <ErrorState onRetry={() => void refetch()} />
+  if (isError || !sessionsPage) {
+    return (
+      <ErrorState
+        message={formatApiError(error, '无法加载运行实例列表，请稍后重试')}
+        onRetry={() => void refetch()}
+      />
+    )
+  }
 
   if (sessions.length === 0) {
     return (
@@ -430,6 +377,11 @@ export function SessionsPage() {
             logs={logsPage?.items ?? EMPTY_LOGS}
             title={`实例日志 · ${activeSession.id}`}
             maxHeightClass="max-h-96"
+            isLoading={logsLoading}
+            isError={logsError}
+            errorMessage={formatApiError(logsErr, '无法加载实例日志，请重试')}
+            onRetry={() => void refetchLogs()}
+            isRetrying={logsFetching}
           />
         </div>
       ) : null}
