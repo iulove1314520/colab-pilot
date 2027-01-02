@@ -1,7 +1,8 @@
-import { Lock, Send, ShieldCheck } from 'lucide-react'
+import { Lock, Send, ShieldCheck, TriangleAlert } from 'lucide-react'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
+import { Callout } from '@/components/ui/Callout'
 import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
 import { ErrorState, PageLoadingSkeleton } from '@/components/ui/StateViews'
 import { Switch } from '@/components/ui/Switch'
@@ -95,6 +96,38 @@ export function TelegramSettingsTab() {
           }
         />
         <PanelBody className="space-y-4">
+          {!data.configured ? (
+            <Callout
+              data-testid="telegram-setup-checklist"
+              tone="warn"
+              icon={<TriangleAlert className="h-3.5 w-3.5" />}
+              title="服务端尚未配置 Telegram 凭据"
+            >
+              <p className="mt-1 text-xs text-text-secondary">
+                请按以下步骤在部署环境的服务端配置环境变量后重启服务，再返回本页测试连通性：
+              </p>
+              <ol className="mt-2 list-decimal space-y-1.5 pl-4 text-xs text-text-primary">
+                <li>
+                  通过 Telegram <code className="rounded-2xs bg-bg-inset px-1 py-0.5 font-mono text-caption">@BotFather</code>{' '}
+                  创建机器人并获取 Token，在服务端配置{' '}
+                  <code className="rounded-2xs bg-bg-inset px-1 py-0.5 font-mono text-caption">PILOT_BOT_TOKEN</code>{' '}
+                  或密钥文件路径{' '}
+                  <code className="rounded-2xs bg-bg-inset px-1 py-0.5 font-mono text-caption">PILOT_BOT_TOKEN_FILE</code>。
+                </li>
+                <li>
+                  设置允许控制与接收通知的白名单正整数用户 ID：{' '}
+                  <code className="rounded-2xs bg-bg-inset px-1 py-0.5 font-mono text-caption">PILOT_TELEGRAM_USER_ID</code>
+                  （可选配置{' '}
+                  <code className="rounded-2xs bg-bg-inset px-1 py-0.5 font-mono text-caption">PILOT_TIMEZONE</code>{' '}
+                  指定定时命令时区，如 <code className="rounded-2xs bg-bg-inset px-1 py-0.5 font-mono text-caption">Asia/Taipei</code>）。
+                </li>
+                <li>
+                  重启后端服务使环境变量生效，刷新本页确认「服务端凭据」变为「已配置」后，再点击「发送测试消息」验证连通性。
+                </li>
+              </ol>
+            </Callout>
+          ) : null}
+
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div className="rounded-md border border-border-subtle bg-bg-subtle/40 px-3.5 py-3">
               <div className="text-caption text-text-tertiary">服务端凭据</div>

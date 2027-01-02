@@ -32,6 +32,7 @@ function ImmediateTaskWorkspace({
     draft,
     isPolicyCustomized,
     systemDefaultPolicy,
+    claimMinutes,
     settingsLoading,
     settingsError,
     lastSubmitted,
@@ -48,6 +49,7 @@ function ImmediateTaskWorkspace({
     draftTemplateCount,
     templateIssue,
     activeTask,
+    allocatedSession,
     isTaskInFlight,
     preflightResult,
     updateDraft,
@@ -106,6 +108,8 @@ function ImmediateTaskWorkspace({
           {dismissedTaskId !== finishedTask.id ? (
             <FinishedTaskBanner
               task={finishedTask}
+              allocatedSession={allocatedSession}
+              claimMinutes={claimMinutes}
               onOpenDiagnostics={() => setDiagnosticsDrawerOpen(true)}
               onDismiss={() => setDismissedTaskId(finishedTask.id)}
             />

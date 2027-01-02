@@ -10,6 +10,7 @@ import {
   usePauseTask,
   usePreflightScheduler,
   useResumeTask,
+  useSessions,
   useSettings,
   useTasks,
 } from '@/hooks'
@@ -48,6 +49,21 @@ const IN_FLIGHT_TASK_STATUSES: ReadonlySet<TaskState> = new Set([
 
 function hasInFlightTask(page: Page<Task> | undefined): boolean {
   return Boolean(page?.items.some((t) => IN_FLIGHT_TASK_STATUSES.has(t.status)))
+}
+
+function useAllocatedSession(activeTask: Task | null, isTaskInFlight: boolean, enabled: boolean) {
+  const sessionId =
+    activeTask !== null && !isTaskInFlight && activeTask.status === 'succeeded'
+      ? activeTask.session_id
+      : null
+  const { data: sessionsPage } = useSessions({
+    enabled: Boolean(enabled && sessionId),
+    refetchInterval: false,
+  })
+  return React.useMemo(() => {
+    if (!sessionId) return null
+    return sessionsPage?.items.find((s) => s.id === sessionId) ?? null
+  }, [sessionId, sessionsPage])
 }
 
 interface GuardedScheduleMutationParams {
@@ -110,6 +126,7 @@ export function useSchedulerWorkflow(activeTab: 'immediate' | 'daily' = 'immedia
   } = useSettings()
 
   const systemDefaultPolicy = settingsData?.policy ?? null
+  const claimMinutes = settingsData?.claim_minutes ?? 15
   const isPolicyCustomized = policySource === 'custom'
 
   const draft = React.useMemo(
@@ -191,6 +208,8 @@ export function useSchedulerWorkflow(activeTab: 'immediate' | 'daily' = 'immedia
 
   const isTaskInFlight =
     activeTask !== null && IN_FLIGHT_TASK_STATUSES.has(activeTask.status)
+
+  const allocatedSession = useAllocatedSession(activeTask, isTaskInFlight, isImmediateTab)
 
   const preflightBase = usePreflightScheduler({
     onSuccess: (res) => {
@@ -336,6 +355,7 @@ export function useSchedulerWorkflow(activeTab: 'immediate' | 'daily' = 'immedia
     draft,
     isPolicyCustomized,
     systemDefaultPolicy,
+    claimMinutes,
     settingsLoading,
     settingsError,
     lastSubmitted,
@@ -353,6 +373,7 @@ export function useSchedulerWorkflow(activeTab: 'immediate' | 'daily' = 'immedia
     draftTemplateCount,
     templateIssue,
     activeTask,
+    allocatedSession,
     isTaskInFlight,
     preflightResult,
     updateDraft,
