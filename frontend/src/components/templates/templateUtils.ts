@@ -1,4 +1,4 @@
-import { formatSchemaParamValue, getSchemaDefaults } from '@/components/deploy/schemaUtils'
+import { formatSchemaParamValue, getSchemaDefaults } from '@/lib/schemaUtils'
 import { KIND_LABELS } from '@/lib/domainLabels'
 import type {
   Kind,

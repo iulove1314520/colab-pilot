@@ -14,7 +14,8 @@ import {
 import { Skeleton } from '@/components/ui/Skeleton'
 import { EmptyState, InlineErrorBanner } from '@/components/ui/StateViews'
 import { Tooltip } from '@/components/ui/Tooltip'
-import { cn, getErrorMessage } from '@/lib/utils'
+import { formatApiError } from '@/lib/domainLabels'
+import { cn } from '@/lib/utils'
 import type { HistoryItem } from '@/types/api'
 import { type HistoryRowViewModel, mapHistoryRow } from './historyHelpers'
 
@@ -273,7 +274,7 @@ export function HistoryResultsPanel({
         <PanelBody>
           <InlineErrorBanner
             title="运行历史加载失败"
-            message={getErrorMessage(error)}
+            message={formatApiError(error)}
             onRetry={onRetry}
             isRetrying={isFetching}
           />

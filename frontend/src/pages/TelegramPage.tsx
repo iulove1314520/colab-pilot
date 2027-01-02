@@ -1,4 +1,4 @@
-import { PageHeader } from '@/components/layout/PageHeader'
+import { PageHeader } from '@/components/shared/PageHeader'
 import { TelegramSettingsTab } from '@/components/settings/TelegramSettingsTab'
 
 export function TelegramPage() {

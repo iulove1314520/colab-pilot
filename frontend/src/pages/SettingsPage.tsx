@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router'
-import { PageHeader } from '@/components/layout/PageHeader'
+import { PageHeader } from '@/components/shared/PageHeader'
 import { AccountSettingsTab } from '@/components/settings/AccountSettingsTab'
 import { isSettingsDraftDirty } from '@/components/settings/policySettingsState'
 import { PolicySettingsTab } from '@/components/settings/PolicySettingsTab'

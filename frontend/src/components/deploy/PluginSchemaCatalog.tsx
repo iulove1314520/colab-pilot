@@ -1,7 +1,7 @@
 import { KeyRound } from 'lucide-react'
-import { formatCredentialNeed } from '@/components/deploy/schemaUtils'
 import { Badge } from '@/components/ui/Badge'
 import { KIND_LABELS } from '@/lib/domainLabels'
+import { formatCredentialNeed } from '@/lib/schemaUtils'
 import { cn } from '@/lib/utils'
 import type { Kind, PluginSchema } from '@/types/api'
 

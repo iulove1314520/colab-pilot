@@ -218,6 +218,7 @@ function findLayerCycles(graph: Map<string, Set<string>>): string[][] {
 }
 
 interface LayerCrossings {
+  typesToForbidden: string[]
   apiToStoresOrComponents: string[]
   apiToForbidden: string[]
   hooksToForbidden: string[]
@@ -229,6 +230,7 @@ interface LayerCrossings {
 }
 
 const FORBIDDEN_TARGETS_BY_LAYER: Record<string, Set<string>> = {
+  types: new Set(['lib', 'stores', 'api', 'hooks', 'components', 'pages']),
   api: new Set(['hooks', 'stores', 'components', 'pages']),
   hooks: new Set(['components', 'pages']),
   stores: new Set(['api', 'hooks', 'components', 'pages']),
@@ -239,6 +241,7 @@ const FORBIDDEN_TARGETS_BY_LAYER: Record<string, Set<string>> = {
 
 function findLayerCrossings(graph: Map<string, Set<string>>): LayerCrossings {
   const crossings: LayerCrossings = {
+    typesToForbidden: [],
     apiToStoresOrComponents: [],
     apiToForbidden: [],
     hooksToForbidden: [],
@@ -249,6 +252,7 @@ function findLayerCrossings(graph: Map<string, Set<string>>): LayerCrossings {
     pagesToApi: [],
   }
   const bucketByLayer: Record<string, string[]> = {
+    types: crossings.typesToForbidden,
     api: crossings.apiToForbidden,
     hooks: crossings.hooksToForbidden,
     stores: crossings.storesToForbidden,
@@ -301,6 +305,32 @@ function checkEdgeRatchet(
   return { newViolations, staleBaseline }
 }
 
+const SHARED_COMPONENT_DIRS = new Set(['ui', 'shared'])
+
+function getComponentFeatureDir(filePath: string): string | null {
+  if (!filePath.startsWith('components/')) return null
+  const rest = filePath.slice('components/'.length)
+  const slashIdx = rest.indexOf('/')
+  if (slashIdx === -1) return null
+  return rest.slice(0, slashIdx)
+}
+
+function findCrossFeatureComponentViolations(graph: Map<string, Set<string>>): string[] {
+  const violations: string[] = []
+  for (const [from, deps] of [...graph.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+    const fromFeature = getComponentFeatureDir(from)
+    if (!fromFeature) continue
+    for (const to of [...deps].sort()) {
+      const toFeature = getComponentFeatureDir(to)
+      if (!toFeature || toFeature === fromFeature || SHARED_COMPONENT_DIRS.has(toFeature)) {
+        continue
+      }
+      violations.push(`${from} -> ${to}`)
+    }
+  }
+  return violations
+}
+
 function findCanonicalHookViolations(files: Record<string, string>): string[] {
   const violations: string[] = []
   const known = new Set(Object.keys(files))
@@ -311,7 +341,9 @@ function findCanonicalHookViolations(files: Record<string, string>): string[] {
 
     for (const imp of parseImports(rel, source)) {
       if (imp.specifier === '@tanstack/react-query') {
-        const forbidden = imp.namedBindings.filter((b) => b === 'useQuery' || b === 'useMutation')
+        const forbidden = imp.namedBindings.filter(
+          (b) => b === 'useQuery' || b === 'useMutation' || b === 'useQueryClient',
+        )
         if (forbidden.length > 0) {
           violations.push(
             `${rel}:${imp.line} must not directly import ${forbidden.join(', ')} from @tanstack/react-query (use @/hooks instead)`,
@@ -600,12 +632,18 @@ describe('Frontend architecture guardrails', () => {
     expect(compCheck.newViolations).toEqual([])
     expect(compCheck.staleBaseline).toEqual([])
 
+    expect(crossings.typesToForbidden).toEqual([])
     expect(crossings.apiToForbidden).toEqual([])
     expect(crossings.hooksToForbidden).toEqual([])
     expect(crossings.storesToForbidden).toEqual([])
     expect(crossings.libToForbidden).toEqual([])
     expect(crossings.componentsToForbidden).toEqual([])
     expect(crossings.pagesToApi).toEqual([])
+  })
+
+  it('forbids cross-feature component imports outside components/ui/ and components/shared/', () => {
+    const violations = findCrossFeatureComponentViolations(prodGraph)
+    expect(violations).toEqual([])
   })
 
   it('enforces canonical hook layer across all components/ and pages/', () => {
@@ -692,6 +730,16 @@ describe('Frontend architecture guardrails — synthetic negative tests', () => 
 
   it('catches layer violations across every unidirectional boundary and stale baseline entries', () => {
     const syntheticFiles: Record<string, string> = {
+      'types/badTypes.ts': [
+        `import { cn } from '@/lib/utils'`,
+        `import { useUiStore } from '@/stores/uiStore'`,
+        `import { api } from '@/api/endpoints'`,
+        `import { useHealth } from '@/hooks/useSystem'`,
+        `import { Button } from '@/components/ui/Button'`,
+        `import { SettingsPage } from '@/pages/SettingsPage'`,
+        `export { cn, useUiStore, api, useHealth, Button, SettingsPage }`,
+      ].join('\n'),
+      'lib/utils.ts': `export const cn = () => ''\n`,
       'lib/badLib.ts': [
         `import { useUiStore } from '@/stores/uiStore'`,
         `import { api } from '@/api/endpoints'`,
@@ -736,6 +784,14 @@ describe('Frontend architecture guardrails — synthetic negative tests', () => 
     const graph = buildImportGraph(syntheticFiles)
     const crossings = findLayerCrossings(graph)
 
+    expect(crossings.typesToForbidden).toEqual([
+      'types/badTypes.ts -> api/endpoints.ts',
+      'types/badTypes.ts -> components/ui/Button.tsx',
+      'types/badTypes.ts -> hooks/useSystem.ts',
+      'types/badTypes.ts -> lib/utils.ts',
+      'types/badTypes.ts -> pages/SettingsPage.tsx',
+      'types/badTypes.ts -> stores/uiStore.ts',
+    ])
     expect(crossings.libToForbidden).toEqual([
       'lib/badLib.ts -> api/endpoints.ts',
       'lib/badLib.ts -> components/ui/Button.tsx',
@@ -776,20 +832,50 @@ describe('Frontend architecture guardrails — synthetic negative tests', () => 
     expect(ratchet.staleBaseline[0]).toContain('tighten frontend/architecture_baseline.json')
   })
 
-  it('catches direct useQuery/useMutation/api imports across all components/ and pages/', () => {
+  it('catches direct useQuery/useMutation/useQueryClient/api imports across all components/ and pages/', () => {
     const syntheticFiles: Record<string, string> = {
-      'pages/BadPage.tsx': `import { useQuery, useMutation } from '@tanstack/react-query'\nimport { api } from '@/api/endpoints'\nexport { useQuery, useMutation, api }\n`,
-      'components/layout/TopHeader.tsx': `import { useQuery } from '@tanstack/react-query'\nexport { useQuery }\n`,
+      'pages/BadPage.tsx': `import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'\nimport { api } from '@/api/endpoints'\nexport { useQuery, useMutation, useQueryClient, api }\n`,
+      'components/layout/TopHeader.tsx': `import { useQueryClient } from '@tanstack/react-query'\nexport { useQueryClient }\n`,
       'components/dashboard/AnyWidget.tsx': `import { useMutation } from '@tanstack/react-query'\nimport { api } from '@/api/endpoints'\nexport { useMutation, api }\n`,
       'api/endpoints.ts': `export const api = {}\n`,
     }
     const violations = findCanonicalHookViolations(syntheticFiles)
     expect(violations).toHaveLength(5)
-    expect(violations.some((v) => v.includes('pages/BadPage.tsx') && v.includes('useQuery'))).toBe(true)
+    expect(
+      violations.some(
+        (v) => v.includes('pages/BadPage.tsx') && v.includes('useQuery') && v.includes('useQueryClient'),
+      ),
+    ).toBe(true)
     expect(violations.some((v) => v.includes('pages/BadPage.tsx') && v.includes("import 'api'"))).toBe(true)
-    expect(violations.some((v) => v.includes('components/layout/TopHeader.tsx'))).toBe(true)
+    expect(
+      violations.some((v) => v.includes('components/layout/TopHeader.tsx') && v.includes('useQueryClient')),
+    ).toBe(true)
     expect(violations.some((v) => v.includes('components/dashboard/AnyWidget.tsx') && v.includes('useMutation'))).toBe(true)
     expect(violations.some((v) => v.includes('components/dashboard/AnyWidget.tsx') && v.includes("import 'api'"))).toBe(true)
+  })
+
+  it('catches cross-feature component imports while allowing components/ui/ and components/shared/', () => {
+    const syntheticFiles: Record<string, string> = {
+      'components/settings/DefaultPolicyEditor.tsx': [
+        `import { Button } from '@/components/ui/Button'`,
+        `import { PolicyMaxWaitField } from '@/components/shared/PolicyNumericFields'`,
+        `import { ActiveTaskPanel } from '@/components/scheduler/ActiveTaskPanel'`,
+        `export { Button, PolicyMaxWaitField, ActiveTaskPanel }`,
+      ].join('\n'),
+      'components/dashboard/CurrentGpuStatusPanel.tsx': [
+        `import { SessionActionToolbar } from '../sessions/SessionActionToolbar'`,
+        `export { SessionActionToolbar }`,
+      ].join('\n'),
+      'components/ui/Button.tsx': `export const Button = () => null\n`,
+      'components/shared/PolicyNumericFields.tsx': `export const PolicyMaxWaitField = () => null\n`,
+      'components/scheduler/ActiveTaskPanel.tsx': `export const ActiveTaskPanel = () => null\n`,
+      'components/sessions/SessionActionToolbar.tsx': `export const SessionActionToolbar = () => null\n`,
+    }
+    const graph = buildImportGraph(syntheticFiles)
+    expect(findCrossFeatureComponentViolations(graph)).toEqual([
+      'components/dashboard/CurrentGpuStatusPanel.tsx -> components/sessions/SessionActionToolbar.tsx',
+      'components/settings/DefaultPolicyEditor.tsx -> components/scheduler/ActiveTaskPanel.tsx',
+    ])
   })
 
   it('catches raw string-array queryKey literals across any production file', () => {

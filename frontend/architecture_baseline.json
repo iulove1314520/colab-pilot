@@ -10,7 +10,6 @@
     "src/test/fixtures/apiFetchMock.ts": 89
   },
   "max_lines": {
-    "src/components/auth/LoginGate.tsx": 404,
-    "src/lib/domainLabels.ts": 453
+    "src/lib/domainLabels.ts": 446
   }
 }

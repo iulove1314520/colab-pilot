@@ -1,4 +1,4 @@
-import { formatSchemaEnumOption } from '@/components/deploy/schemaUtils'
+import { formatSchemaEnumOption } from '@/lib/schemaUtils'
 import { Input, Label, SelectField } from '@/components/ui/Input'
 import { NumberInput } from '@/components/ui/NumberInput'
 import { Switch } from '@/components/ui/Switch'

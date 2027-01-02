@@ -3,12 +3,12 @@ import { MemoryRouter } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
 import { DeployConfigPanel } from '@/components/deploy/DeployConfigPanel'
 import { PluginSchemaCatalog } from '@/components/deploy/PluginSchemaCatalog'
-import { SchemaForm } from '@/components/deploy/SchemaForm'
+import { SchemaForm } from '@/components/shared/SchemaForm'
 import {
   formatCredentialNeed,
   formatSchemaParamValue,
   validateSchemaParams,
-} from '@/components/deploy/schemaUtils'
+} from '@/lib/schemaUtils'
 import { TemplateCard } from '@/components/templates/TemplateCard'
 import type {
   DeploymentPlan,

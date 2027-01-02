@@ -1,14 +1,8 @@
 import * as React from 'react'
 import { CircleCheck, Clock, Gauge, Lock, Power } from 'lucide-react'
 import { Link } from 'react-router'
-import { SessionExtendControl } from '@/components/sessions/SessionExtendControl'
-import { StopSessionConfirmDialog } from '@/components/sessions/StopSessionConfirmDialog'
-import {
-  canMutateSession,
-  getSessionDeadlineCountdown,
-  useSessionLifecycleActions,
-  type SessionDeadlineInfo,
-} from '@/components/sessions/useSessionLifecycleActions'
+import { SessionExtendControl } from '@/components/shared/SessionExtendControl'
+import { StopSessionConfirmDialog } from '@/components/shared/StopSessionConfirmDialog'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Callout } from '@/components/ui/Callout'
@@ -16,11 +10,18 @@ import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
 import { PercentTelemetryBar, VramTelemetryBar } from '@/components/ui/TelemetryBar'
 import { EmptyState, InlineErrorBanner } from '@/components/ui/StateViews'
 import {
+  canMutateSession,
+  getSessionDeadlineCountdown,
+  useSessionLifecycleActions,
+  type SessionDeadlineInfo,
+} from '@/hooks'
+import {
+  formatApiError,
   getMetricsSourceBadge,
   SESSION_OWNERSHIP_LABEL,
   SESSION_STATE_BADGE,
 } from '@/lib/domainLabels'
-import { formatCountdown, formatDateTime, formatNumber, getErrorMessage } from '@/lib/utils'
+import { formatCountdown, formatDateTime, formatNumber } from '@/lib/utils'
 import type { HealthProvider, Session } from '@/types/api'
 
 function SessionDeadlineCallout({
@@ -219,7 +220,7 @@ function EmptyGpuBody({
     return (
       <InlineErrorBanner
         title="实例状态加载失败"
-        message={getErrorMessage(sessionsErr)}
+        message={formatApiError(sessionsErr)}
         onRetry={onRetrySessions}
         isRetrying={sessionsFetching}
       />

@@ -1,9 +1,20 @@
-import { DEFAULT_POLICY } from '@/stores/draftStore'
 import type { Policy } from '@/types/api'
 
 export const MIB_PER_GB = 1024
 export const SECONDS_PER_MINUTE = 60
 export const MIN_WAIT_MINUTES = 1
+
+export interface RetryDefaults {
+  readonly initial_seconds: number
+  readonly cap_seconds: number
+  readonly multiplier: number
+}
+
+export const DEFAULT_RETRY_CONFIG: RetryDefaults = {
+  initial_seconds: 60,
+  cap_seconds: 180,
+  multiplier: 2.0,
+}
 
 export interface WaitPreset {
   label: string
@@ -52,12 +63,15 @@ export function secondsToMinutes(seconds: number): number {
   return Math.round(seconds / SECONDS_PER_MINUTE)
 }
 
-export function formatAdvancedPolicySummary(policy: Policy): string {
+export function formatAdvancedPolicySummary(
+  policy: Policy,
+  defaultRetry: RetryDefaults = DEFAULT_RETRY_CONFIG,
+): string {
   const { initial_seconds, cap_seconds, multiplier } = policy.retry
   const isDefaultRetry =
-    initial_seconds === DEFAULT_POLICY.retry.initial_seconds &&
-    cap_seconds === DEFAULT_POLICY.retry.cap_seconds &&
-    multiplier === DEFAULT_POLICY.retry.multiplier
+    initial_seconds === defaultRetry.initial_seconds &&
+    cap_seconds === defaultRetry.cap_seconds &&
+    multiplier === defaultRetry.multiplier
 
   const retryLabel = isDefaultRetry
     ? `默认退避 ${initial_seconds}s–${cap_seconds}s`

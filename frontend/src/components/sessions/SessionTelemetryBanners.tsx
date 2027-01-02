@@ -1,7 +1,7 @@
 import * as React from 'react'
 import { TriangleAlert } from 'lucide-react'
-import { getSessionDeadlineCountdown } from '@/components/sessions/useSessionLifecycleActions'
 import { Callout } from '@/components/ui/Callout'
+import { getSessionDeadlineCountdown } from '@/hooks'
 import { formatCountdown } from '@/lib/utils'
 
 const METRICS_STALE_SECONDS = 60

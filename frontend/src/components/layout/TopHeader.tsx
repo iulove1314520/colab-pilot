@@ -1,5 +1,4 @@
 import * as React from 'react'
-import { useQueryClient } from '@tanstack/react-query'
 import {
   Bell,
   ChevronDown,
@@ -18,7 +17,13 @@ import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/Popover'
 import { Tooltip } from '@/components/ui/Tooltip'
-import { useAccounts, useHealth, useLogoutSession, useRealtimeControls } from '@/hooks'
+import {
+  useAccounts,
+  useAuthSessionActions,
+  useHealth,
+  useLogoutSession,
+  useRealtimeControls,
+} from '@/hooks'
 import { getWsConnectionDisplay, HEALTH_PROVIDER_BADGE } from '@/lib/domainLabels'
 import { cn, formatRelativeTime } from '@/lib/utils'
 import { useAuthStore } from '@/stores/authStore'
@@ -169,7 +174,6 @@ function SessionMenuPopover({
 export function TopHeader() {
   const { pathname } = useLocation()
   const title = getPageTitle(pathname)
-  const queryClient = useQueryClient()
 
   const resolvedTheme = useUiStore((s) => s.resolvedTheme)
   const toggleTheme = useUiStore((s) => s.toggleTheme)
@@ -181,7 +185,7 @@ export function TopHeader() {
   const authenticated = useAuthStore((s) => s.authenticated)
   const authMethod = useAuthStore((s) => s.authMethod)
   const passkeyRegistered = useAuthStore((s) => s.passkeyRegistered)
-  const markLoggedOut = useAuthStore((s) => s.markLoggedOut)
+  const { clearLocalSession } = useAuthSessionActions()
   const [sessionMenuOpen, setSessionMenuOpen] = React.useState(false)
   const [loggingOut, setLoggingOut] = React.useState(false)
   const logoutSessionMutation = useLogoutSession()
@@ -196,8 +200,7 @@ export function TopHeader() {
       // ignore network error on logout; still clear local session
     } finally {
       disconnectRealtime()
-      queryClient.clear()
-      markLoggedOut()
+      clearLocalSession()
       setLoggingOut(false)
       toast.info('已退出登录')
     }

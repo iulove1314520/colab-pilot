@@ -1,4 +1,4 @@
-import { PageHeader } from '@/components/layout/PageHeader'
+import { PageHeader } from '@/components/shared/PageHeader'
 import { AccountSettingsTab } from '@/components/settings/AccountSettingsTab'
 
 export function AccountPage() {

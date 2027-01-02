@@ -1,4 +1,5 @@
-import { keepPreviousData, queryOptions, useQuery } from '@tanstack/react-query'
+import * as React from 'react'
+import { keepPreviousData, queryOptions, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, queryKeys } from '@/api/endpoints'
 import type { AnalyticsQueryParams } from '@/types/api'
 import type { QueryOverrides } from './types'
@@ -30,4 +31,15 @@ export function useAnalytics(params: AnalyticsQueryParams, options?: AnalyticsQu
     ...(shouldKeepPreviousData === false ? { placeholderData: undefined } : {}),
     ...queryOverrides,
   })
+}
+
+export function usePrefetchAnalytics(params: AnalyticsQueryParams) {
+  const queryClient = useQueryClient()
+  const { group_by, from, to, limit, offset, metric, timezone, gpu } = params
+
+  React.useLayoutEffect(() => {
+    void queryClient.prefetchQuery(
+      analyticsQueryOptions({ group_by, from, to, limit, offset, metric, timezone, gpu }),
+    )
+  }, [queryClient, group_by, from, to, limit, offset, metric, timezone, gpu])
 }

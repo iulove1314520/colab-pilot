@@ -1,13 +1,11 @@
 import * as React from 'react'
-import { useQueryClient } from '@tanstack/react-query'
 import { ChartColumn, Clock, Cpu, TrendingUp } from 'lucide-react'
-import { PageHeader } from '@/components/layout/PageHeader'
 import { GpuBreakdownPanel } from '@/components/analytics/GpuBreakdownPanel'
 import { summarizeGpuBuckets } from '@/components/analytics/gpuBreakdownViewModel'
 import { EMPTY_BUCKETS } from '@/components/analytics/heatmapUtils'
 import { WeekdayHourHeatmap } from '@/components/analytics/WeekdayHourHeatmap'
 import { MetricChart } from '@/components/charts/MetricChart'
-import { getBrowserTimezone } from '@/components/scheduler/dailyScheduleUtils'
+import { PageHeader } from '@/components/shared/PageHeader'
 import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
 import { MetricCard } from '@/components/ui/MetricCard'
 import { Skeleton } from '@/components/ui/Skeleton'
@@ -17,8 +15,10 @@ import {
   PageLoadingSkeleton,
   StaleDataBanner,
 } from '@/components/ui/StateViews'
-import { analyticsQueryOptions, useAnalytics } from '@/hooks'
-import { formatCu, formatDurationSeconds, formatNumber, getErrorMessage } from '@/lib/utils'
+import { useAnalytics, usePrefetchAnalytics } from '@/hooks'
+import { formatApiError } from '@/lib/domainLabels'
+import { getBrowserTimezone } from '@/lib/scheduleUtils'
+import { formatCu, formatDurationSeconds, formatNumber } from '@/lib/utils'
 
 export { WeekdayHourHeatmap }
 
@@ -82,7 +82,7 @@ function AnalyticsKpiSection({
     return (
       <InlineErrorBanner
         title="算力汇总指标加载失败"
-        message={getErrorMessage(error)}
+        message={formatApiError(error)}
         onRetry={onRetry}
         isRetrying={isFetching}
       />
@@ -160,7 +160,6 @@ function resolveAnalyticsPageMeta(
 }
 
 export function AnalyticsPage() {
-  const queryClient = useQueryClient()
   const heatmapTimezone = React.useMemo(
     () => getBrowserTimezone(FALLBACK_HEATMAP_TIMEZONE),
     [],
@@ -168,16 +167,12 @@ export function AnalyticsPage() {
 
   // Prefetch the initial heatmap query in parallel with page-level queries
   // so WeekdayHourHeatmap mounts without an extra request waterfall.
-  React.useLayoutEffect(() => {
-    void queryClient.prefetchQuery(
-      analyticsQueryOptions({
-        group_by: 'weekday_hour',
-        limit: 168,
-        metric: 'attempts',
-        timezone: heatmapTimezone,
-      }),
-    )
-  }, [queryClient, heatmapTimezone])
+  usePrefetchAnalytics({
+    group_by: 'weekday_hour',
+    limit: 168,
+    metric: 'attempts',
+    timezone: heatmapTimezone,
+  })
 
   const gpuQuery = useAnalytics({ group_by: 'gpu' })
   const dayQuery = useAnalytics({ group_by: 'day', limit: 30 })
@@ -246,7 +241,7 @@ export function AnalyticsPage() {
       ) : isAllFailed ? (
         <ErrorState
           title="数据分析加载失败"
-          message={getErrorMessage(gpuQuery.error)}
+          message={formatApiError(gpuQuery.error)}
           onRetry={handleRetryAll}
         />
       ) : (

@@ -4,7 +4,7 @@ import { LogViewer } from '@/components/ui/LogViewer'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { InlineErrorBanner } from '@/components/ui/StateViews'
 import { useSessionLogs, useTaskLogs } from '@/hooks'
-import { getErrorMessage } from '@/lib/utils'
+import { formatApiError } from '@/lib/domainLabels'
 import type { HistoryItem, Log } from '@/types/api'
 
 function HistoryLogLoadingSkeleton() {
@@ -45,7 +45,7 @@ function HistoryLogDialogBody({
     return (
       <InlineErrorBanner
         title="历史日志加载失败"
-        message={getErrorMessage(error)}
+        message={formatApiError(error)}
         onRetry={onRetry}
         isRetrying={isFetching}
       />

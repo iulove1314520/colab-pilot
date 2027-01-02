@@ -1,17 +1,22 @@
-import { AUTO_SCHEDULE_OUTCOME_BADGE } from '@/lib/domainLabels'
+import { AUTO_SCHEDULE_OUTCOME_BADGE, getApiErrorCode, isHttpStatus } from '@/lib/domainLabels'
+import { mibToGb } from '@/lib/policyUnits'
+import { createDefaultCandidate } from '@/lib/policyUtils'
+import {
+  computeDefaultEndTime,
+  type DailySchedulePrefill,
+  detectBrowserTimezone,
+  getBrowserTimezone,
+  ISO_WEEKDAYS,
+} from '@/lib/scheduleUtils'
 import { DEFAULT_POLICY } from '@/stores/draftStore'
 import type { AutoSchedule, AutoScheduleOutcome, Gpu, Policy } from '@/types/api'
-import { createDefaultCandidate } from './policyUtils'
-import { mibToGb } from './schedulerUnits'
 
-export interface DailySchedulePrefill {
-  timezone: string
-  startTime: string
-  endTime: string
-  weekdays: number[]
-  gpu: Gpu | null
-  successRatio: number | null
-  dayLabel: string
+export {
+  computeDefaultEndTime,
+  type DailySchedulePrefill,
+  detectBrowserTimezone,
+  getBrowserTimezone,
+  ISO_WEEKDAYS,
 }
 
 export interface DailyScheduleFormState {
@@ -32,16 +37,6 @@ export interface DailyScheduleValidationResult {
   timezoneError: string | null
 }
 
-export const ISO_WEEKDAYS: ReadonlyArray<{ iso: number; label: string }> = [
-  { iso: 1, label: '周一' },
-  { iso: 2, label: '周二' },
-  { iso: 3, label: '周三' },
-  { iso: 4, label: '周四' },
-  { iso: 5, label: '周五' },
-  { iso: 6, label: '周六' },
-  { iso: 7, label: '周日' },
-]
-
 export const COMMON_TIMEZONES: ReadonlyArray<{ value: string; label: string }> = [
   { value: 'Asia/Shanghai', label: 'Asia/Shanghai (UTC+8)' },
   { value: 'Asia/Taipei', label: 'Asia/Taipei (UTC+8)' },
@@ -51,22 +46,6 @@ export const COMMON_TIMEZONES: ReadonlyArray<{ value: string; label: string }> =
   { value: 'America/New_York', label: 'America/New_York (ET)' },
   { value: 'Europe/London', label: 'Europe/London (UK)' },
 ]
-
-export function detectBrowserTimezone(): string | undefined {
-  try {
-    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone
-    if (tz && tz.length <= 64 && !tz.startsWith('/') && !tz.includes('..')) {
-      return tz
-    }
-  } catch {
-    // Ignore Intl errors and fall back
-  }
-  return undefined
-}
-
-export function getBrowserTimezone(fallback = 'Asia/Shanghai'): string {
-  return detectBrowserTimezone() ?? fallback
-}
 
 export function buildTimezoneOptions(extraTimezones: Array<string | undefined | null>): Array<{
   value: string
@@ -90,11 +69,6 @@ export function buildTimezoneOptions(extraTimezones: Array<string | undefined | 
 export function isOvernightWindow(startTime: string, endTime: string): boolean {
   if (!startTime || !endTime) return false
   return endTime < startTime
-}
-
-export function computeDefaultEndTime(startHour: number, durationHours = 2): string {
-  const normalized = ((startHour + durationHours) % 24 + 24) % 24
-  return `${String(normalized).padStart(2, '0')}:00`
 }
 
 export function normalizeWeekdays(weekdays: number[]): number[] {
@@ -166,9 +140,7 @@ export function getOutcomeDisplay(outcome: AutoScheduleOutcome | null): {
 }
 
 export function isReadOnlyUnsupportedError(error: unknown): boolean {
-  if (typeof error !== 'object' || error === null) return false
-  const record = error as { status?: unknown; code?: unknown }
-  return record.status === 501 || record.code === 'unsupported'
+  return isHttpStatus(error, 501) || getApiErrorCode(error) === 'unsupported'
 }
 
 export function clonePolicy(policy: Policy): Policy {

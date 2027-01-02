@@ -1,8 +1,8 @@
 import * as React from 'react'
 import { toast } from 'sonner'
 import { useAutoSchedule, useUpdateAutoSchedule } from '@/hooks'
+import { formatApiError } from '@/lib/domainLabels'
 import { validatePolicy } from '@/lib/policyValidation'
-import { getErrorMessage } from '@/lib/utils'
 import type { AutoScheduleInput, Policy } from '@/types/api'
 import {
   applyPrefillToForm,
@@ -92,7 +92,7 @@ export function useDailyScheduleForm(
       const readOnly = isReadOnlyUnsupportedError(err)
       const message = readOnly
         ? '当前后端处于只读模式，不允许启用每日自动定时调度。您可以先关闭“启用”开关保存时间窗口配置，或在服务端开启调度权限后再启用。'
-        : (getErrorMessage(err) ?? '保存每日定时调度失败')
+        : formatApiError(err, '保存每日定时调度失败')
       setSubmitError({ message, isReadOnly: readOnly })
     },
   })

@@ -1,5 +1,5 @@
 import { TriangleAlert } from 'lucide-react'
-import { PageHeader } from '@/components/layout/PageHeader'
+import { PageHeader } from '@/components/shared/PageHeader'
 import { DeployConfigPanel } from '@/components/deploy/DeployConfigPanel'
 import { DeploymentProgressPanel } from '@/components/deploy/DeploymentProgressPanel'
 import { PluginSchemaCatalog } from '@/components/deploy/PluginSchemaCatalog'

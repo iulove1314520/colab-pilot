@@ -1,9 +1,9 @@
 import * as React from 'react'
 import { toast } from 'sonner'
-import { useClaimSession, useExtendSession, useStopSession } from '@/hooks'
 import { formatApiError } from '@/lib/domainLabels'
-import { formatDateTime, getErrorMessage } from '@/lib/utils'
+import { formatDateTime } from '@/lib/utils'
 import type { Session } from '@/types/api'
+import { useClaimSession, useExtendSession, useStopSession } from './useSessions'
 
 export interface SessionDeadlineInfo {
   kind: 'claim' | 'stop'
@@ -58,7 +58,7 @@ export function useSessionLifecycleActions() {
 
   const claimMutation = useClaimSession({
     onSuccess: () => toast.success('已确认接管实例，接管倒计时已清除'),
-    onError: (err) => toast.error(getErrorMessage(err) ?? '接管失败'),
+    onError: (err) => toast.error(formatApiError(err, '接管失败')),
   })
 
   const extendMutation = useExtendSession({
@@ -74,7 +74,7 @@ export function useSessionLifecycleActions() {
       setStopTarget(null)
       toast.info('实例正在释放中，等待远端确认释放')
     },
-    onError: (err) => toast.error(getErrorMessage(err) ?? '停止实例失败'),
+    onError: (err) => toast.error(formatApiError(err, '停止实例失败')),
   })
 
   return {

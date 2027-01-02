@@ -2,17 +2,17 @@ import * as React from 'react'
 import { RefreshCw, RotateCcw, Save, TriangleAlert } from 'lucide-react'
 import { Link } from 'react-router'
 import { AutoDeployTemplateField } from '@/components/scheduler/AutoDeployTemplateField'
+import type { BoundTemplateIssue } from '@/components/scheduler/templateSelectionUtils'
 import {
   PolicyAdvancedFieldsSection,
   PolicyTimingBudgetFields,
-} from '@/components/scheduler/PolicyNumericFields'
-import { mibToGb, secondsToMinutes } from '@/components/scheduler/schedulerUnits'
-import type { BoundTemplateIssue } from '@/components/scheduler/templateSelectionUtils'
+} from '@/components/shared/PolicyNumericFields'
 import { Button } from '@/components/ui/Button'
 import { Callout } from '@/components/ui/Callout'
 import { Panel, PanelBody, PanelHeader } from '@/components/ui/Card'
 import { Checkbox } from '@/components/ui/Input'
 import { Tooltip } from '@/components/ui/Tooltip'
+import { mibToGb, secondsToMinutes } from '@/lib/policyUnits'
 import {
   mergeValidationErrorMaps,
   updateFieldErrorMap,

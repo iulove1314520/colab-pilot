@@ -4,7 +4,7 @@ import {
   getDefaultCandidateMinVram,
   moveCandidate,
   updateCandidateMinVram,
-} from '@/components/scheduler/policyUtils'
+} from '@/lib/policyUtils'
 import type { Candidate, Gpu } from '@/types/api'
 
 describe('policyUtils', () => {

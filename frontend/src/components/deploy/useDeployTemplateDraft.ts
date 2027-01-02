@@ -8,7 +8,7 @@ import {
 import {
   getDirtySchemaKeys,
   getSchemaDefaults,
-} from '@/components/deploy/schemaUtils'
+} from '@/lib/schemaUtils'
 import {
   useSaveTemplate,
   useTemplatePlan,

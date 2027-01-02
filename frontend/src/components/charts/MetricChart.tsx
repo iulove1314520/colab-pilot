@@ -12,7 +12,8 @@ import {
 } from 'recharts'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { EmptyState, InlineErrorBanner } from '@/components/ui/StateViews'
-import { cn, getErrorMessage } from '@/lib/utils'
+import { formatApiError } from '@/lib/domainLabels'
+import { cn } from '@/lib/utils'
 
 const DEFAULT_CHART_MARGIN = { top: 8, right: 12, left: -14, bottom: 0 }
 
@@ -136,7 +137,7 @@ export const MetricChart = React.memo(function MetricChart(props: MetricChartPro
     return (
       <InlineErrorBanner
         title={props.errorTitle ?? '图表加载失败'}
-        message={getErrorMessage(props.error)}
+        message={formatApiError(props.error)}
         onRetry={props.onRetry}
         isRetrying={Boolean(props.isFetching)}
       />

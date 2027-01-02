@@ -2,7 +2,7 @@ import * as React from 'react'
 import { InlineErrorBanner, PageLoadingSkeleton } from '@/components/ui/StateViews'
 import { UnsavedChangesDialog } from '@/components/ui/UnsavedChangesDialog'
 import { useSettings, useUnsavedChangesGuard } from '@/hooks'
-import { getErrorMessage } from '@/lib/utils'
+import { formatApiError } from '@/lib/domainLabels'
 import type { Policy } from '@/types/api'
 import { DailySchedulePolicyPanel } from './DailySchedulePolicyPanel'
 import { DailyScheduleStatusPanel } from './DailyScheduleStatusPanel'
@@ -65,7 +65,7 @@ export function DailyAutoScheduleView({
     return (
       <InlineErrorBanner
         title="每日定时调度配置加载失败"
-        message={getErrorMessage(error)}
+        message={formatApiError(error)}
         onRetry={() => void refetch()}
       />
     )
