@@ -42,7 +42,7 @@ Run backend tests and contract validation from `backend/`:
 
 ```bash
 cd backend
-pytest -q
+pytest -n auto -q
 ```
 
 ## Pre-commit Hooks
